@@ -1,31 +1,17 @@
-export default {
- async fetch(request, env) {
-  const url=new URL(request.url);
-  if(url.pathname==='/api/circles'&&request.method==='GET'){
-   if(!env.DB)return Response.json({circles:[]});
-   const {results=[]}=await env.DB.prepare("SELECT id,name,neighborhood,weekday,time,cadence,format,venue FROM circles WHERE status='approved' ORDER BY weekday,time").all();
-   return Response.json({circles:results});
-  }
-  if(url.pathname==='/api/circles'&&request.method==='POST'){
-   if(!env.DB)return Response.json({error:'Submissions are temporarily unavailable.'},{status:503});
-   const data=await request.json();
-   const required=['name','neighborhood','weekday','time','cadence','format','venue','email'];
-   if(required.some(k=>!String(data[k]||'').trim()))return Response.json({error:'Please complete all required fields.'},{status:400});
-   if(!['Sunday','Monday','Tuesday','Wednesday','Thursday'].includes(data.weekday))return Response.json({error:'Only weekday gatherings can be listed.'},{status:400});
-   if(!['Weekly','Monthly'].includes(data.cadence))return Response.json({error:'Invalid cadence.'},{status:400});
-   const id=crypto.randomUUID();
-   await env.DB.prepare("INSERT INTO circles (id,name,neighborhood,weekday,time,cadence,format,venue,host_email,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,'pending',?)").bind(id,data.name,data.neighborhood,data.weekday,data.time,data.cadence,data.format,data.venue,data.email,new Date().toISOString()).run();
-   return Response.json({ok:true,id},{status:201});
-  }
-  if(url.pathname.startsWith('/api/admin/circles/')&&request.method==='POST'){
-   if(!env.ADMIN_TOKEN||request.headers.get('authorization')!=='Bearer '+env.ADMIN_TOKEN)return Response.json({error:'Unauthorized'},{status:401});
-   if(!env.DB)return Response.json({error:'Database is not configured.'},{status:503});
-   const id=url.pathname.split('/').pop(),body=await request.json();
-   const status=body.status;
-   if(!['approved','rejected'].includes(status))return Response.json({error:'Invalid status.'},{status:400});
-   await env.DB.prepare('UPDATE circles SET status=? WHERE id=?').bind(status,id).run();
-   return Response.json({ok:true});
-  }
-  return env.ASSETS.fetch(request);
- }
-};
+import {HebrewCalendar, Event, flags} from '@hebcal/core';
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
+const body=async r=>{try{return await r.json()}catch{return {}}};
+async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
+async function validDate(dateStr,env,day){const date=new Date(dateStr+'T12:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)||Number.isNaN(date.valueOf()))return false;const dow=date.getUTCDay();const motzaei=day==='Motzaei Shabbos';if(dow===6||dow===5&&!motzaei)return false;if(motzaei&&!(await setting(env,'allow_motzaei',true)))return false;const excluded=await setting(env,'excluded_dates',[]);if(excluded.includes(dateStr))return false;const events=HebrewCalendar.calendar({start:date,end:date,candlelighting:false,il:false});for(const ev of events){const f=ev.getFlags();if((f&flags.CHAG)!==0)return false;}return true}
+async function admin(req,env){return !!env.ADMIN_TOKEN&&req.headers.get('authorization')==='Bearer '+env.ADMIN_TOKEN}
+export default {async fetch(req,env){const u=new URL(req.url);try{
+if(u.pathname==='/api/circles'&&req.method==='GET'){const {results=[]}=await env.DB.prepare("SELECT id,name,neighborhood,place_type,day,time,cadence,format,audience,language,separate_gender,description,status,CASE WHEN place_type='Home' THEN NULL ELSE address END AS address FROM circles WHERE status='open' ORDER BY neighborhood,day,time").all();return json({circles:results})}
+if(u.pathname==='/api/circles'&&req.method==='POST'){const d=await body(req);if(!['Sunday','Monday','Tuesday','Wednesday','Thursday','Motzaei Shabbos'].includes(d.day))return json({error:'This platform is for regular weekday and weeknight farbrengens. Please pick another day.'},400);if(!['Weekly','Monthly'].includes(d.cadence))return json({error:'Choose weekly or monthly.'},400);if(!await validDate(d.first_date||new Date().toISOString().slice(0,10),env,d.day))return json({error:'This platform is for regular weekday and weeknight farbrengens. Please pick another day.'},400);const id=crypto.randomUUID();await env.DB.prepare("INSERT INTO circles(id,name,neighborhood,place_type,address,day,time,cadence,format,audience,language,separate_gender,description,host_name,host_email,mashpia,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,d.name,d.neighborhood,d.place_type,d.address,d.day,d.time,d.cadence,d.format,d.audience,d.language||'',d.separate_gender?1:0,d.description||'',d.host_name,d.email,d.mashpia||'', 'pending',new Date().toISOString()).run();return json({ok:true,id},201)}
+if(u.pathname==='/api/join-requests'&&req.method==='POST'){const d=await body(req);const id=crypto.randomUUID();await env.DB.prepare('INSERT INTO join_requests(id,circle_id,name,message,status,created_at) VALUES(?,?,?,?,?,?)').bind(id,d.circle_id,d.name,d.message||'','pending',new Date().toISOString()).run();return json({ok:true},201)}
+if(u.pathname==='/api/notifications'&&req.method==='POST'){const d=await body(req);await env.DB.prepare('INSERT INTO notifications(id,email,location,created_at) VALUES(?,?,?,?)').bind(crypto.randomUUID(),d.email,d.location,new Date().toISOString()).run();return json({ok:true},201)}
+if(u.pathname.startsWith('/api/admin/')){if(!await admin(req,env))return json({error:'Admin authorization required.'},401);
+if(u.pathname==='/api/admin/overview'&&req.method==='GET'){const {results:pending=[]}=await env.DB.prepare("SELECT id,name,neighborhood FROM circles WHERE status='pending'").all();const metrics={active_circles:(await env.DB.prepare("SELECT COUNT(*) n FROM circles WHERE status='open'").first()).n,sessions_held:0,resolutions:0,new_circles:(await env.DB.prepare("SELECT COUNT(*) n FROM circles WHERE created_at>=date('now','-30 day')").first()).n};return json({pending,metrics,excluded_dates:await setting(env,'excluded_dates',[]),allow_motzaei:await setting(env,'allow_motzaei',true)})}
+if(u.pathname.startsWith('/api/admin/circles/')&&req.method==='POST'){const id=u.pathname.split('/').pop(),d=await body(req);if(!['open','rejected'].includes(d.status))return json({error:'Invalid status'},400);await env.DB.prepare('UPDATE circles SET status=? WHERE id=?').bind(d.status,id).run();return json({ok:true})}
+if(u.pathname==='/api/admin/settings'&&req.method==='POST'){const d=await body(req);await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('excluded_dates',?)").bind(JSON.stringify(d.excluded_dates||[])).run();await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('allow_motzaei',?)").bind(JSON.stringify(!!d.allow_motzaei)).run();return json({ok:true})}
+}
+return env.ASSETS.fetch(req)}catch(e){return json({error:e.message||'Server error'},500)}}};
