@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "weekday-farbrengen",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "weekday-farbrengen-db",
+      "database_id": "5202b441-2f62-4473-8cac-35f931192b41",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
