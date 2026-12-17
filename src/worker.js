@@ -7,52 +7,48 @@ function streetPattern(value){
  for(const [re,alt] of suffixes)if(re.test(escaped))return '^'+escaped.replace(re,alt)+'$';
  return '^'+escaped+'$';
 }
-async function lookupIntersections(data,env){
+function regionalOverpass(lat,lon){
+ if(lat>=-35&&lat<=85&&lon>=-25&&lon<=45)return 'https://ovp.dresel.systems/api-eu/interpreter';
+ if(lat>=-60&&lat<=85&&lon>=-170&&lon<=-25)return 'https://ovp.dresel.systems/api-na/interpreter';
+ if(lat>=-60&&lat<=35&&lon>=-120&&lon<=-25)return 'https://ovp.dresel.systems/api-ca/interpreter';
+ if(lat>=-60&&lat<=20&&lon>=-100&&lon<=-30)return 'https://ovp.dresel.systems/api-sa/interpreter';
+ if(lat>=-15&&lat<=80&&lon>=40&&lon<=180)return 'https://ovp.dresel.systems/api-as/interpreter';
+ if(lat>=-40&&lat<=40&&lon>=-25&&lon<=65)return 'https://ovp.dresel.systems/api-af/interpreter';
+ if(lat>=-50&&lat<=0&&lon>=110&&lon<=180)return 'https://ovp.dresel.systems/api-oc/interpreter';
+ return 'https://ovp.dresel.systems/api-na/interpreter';
+}
+async function lookupIntersections(data){
  const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
  const lat=Number(data.latitude),lon=Number(data.longitude);
  if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
- // Esri World Geocoding is the primary global intersection resolver. It returns
- // typed StreetInt candidates, rather than treating nearby street-name matches as crossings.
- const esri=new URL('https://geocode-api.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates');
- esri.searchParams.set('f','json');
- esri.searchParams.set('singleLine',a+' and '+b);
- esri.searchParams.set('location',lon+','+lat);
- esri.searchParams.set('maxLocations','8');
- esri.searchParams.set('outFields','Addr_type,Type');
- esri.searchParams.set('forStorage','false');
- if(env.ESRI_API_KEY)esri.searchParams.set('token',String(env.ESRI_API_KEY).trim());
- let esriIssue='';
- try{
-  const response=await fetch(esri,{headers:{'Accept':'application/json'}});
-  if(response.ok){
-   const result=await response.json();
-   const points=(result.candidates||[]).filter(c=>String(c.attributes?.Addr_type||'').toLowerCase()==='streetint'&&Number(c.score)>=85&&Number.isFinite(c.location?.y)&&Number.isFinite(c.location?.x)).map(c=>({lat:c.location.y,lon:c.location.x}));
-   if(points.length)return points;
-   esriIssue=result.error?'Esri geocoder: '+(result.error.message||'request failed'):'Esri found no confirmed street intersection.';
-  }else esriIssue='Esri geocoder returned HTTP '+response.status+'.';
- }catch(error){esriIssue='Esri geocoder could not be reached.'}
- // OpenStreetMap Overpass remains a fallback when Esri has no confirmed match.
  const bbox=[lat-.06,lon-.08,lat+.06,lon+.08].join(',');
- const query='[out:json][timeout:8];way["highway"]["name"~"'+streetPattern(a)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+streetPattern(b)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
- const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
- let last='The global map providers are temporarily unavailable.',answered=false,rateLimited=false;
+ const query='[out:json][timeout:10];way["highway"]["name"~"'+streetPattern(a)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+streetPattern(b)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
+ // Use the regional global-data service first, then independent global instances.
+ // Do not rely on the overloaded legacy overpass.kumi.systems hostname.
+ const endpoints=[...new Set([
+  regionalOverpass(lat,lon),
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
+  'https://overpass-api.de/api/interpreter'
+ ])];
+ let last='The worldwide street map services are temporarily unavailable.',answered=false,rateLimited=false;
  for(const endpoint of endpoints){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
   try{
-   const response=await fetch(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'},body:'data='+encodeURIComponent(query)});
-   if(response.status===429){rateLimited=true;last='OpenStreetMap fallback is rate-limited.';continue}
-   if(!response.ok){last='OpenStreetMap fallback returned HTTP '+response.status+'.';continue}
+   const response=await fetch(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json','Referer':'https://weekday-farbrengen.farbrengen.workers.dev/'},body:'data='+encodeURIComponent(query)});
+   if(response.status===429){rateLimited=true;last='A map provider is rate-limiting requests.';continue}
+   if(!response.ok){last='A map provider returned HTTP '+response.status+'.';continue}
    answered=true;
    const result=await response.json();
    const points=(result.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
    if(points.length)return points;
    last='No exact crossing was found in the available map data.';
-  }catch(error){last=error.name==='AbortError'?'The OpenStreetMap fallback timed out.':'The OpenStreetMap fallback could not be reached.'}
+  }catch(error){last=error.name==='AbortError'?'A worldwide map provider timed out.':'A worldwide map provider could not be reached.'}
   finally{clearTimeout(timer)}
  }
  if(answered)return [];
- if(rateLimited)throw new Error('The global intersection service is temporarily rate-limited. Please try again shortly.');
- throw new Error(esriIssue+' '+last);
+ if(rateLimited)throw new Error('The worldwide map providers are temporarily rate-limited. Please try again shortly.');
+ throw new Error(last);
 }
 async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
 function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
