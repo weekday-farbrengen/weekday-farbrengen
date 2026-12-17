@@ -26,6 +26,9 @@ Cloudflare configuration is in `wrangler.jsonc`. The D1 binding must remain name
 
 Before using the admin panel, set a Worker secret named `ADMIN_TOKEN` in Cloudflare. The admin panel sends it as a Bearer token. Use a long, unique random value and do not commit it to GitHub.
 
+## Map location lookup
+Street suggestions use the Photon geocoding service. The final intersection/block lookup is routed through the same-origin Worker endpoint, which tries multiple OpenStreetMap Overpass instances. If those public services are unavailable, the lookup may temporarily fail; street autocomplete can still work independently.
+
 ## Important MVP limitations
 This is a development MVP, not production-ready software. The current date validation checks the selected weekday, owner-maintained excluded dates, the Motzaei Shabbos toggle, and Hebrew-calendar flags for Yom Tov, Chol HaMoed, Rosh Chodesh, Shabbat Mevarchim, major/minor fasts, minor/modern holidays, Chanukah, and Yom Kippur Katan. It uses Hebcal's NOAA-based sunset and 8.5-degree nightfall calculation at the circle coordinates, with `America/New_York` as the current time-zone assumption. Motzaei Shabbos submissions must be after the calculated nightfall. The owner must still maintain the excluded-date list for Chassidic dates and yoma depagra not represented by the built-in flags. The times are calendar estimates, not halachic rulings; the owner should confirm the local practice with a rav or mashpia.
 
