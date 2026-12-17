@@ -7,29 +7,52 @@ function streetPattern(value){
  for(const [re,alt] of suffixes)if(re.test(escaped))return '^'+escaped.replace(re,alt)+'$';
  return '^'+escaped+'$';
 }
-async function lookupIntersections(data){
+async function lookupIntersections(data,env){
  const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
  const lat=Number(data.latitude),lon=Number(data.longitude);
  if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
+ // Esri World Geocoding is the primary global intersection resolver. It returns
+ // typed StreetInt candidates, rather than treating nearby street-name matches as crossings.
+ const esri=new URL('https://geocode-api.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates');
+ esri.searchParams.set('f','json');
+ esri.searchParams.set('singleLine',a+' and '+b);
+ esri.searchParams.set('location',lon+','+lat);
+ esri.searchParams.set('maxLocations','8');
+ esri.searchParams.set('outFields','Addr_type,Type');
+ esri.searchParams.set('forStorage','false');
+ if(env.ESRI_API_KEY)esri.searchParams.set('token',String(env.ESRI_API_KEY).trim());
+ let esriIssue='';
+ try{
+  const response=await fetch(esri,{headers:{'Accept':'application/json'}});
+  if(response.ok){
+   const result=await response.json();
+   const points=(result.candidates||[]).filter(c=>String(c.attributes?.Addr_type||'').toLowerCase()==='streetint'&&Number(c.score)>=85&&Number.isFinite(c.location?.y)&&Number.isFinite(c.location?.x)).map(c=>({lat:c.location.y,lon:c.location.x}));
+   if(points.length)return points;
+   esriIssue=result.error?'Esri geocoder: '+(result.error.message||'request failed'):'Esri found no confirmed street intersection.';
+  }else esriIssue='Esri geocoder returned HTTP '+response.status+'.';
+ }catch(error){esriIssue='Esri geocoder could not be reached.'}
+ // OpenStreetMap Overpass remains a fallback when Esri has no confirmed match.
  const bbox=[lat-.06,lon-.08,lat+.06,lon+.08].join(',');
  const query='[out:json][timeout:8];way["highway"]["name"~"'+streetPattern(a)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+streetPattern(b)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
  const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
- let last='The map providers did not respond.',answered=false;
+ let last='The global map providers are temporarily unavailable.',answered=false,rateLimited=false;
  for(const endpoint of endpoints){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
   try{
    const response=await fetch(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'},body:'data='+encodeURIComponent(query)});
-   if(!response.ok){last='Map provider returned HTTP '+response.status+'.';continue}
+   if(response.status===429){rateLimited=true;last='OpenStreetMap fallback is rate-limited.';continue}
+   if(!response.ok){last='OpenStreetMap fallback returned HTTP '+response.status+'.';continue}
    answered=true;
    const result=await response.json();
    const points=(result.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
    if(points.length)return points;
-   last='No exact crossing was found by this map provider.';
-  }catch(error){last=error.name==='AbortError'?'The map provider timed out.':'The map provider could not be reached.'}
+   last='No exact crossing was found in the available map data.';
+  }catch(error){last=error.name==='AbortError'?'The OpenStreetMap fallback timed out.':'The OpenStreetMap fallback could not be reached.'}
   finally{clearTimeout(timer)}
  }
  if(answered)return [];
- throw new Error(last+' Please try again in a moment.');
+ if(rateLimited)throw new Error('The global intersection service is temporarily rate-limited. Please try again shortly.');
+ throw new Error(esriIssue+' '+last);
 }
 async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
 function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
@@ -69,7 +92,7 @@ async function validDate(dateStr,env,day,time,latitude,longitude){
 }
 async function admin(req,env){const configured=String(env.ADMIN_TOKEN||'').trim();const supplied=String(req.headers.get('authorization')||'').trim();return !!configured&&supplied==='Bearer '+configured}
 export default {async fetch(req,env){const u=new URL(req.url);try{
-if(u.pathname==='/api/location/intersections'&&req.method==='POST'){const d=await body(req);try{return json({points:await lookupIntersections(d)})}catch(e){return json({error:e.message||'Location lookup failed.'},503)}}
+if(u.pathname==='/api/location/intersections'&&req.method==='POST'){const d=await body(req);try{return json({points:await lookupIntersections(d,env)})}catch(e){return json({error:e.message||'Location lookup failed.'},503)}}
 if(u.pathname==='/api/circles'&&req.method==='GET'){const {results=[]}=await env.DB.prepare("SELECT id,name,neighborhood,place_type,public_location,latitude,longitude,day,time,cadence,format,audience,language,separate_gender,description,status FROM circles WHERE status='open' ORDER BY neighborhood,day,time").all();return json({circles:results})}
 if(u.pathname==='/api/circles'&&req.method==='POST'){const d=await body(req);if(!['Sunday','Monday','Tuesday','Wednesday','Thursday','Motzaei Shabbos'].includes(d.day))return json({error:'This platform is for regular weekday and weeknight farbrengens. Please pick another day.'},400);if(!['Weekly','Monthly'].includes(d.cadence))return json({error:'Choose weekly or monthly.'},400);if(!d.public_location||!Number.isFinite(Number(d.latitude))||!Number.isFinite(Number(d.longitude)))return json({error:'Please provide an approximate public location so the map and local calendar can work.'},400);if(!await validDate(d.first_date,env,d.day,d.time,d.latitude,d.longitude))return json({error:'This platform is for regular weekday and weeknight farbrengens. Please pick another day.'},400);const id=crypto.randomUUID();await env.DB.prepare("INSERT INTO circles(id,name,neighborhood,place_type,address,public_location,latitude,longitude,day,time,cadence,format,audience,language,separate_gender,description,host_name,host_email,mashpia,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,d.name,d.neighborhood,d.place_type,d.address||'',d.public_location,Number(d.latitude),Number(d.longitude),d.day,d.time,d.cadence,d.format,d.audience,d.language||'',d.separate_gender?1:0,d.description||'',d.host_name,d.email,d.mashpia||'', 'pending',new Date().toISOString()).run();return json({ok:true,id},201)}
 if(u.pathname==='/api/join-requests'&&req.method==='POST'){const d=await body(req);const id=crypto.randomUUID();await env.DB.prepare('INSERT INTO join_requests(id,circle_id,name,message,status,created_at) VALUES(?,?,?,?,?,?)').bind(id,d.circle_id,d.name,d.message||'','pending',new Date().toISOString()).run();return json({ok:true},201)}
