@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173b36"><meta name="description" content="Browse all approved weekday farbrengen circles and filter by location, day, format, and more.">
+<title>All Farbrengens · Weekday Farbrengen</title><link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><button id="all-menu" class="menu" aria-label="Open navigation">Menu</button><nav id="all-nav" class="all-nav"><a href="/">Home</a><a href="/#why">Why a Farbrengen</a><a href="/#structure">Seven Formats</a><a href="/map.html">Map</a><a href="/blog.html">Blog</a><a href="/nigunim.html">Nigunim</a><a href="/create-circle.html">Create a Circle</a></nav></header>
+<main><section class="section all-farbrengens">
+<p class="eyebrow">THE COMPLETE DIRECTORY</p><h2>All Farbrengens</h2>
+<p class="intro">Browse every currently approved, active circle. The full list appears first; filters only narrow the list when you press Apply filters.</p>
+<div class="all-counts"><strong id="all-total">Loading…</strong><span id="all-shown" aria-live="polite"></span></div>
+<form id="all-filters" class="filters all-filters">
+<label>Search name or location<input id="all-search" type="search" placeholder="Circle, neighborhood, street, city"></label>
+<label>Day<select id="all-day"><option value="">Any day</option><option>Sunday</option><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Motzaei Shabbos</option></select></label>
+<label>Meeting frequency<select id="all-cadence"><option value="">Any frequency</option><option>Weekly</option><option>Monthly</option></select></label>
+<label>Format<select id="all-format"><option value="">Any format</option><option>Giving</option><option>Fire</option><option>Learning</option><option>Accountability</option><option>Gratitude</option><option>Mission</option><option>Gentle</option></select></label>
+<label>Meeting place<select id="all-place"><option value="">Any place</option><option>Home</option><option>Shul</option><option>Community space</option><option>Other</option></select></label>
+<div class="all-filter-actions"><button class="btn" type="submit">Apply filters</button><button class="btn outline" id="all-reset" type="button">Show all farbrengens</button></div>
+</form>
+<p id="all-status" class="map-note" role="status">Loading all approved farbrengens…</p>
+<div id="all-list" class="all-list" aria-live="polite"></div>
+</section></main>
+<footer><p>Weekday Farbrengen · Regular weekday and weeknight gatherings</p><a href="/">Back to main site</a></footer>
+<script src="/all-farbrengens.js" defer></script>
+</body></html>
