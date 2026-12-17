@@ -1,0 +1,1 @@
+ALTER TABLE circles ADD COLUMN first_date TEXT NOT NULL DEFAULT '';
