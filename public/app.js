@@ -33,45 +33,63 @@ async function loadCircles(){try{const d=await api('/api/circles');circles=d.cir
 function renderCircles(){const loc=$('#filter-location').value.toLowerCase(),day=$('#filter-day').value,cad=$('#filter-cadence').value,fmt=$('#filter-format').value,aud=$('#filter-audience').value,place=$('#filter-place').value;const found=circles.filter(c=>(!loc||c.neighborhood.toLowerCase().includes(loc))&&(!day||c.day===day)&&(!cad||c.cadence===cad)&&(!fmt||c.format===fmt)&&(!aud||c.audience===aud)&&(!place||c.place_type===place));$('#directory').innerHTML=found.length?found.map(c=>'<article class="admin-row"><h3>'+esc(c.name)+'</h3><p>'+esc(c.neighborhood)+' · '+esc(c.day)+' · '+esc(c.time)+' · '+esc(c.cadence)+'</p><p>'+esc(c.format)+' · '+esc(c.audience)+' · '+esc(c.place_type)+'</p><p>'+esc(c.description||'A regular circle for connection and growth.')+'</p><p>'+esc(c.address||'Address shared after host approval')+'</p><button class="btn dark" data-join="'+esc(c.id)+'">Request to join</button></article>').join(''):'<p class="muted">No approved circles match these filters yet.</p>';document.querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>joinRequest(b.dataset.join))}
 $('#filter-go').onclick=renderCircles;loadCircles();
 async function joinRequest(id){const name=prompt('Your name for the host:');if(!name)return;const message=prompt('A short message to the host:')||'';try{await api('/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:id,name,message})});alert('Your request has been sent to the host.')}catch(e){alert(e.message)}}
-const locationInput=$('#public-location'),suggestions=$('#location-suggestions');
-let locationTimer=null,locationAbort=null,selectedLocation=null;
-function locationLabel(p){return [p.name,p.housenumber&&p.street?p.housenumber+' '+p.street:p.street,p.neighbourhood||p.suburb,p.city||p.town||p.village,p.state,p.postcode,p.country].filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ')}
+const suggestions=$('#location-suggestions');
+let selectedLocation=null;
+const nycBounds={south:40.48,west:-74.28,north:40.93,east:-73.68};
+const normStreet=s=>String(s||'').trim().replace(/\\b(st)\\.?$/i,'Street').replace(/\\b(ave)\\.?$/i,'Avenue').replace(/\\b(blvd)\\.?$/i,'Boulevard').replace(/\\b(rd)\\.?$/i,'Road').replace(/\\b(dr)\\.?$/i,'Drive').replace(/\\b(pl)\\.?$/i,'Place').replace(/\\b(ln)\\.?$/i,'Lane');
+const osmName=s=>'^'+normStreet(s).replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')+'$';
 function closeLocationSuggestions(){suggestions.hidden=true;suggestions.innerHTML=''}
-function showLocationSuggestions(features){
- suggestions.innerHTML='';
- if(!features.length){suggestions.innerHTML='<div class="location-empty">No matches yet. Try a nearby intersection or landmark.</div>';suggestions.hidden=false;return}
- features.forEach(feature=>{
-  const label=locationLabel(feature.properties||{});
-  if(!label||!Array.isArray(feature.geometry?.coordinates))return;
-  const button=document.createElement('button');button.type='button';button.className='location-option';button.setAttribute('role','option');button.textContent=label;
-  button.addEventListener('mousedown',event=>event.preventDefault());
-  button.addEventListener('click',()=>{
-   selectedLocation={label,longitude:feature.geometry.coordinates[0],latitude:feature.geometry.coordinates[1]};
-   locationInput.value=label;$('#circle-form').querySelector('[name=latitude]').value=selectedLocation.latitude;$('#circle-form').querySelector('[name=longitude]').value=selectedLocation.longitude;
-   closeLocationSuggestions();$('#circle-status').textContent='Location selected. You can submit your circle.';
-  });
-  suggestions.appendChild(button);
- });
- suggestions.hidden=!suggestions.children.length;
+function choosePublicLocation(label,lat,lon){
+ selectedLocation={label,latitude:lat,longitude:lon};$('#public-location').value=label;
+ $('#circle-form').querySelector('[name=latitude]').value=lat;$('#circle-form').querySelector('[name=longitude]').value=lon;
+ closeLocationSuggestions();$('#circle-status').textContent='Public map location selected.';
 }
-locationInput.addEventListener('input',()=>{
- selectedLocation=null;$('#circle-form').querySelector('[name=latitude]').value='';$('#circle-form').querySelector('[name=longitude]').value='';
- if(locationTimer)clearTimeout(locationTimer);if(locationAbort)locationAbort.abort();
- const query=[locationInput.value,$('#circle-form').querySelector('[name=neighborhood]').value,'New York, USA'].filter(Boolean).join(', ').trim();
- if(query.length<4){closeLocationSuggestions();return}
- locationTimer=setTimeout(async()=>{
-  locationAbort=new AbortController();
-  try{
-   const url='https://photon.komoot.io/api/?limit=6&lang=en&q='+encodeURIComponent(query);
-   const response=await fetch(url,{signal:locationAbort.signal,headers:{Accept:'application/json'}});
-   if(!response.ok)throw new Error('Location search is temporarily unavailable.');
-   const result=await response.json();showLocationSuggestions(result.features||[]);
-  }catch(error){if(error.name!=='AbortError'){suggestions.innerHTML='<div class="location-empty">Location suggestions are temporarily unavailable. Please try again.</div>';suggestions.hidden=false}}
- },350);
-});
-locationInput.addEventListener('focus',()=>{if(locationInput.value&&!selectedLocation)locationInput.dispatchEvent(new Event('input'))});
-document.addEventListener('click',event=>{if(!event.target.closest('.location-autocomplete'))closeLocationSuggestions()});
-$('#circle-form').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));delete data.confirm;data.separate_gender=!!form.querySelector('[name="separate_gender"]').checked;data.first_date=form.querySelector('[name=first_date]').value;if(!selectedLocation||locationInput.value!==selectedLocation.label){$('#circle-status').textContent='Please choose a location from the suggestions before submitting.';locationInput.focus();return}data.latitude=selectedLocation.latitude;data.longitude=selectedLocation.longitude;$('#circle-status').textContent='Checking the Hebrew calendar and submitting…';try{await api('/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});$('#circle-status').textContent='Submitted for admin review. Thank you.';form.reset();selectedLocation=null;closeLocationSuggestions()}catch(err){$('#circle-status').textContent=err.message}};
+function showLocationMatches(matches){
+ suggestions.innerHTML='';
+ if(!matches.length){suggestions.innerHTML='<div class="location-empty">No exact street intersection was found. Check the spelling and neighborhood, or try the full street names.</div>';suggestions.hidden=false;return}
+ matches.forEach(match=>{const b=document.createElement('button');b.type='button';b.className='location-option';b.setAttribute('role','option');b.textContent=match.label;b.addEventListener('click',()=>choosePublicLocation(match.label,match.lat,match.lon));suggestions.appendChild(b)});
+ suggestions.hidden=false;
+}
+async function findOsmIntersections(streetA,streetB,center){
+ const bbox=[Math.max(nycBounds.south,center.lat-.035),Math.max(nycBounds.west,center.lon-.05),Math.min(nycBounds.north,center.lat+.035),Math.min(nycBounds.east,center.lon+.05)].join(',');
+ const query='[out:json][timeout:20];way["highway"]["name"~"'+osmName(streetA)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+osmName(streetB)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
+ const response=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query)});
+ if(!response.ok)throw new Error('The street map search is temporarily unavailable. Please try again.');
+ const data=await response.json();return (data.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
+}
+async function neighborhoodCenter(){
+ const area=$('#circle-form').querySelector('[name=neighborhood]').value.trim();
+ if(!area)throw new Error('Enter the city or neighborhood first.');
+ const r=await fetch('https://photon.komoot.io/api/?limit=1&lang=en&q='+encodeURIComponent(area+', New York, USA'));
+ if(!r.ok)throw new Error('Could not locate the neighborhood. Please check the city or neighborhood.');
+ const d=await r.json(),coords=d.features?.[0]?.geometry?.coordinates;
+ if(!coords)throw new Error('Could not locate the neighborhood. Please include the city or neighborhood.');
+ return {lon:coords[0],lat:coords[1]};
+}
+$('#circle-form').querySelectorAll('[name=location_mode]').forEach(r=>r.addEventListener('change',()=>{
+ $('#intersection-fields').hidden=r.value!=='intersection';$('#block-fields').hidden=r.value!=='block';
+ selectedLocation=null;$('#public-location').value='';closeLocationSuggestions();
+}));
+$('#find-public-location').onclick=async()=>{
+ const mode=$('#circle-form').querySelector('[name=location_mode]:checked').value,get=id=>$('#'+id).value.trim();
+ const a=mode==='intersection'?get('street-one'):get('main-street'),b=mode==='intersection'?get('street-two'):get('cross-one'),c=mode==='block'?get('cross-two'):'';
+ if(!a||!b||(mode==='block'&&!c)){$('#circle-status').textContent='Fill in all the street names first.';return}
+ const button=$('#find-public-location');button.disabled=true;button.textContent='Finding exact street location…';
+ try{
+  const center=await neighborhoodCenter();
+  if(mode==='intersection'){
+   const points=await findOsmIntersections(a,b,center);
+   showLocationMatches(points.map((p,i)=>({lat:p.lat,lon:p.lon,label:a+' & '+b+' · match '+(i+1)})));
+  }else{
+   const [endsA,endsB]=await Promise.all([findOsmIntersections(a,b,center),findOsmIntersections(a,c,center)]),pairs=[];
+   for(const p of endsA)for(const q of endsB){const distance=Math.hypot((p.lat-q.lat)*111,(p.lon-q.lon)*111*Math.cos(center.lat*Math.PI/180));if(distance>15&&distance<500)pairs.push({p,q,distance})}
+   pairs.sort((x,y)=>x.distance-y.distance);
+   showLocationMatches(pairs.slice(0,8).map((pair,i)=>({lat:(pair.p.lat+pair.q.lat)/2,lon:(pair.p.lon+pair.q.lon)/2,label:a+', between '+b+' and '+c+' · possible block '+(i+1)})));
+  }
+ }catch(error){suggestions.innerHTML='<div class="location-empty">'+esc(error.message)+'</div>';suggestions.hidden=false}
+ finally{button.disabled=false;button.textContent='Find map location'}
+};
+$('#circle-form').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));delete data.confirm;data.separate_gender=!!form.querySelector('[name="separate_gender"]').checked;data.first_date=form.querySelector('[name=first_date]').value;if(!selectedLocation||$('#public-location').value!==selectedLocation.label){$('#circle-status').textContent='Please choose a location from the suggestions before submitting.';$('#public-location').focus();return}data.latitude=selectedLocation.latitude;data.longitude=selectedLocation.longitude;$('#circle-status').textContent='Checking the Hebrew calendar and submitting…';try{await api('/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});$('#circle-status').textContent='Submitted for admin review. Thank you.';form.reset();selectedLocation=null;closeLocationSuggestions()}catch(err){$('#circle-status').textContent=err.message}};
 $('#notify-form').onsubmit=async e=>{e.preventDefault();try{await api('/api/notifications',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});$('#notify-status').textContent='Your request has been saved.'}catch(err){$('#notify-status').textContent=err.message}};
 $('#print-card').onclick=()=>window.print();$('#export-calendar').onclick=()=>{const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Weekday Farbrengen//EN',...circles.map(c=>['BEGIN:VEVENT','SUMMARY:'+c.name,'DESCRIPTION:'+c.format+' farbrengen','END:VEVENT'].join('\r\n')),'END:VCALENDAR'].join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'}));a.download='farbrengen.ics';a.click();URL.revokeObjectURL(a.href)};
 $('#menu').onclick=()=>$('#nav').classList.toggle('open');$('#nav').querySelectorAll('a').forEach(a=>a.onclick=()=>$('#nav').classList.remove('open'));
