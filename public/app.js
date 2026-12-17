@@ -54,6 +54,29 @@ function showLocationMatches(matches){
  matches.forEach(match=>{const b=document.createElement('button');b.type='button';b.className='location-option';b.setAttribute('role','option');b.textContent=match.label;b.addEventListener('click',()=>choosePublicLocation(match.label,match.lat,match.lon));suggestions.appendChild(b)});
  suggestions.hidden=false;
 }
+// Worldwide city, neighborhood, and country autocomplete.
+let areaTimer=null;
+const areaInput=$('#neighborhood-input'),areaList=$('#area-suggestions');
+areaInput.addEventListener('input',()=>{
+ clearTimeout(areaTimer);areaList.innerHTML='';areaList.hidden=true;
+ const q=areaInput.value.trim();if(q.length<2)return;
+ areaTimer=setTimeout(async()=>{
+  try{
+   const r=await fetch('https://photon.komoot.io/api/?limit=8&lang=en&q='+encodeURIComponent(q));
+   if(!r.ok)return;const d=await r.json();
+   (d.features||[]).forEach(f=>{
+    const p=f.properties||{},coords=f.geometry?.coordinates;if(!coords)return;
+    const label=[p.name,p.city||p.district,p.state,p.country].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(', ');
+    if(!label)return;
+    const b=document.createElement('button');b.type='button';b.className='location-option';b.setAttribute('role','option');b.textContent=label;
+    b.addEventListener('click',()=>{areaInput.value=label;areaList.hidden=true;areaList.innerHTML='';areaInput.dataset.latitude=coords[1];areaInput.dataset.longitude=coords[0]});
+    areaList.appendChild(b);
+   });
+   areaList.hidden=!areaList.children.length;
+  }catch{}
+ },300);
+});
+areaInput.addEventListener('blur',()=>setTimeout(()=>areaList.hidden=true,180));
 // Street-by-street autocomplete: users choose real street names rather than guessing spellings.
 const streetTimers=new Map();
 document.querySelectorAll('.street-autocomplete').forEach(input=>{
