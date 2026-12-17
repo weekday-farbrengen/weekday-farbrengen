@@ -165,6 +165,37 @@ async function validDate(dateStr,env,day,time,latitude,longitude,tzid='America/N
  return true;
 }
 
+async function nextSessionForCircle(c,env){
+ if(!c.first_date||!c.time||!c.timezone)return null;
+ let today;
+ try{today=new Intl.DateTimeFormat('en-CA',{timeZone:c.timezone}).format(new Date())}catch{today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date())}
+ let d=new Date(c.first_date+'T12:00:00Z');
+ if(!Number.isFinite(d.getTime()))return null;
+ const ordinal=Math.ceil(d.getUTCDate()/7),weekday=d.getUTCDay();
+ for(let i=0;i<520;i++){
+  const ds=d.toISOString().slice(0,10);
+  if(c.event_type==='one_off'&&ds!==c.first_date)return null;
+  if(c.end_date&&ds>c.end_date)return null;
+  if(ds>=today&&await validDate(ds,env,c.day,c.time,c.latitude,c.longitude,c.timezone)){
+   const loc=Number.isFinite(Number(c.latitude))&&Number.isFinite(Number(c.longitude))?new Location(Number(c.latitude),Number(c.longitude),false,c.timezone,'Circle location',''):Location.lookup('New York');
+   const instant=localTimeAsDate(ds,c.time,c.timezone);
+   const hd=Zmanim.makeSunsetAwareHDate(loc,instant,false);
+   return {next_session_date:ds,next_session_hebrew:hd.toString()};
+  }
+  if(c.event_type==='one_off')return null;
+  if(c.cadence==='Weekly')d.setUTCDate(d.getUTCDate()+7);
+  else{
+   const y=d.getUTCFullYear(),m=d.getUTCMonth()+1;
+   const next=new Date(Date.UTC(y,m,1,12));
+   const shift=(weekday-next.getUTCDay()+7)%7;
+   next.setUTCDate(1+shift+7*(ordinal-1));
+   if(next.getUTCMonth()!==(m%12))next.setUTCDate(next.getUTCDate()-7);
+   d=next;
+  }
+ }
+ return null;
+}
+
 async function sendEmail(env,to,subject,textBody){
  if(!env.RESEND_API_KEY||!to)return false;
  try{
@@ -228,7 +259,7 @@ if(u.pathname==='/api/calendar'&&req.method==='GET'){const lat=Number(u.searchPa
 if(u.pathname==='/api/location/intersections'&&req.method==='POST'){const d=await body(req);try{return json({points:await lookupIntersections(d,env)})}catch(e){return json({error:e.message||'Location lookup failed.'},503)}}
 if(u.pathname==='/api/blog-posts'&&req.method==='GET'){const {results=[]}=await env.DB.prepare("SELECT id,title,author_name,body,published_at FROM blog_posts WHERE status='published' ORDER BY published_at DESC LIMIT 100").all();return json({posts:results})}
 if(u.pathname==='/api/blog-posts'&&req.method==='POST'){const d=await body(req),title=String(d.title||'').trim(),author=String(d.author_name||'').trim(),email=String(d.author_email||'').trim(),content=String(d.body||'').trim();if(title.length<5||title.length>140)return json({error:'Title must be 5–140 characters.'},400);if(author.length<2||author.length>80)return json({error:'Please enter your name (2–80 characters).'},400);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return json({error:'Please enter a valid email address.'},400);if(content.length<100||content.length>12000)return json({error:'Article must be 100–12,000 characters.'},400);const id=crypto.randomUUID(),created=new Date().toISOString();await env.DB.prepare("INSERT INTO blog_posts(id,title,author_name,author_email,body,status,created_at) VALUES(?,?,?,?,?,'pending',?)").bind(id,title,author,email,content,created).run();await sendEmail(env,email,'We received your article submission','Hello '+author+',\\n\\nWe received "'+title+'" and it is awaiting admin review. We will email you when it is approved or if it is not accepted.\\n\\nWeekday Farbrengen');await notifyAdmin(env,'blog','New blog article submitted: '+title,'Author: '+author+' ('+email+')\\nSubmitted: '+created);return json({ok:true,id},201)}
-if(u.pathname==='/api/circles'&&req.method==='GET'){const {results=[]}=await env.DB.prepare("SELECT id,name,neighborhood,place_type,public_location,latitude,longitude,timezone,first_date,day,time,end_time,event_type,end_date,cadence,format,audience,language,separate_gender,description,status FROM circles WHERE status='open' AND audience='Men' AND ((event_type='one_off' AND first_date>=date('now')) OR (event_type!='one_off' AND (end_date IS NULL OR end_date>=date('now')))) ORDER BY neighborhood,day,time").all();return json({circles:results})}
+if(u.pathname==='/api/circles'&&req.method==='GET'){const {results=[]}=await env.DB.prepare("SELECT id,name,neighborhood,place_type,public_location,latitude,longitude,timezone,first_date,day,time,end_time,event_type,end_date,cadence,format,audience,language,separate_gender,description,status FROM circles WHERE status='open' AND audience='Men' AND ((event_type='one_off' AND first_date>=date('now')) OR (event_type!='one_off' AND (end_date IS NULL OR end_date>=date('now')))) ORDER BY neighborhood,day,time").all();const circles=await Promise.all(results.map(async c=>({...c,...(await nextSessionForCircle(c,env)||{})})));return json({circles})}
 if(u.pathname==='/api/circles'&&req.method==='POST'){
  const d=await body(req),eventType=d.event_type==='one_off'?'one_off':'series',tz=d.timezone||'America/New_York';
  if(!['Sunday','Monday','Tuesday','Wednesday','Thursday','Motzaei Shabbos'].includes(d.day))return json({error:'Choose a permitted weekday or Motzaei Shabbos.'},400);
