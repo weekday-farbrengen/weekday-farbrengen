@@ -16,40 +16,91 @@ function regionalOverpass(lat,lon){
  if(lat>=-15&&lat<=80&&lon>=45&&lon<=180)return 'https://ovp.dresel.systems/api-as/interpreter';
  return 'https://ovp.dresel.systems/api-na/interpreter';
 }
-async function lookupIntersections(data){
+async function providerJson(url,options={},timeoutMs=9000){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
+ try{
+  const response=await fetch(url,{...options,signal:controller.signal});
+  let payload={};try{payload=await response.json()}catch{}
+  return {response,payload};
+ }finally{clearTimeout(timer)}
+}
+function validPoint(lat,lon,anchorLat,anchorLon){
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return false;
+ const rad=x=>x*Math.PI/180;
+ const dLat=rad(lat-anchorLat),dLon=rad(lon-anchorLon);
+ const h=Math.sin(dLat/2)**2+Math.cos(rad(anchorLat))*Math.cos(rad(lat))*Math.sin(dLon/2)**2;
+ return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h))<=100000;
+}
+async function tomtomIntersection(data,a,b,lat,lon,env){
+ const key=String(env.TOMTOM_API_KEY||'').trim();if(!key)return null;
+ const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
+ const query=[a+' & '+b,context].filter(Boolean).join(', ');
+ const url=new URL('https://api.tomtom.com/maps/orbis/places/geocode');
+ url.searchParams.set('query',query);
+ url.searchParams.set('position',lon+','+lat);
+ url.searchParams.set('radiusInMeters','100000');
+ url.searchParams.set('types','intersection');
+ url.searchParams.set('maxResults','5');
+ const {response,payload}=await providerJson(url.toString(),{headers:{'TomTom-Api-Key':key,'TomTom-Api-Version':'2','Attributes':'results(title,position,type)','Accept':'application/json'}});
+ if(!response.ok)throw new Error('TomTom HTTP '+response.status);
+ const results=Array.isArray(payload.results)?payload.results:[];
+ const match=results.find(x=>x.type==='intersection'&&Array.isArray(x.position?.coordinates)&&validPoint(Number(x.position.coordinates[1]),Number(x.position.coordinates[0]),lat,lon));
+ if(!match)return null;
+ return [{lat:Number(match.position.coordinates[1]),lon:Number(match.position.coordinates[0])}];
+}
+async function hereIntersection(data,a,b,lat,lon,env){
+ const key=String(env.HERE_API_KEY||'').trim();if(!key)return null;
+ const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
+ const query=[a+' & '+b,context].filter(Boolean).join(', ');
+ const url=new URL('https://geocode.search.hereapi.com/v1/geocode');
+ url.searchParams.set('q',query);
+ url.searchParams.set('at',lat+','+lon);
+ url.searchParams.set('types','address');
+ url.searchParams.set('limit','5');
+ url.searchParams.set('apiKey',key);
+ const {response,payload}=await providerJson(url.toString(),{headers:{'Accept':'application/json'}});
+ if(!response.ok)throw new Error('HERE HTTP '+response.status);
+ const results=Array.isArray(payload.items)?payload.items:[];
+ const match=results.find(x=>x.resultType==='intersection'&&validPoint(Number(x.position?.lat),Number(x.position?.lng),lat,lon));
+ if(!match)return null;
+ return [{lat:Number(match.position.lat),lon:Number(match.position.lng)}];
+}
+async function lookupOverpass(data,a,b,lat,lon){
+ const bbox=[lat-.02,lon-.025,lat+.02,lon+.025].join(',');
+ const query='[out:json][timeout:8];way( '+bbox+' )["highway"]["name"~"^'+streetPattern(a)+'$",i]->.a;way( '+bbox+' )["highway"]["name"~"^'+streetPattern(b)+'$",i]->.b;node(w.a)(w.b);out body;';
+ const endpoints=[...new Set([regionalOverpass(lat,lon),'https://overpass.private.coffee/api/interpreter','https://overpass-api.de/api/interpreter'])];
+ let rateLimited=false,answered=false;
+ for(const endpoint of endpoints){
+  try{
+   const {response,payload}=await providerJson(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'},body:'data='+encodeURIComponent(query)},11000);
+   if(response.status===429){rateLimited=true;continue}
+   if(!response.ok)continue;
+   answered=true;
+   const points=(payload.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
+   if(points.length)return points;
+  }catch{}
+ }
+ if(answered)return [];
+ if(rateLimited)throw new Error('The backup open map service is busy. Please try again in a moment.');
+ throw new Error('All intersection lookup services are temporarily unavailable.');
+}
+async function lookupIntersections(data,env){
  const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
  const lat=Number(data.latitude),lon=Number(data.longitude);
  if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
- // Keep the search tightly anchored to the selected city/neighborhood.
- // Broad bounding boxes make generic street names expensive and trigger provider throttling.
- const bbox=[lat-.02,lon-.025,lat+.02,lon+.025].join(',');
- const query='[out:json][timeout:8];way( '+bbox+' )["highway"]["name"~"^'+streetPattern(a)+'$",i]->.a;way( '+bbox+' )["highway"]["name"~"^'+streetPattern(b)+'$",i]->.b;node(w.a)(w.b);out body;';
- // Use the regional global-data service first, then independent global instances.
- // Do not rely on the overloaded legacy overpass.kumi.systems hostname.
- const endpoints=[...new Set([
-  regionalOverpass(lat,lon),
-  'https://overpass.private.coffee/api/interpreter',
-  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
-  'https://overpass-api.de/api/interpreter'
- ])];
- let last='The worldwide street map services are temporarily unavailable.',answered=false,rateLimited=false;
- for(const endpoint of endpoints){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
-  try{
-   const response=await fetch(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json','Referer':'https://weekday-farbrengen.farbrengen.workers.dev/'},body:'data='+encodeURIComponent(query)});
-   if(response.status===429){rateLimited=true;last='A map provider is rate-limiting requests.';continue}
-   if(!response.ok){last='A map provider returned HTTP '+response.status+'.';continue}
-   answered=true;
-   const result=await response.json();
-   const points=(result.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
-   if(points.length)return points;
-   last='No exact crossing was found in the available map data.';
-  }catch(error){last=error.name==='AbortError'?'A worldwide map provider timed out.':'A worldwide map provider could not be reached.'}
-  finally{clearTimeout(timer)}
+ const failures=[];
+ for(const [name,lookup] of [
+  ['TomTom',()=>tomtomIntersection(data,a,b,lat,lon,env)],
+  ['HERE',()=>hereIntersection(data,a,b,lat,lon,env)]
+ ]){
+  try{const points=await lookup();if(points?.length)return points}
+  catch(error){failures.push(name+': '+String(error.message||error))}
  }
- if(answered)return [];
- if(rateLimited)throw new Error('The worldwide map providers are temporarily rate-limited. Please try again shortly.');
- throw new Error(last);
+ // Public OSM instances are retained only as a best-effort last resort.
+ try{const points=await lookupOverpass(data,a,b,lat,lon);if(points.length)return points}
+ catch(error){failures.push('OSM: '+String(error.message||error))}
+ if(failures.length)throw new Error('We could not verify this intersection right now. Please check the street names and try again shortly.');
+ return [];
 }
 async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
 function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
