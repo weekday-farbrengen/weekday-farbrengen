@@ -12,7 +12,7 @@ function regionalOverpass(lat,lon){
  if(lat< -5&&lat>=-60&&lon>=-100&&lon<=-30)return 'https://ovp.dresel.systems/api-sa/interpreter';
  if(lat>=-40&&lat<=40&&lon>=-25&&lon<=55)return 'https://ovp.dresel.systems/api-af/interpreter';
  if(lat>=-50&&lat< -10&&lon>=110&&lon<=180)return 'https://ovp.dresel.systems/api-oc/interpreter';
- if(lat>=34&&lat<=85&&lon>=-25&&lon<45)return 'https://ovp.dresel.systems/api-eu/interpreter';
+ if(lat>=34&&lat<=85&&lon>=-25&&lon<45)return 'https://ovp.dresel.systems/api/interpreter';
  if(lat>=-15&&lat<=80&&lon>=45&&lon<=180)return 'https://ovp.dresel.systems/api-as/interpreter';
  return 'https://ovp.dresel.systems/api-na/interpreter';
 }
@@ -20,8 +20,10 @@ async function lookupIntersections(data){
  const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
  const lat=Number(data.latitude),lon=Number(data.longitude);
  if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
- const bbox=[lat-.06,lon-.08,lat+.06,lon+.08].join(',');
- const query='[out:json][timeout:10];way["highway"]["name"~"'+streetPattern(a)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+streetPattern(b)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
+ // Keep the search tightly anchored to the selected city/neighborhood.
+ // Broad bounding boxes make generic street names expensive and trigger provider throttling.
+ const bbox=[lat-.02,lon-.025,lat+.02,lon+.025].join(',');
+ const query='[out:json][timeout:8];way( '+bbox+' )["highway"]["name"~"^'+streetPattern(a)+'$",i]->.a;way( '+bbox+' )["highway"]["name"~"^'+streetPattern(b)+'$",i]->.b;node(w.a)(w.b);out body;';
  // Use the regional global-data service first, then independent global instances.
  // Do not rely on the overloaded legacy overpass.kumi.systems hostname.
  const endpoints=[...new Set([
