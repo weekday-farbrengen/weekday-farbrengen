@@ -58,6 +58,7 @@ function showLocationMatches(matches){
 let areaTimer=null;
 const areaInput=$('#neighborhood-input'),areaList=$('#area-suggestions');
 areaInput.addEventListener('input',()=>{
+ delete areaInput.dataset.latitude;delete areaInput.dataset.longitude;
  clearTimeout(areaTimer);areaList.innerHTML='';areaList.hidden=true;
  const q=areaInput.value.trim();if(q.length<2)return;
  areaTimer=setTimeout(async()=>{
@@ -113,25 +114,14 @@ document.querySelectorAll('.street-autocomplete').forEach(input=>{
  input.addEventListener('blur',()=>setTimeout(()=>{list.hidden=true},180));
 });
 async function findOsmIntersections(streetA,streetB,center){
- const bbox=[center.lat-.08,center.lon-.10,center.lat+.08,center.lon+.10].join(',');
- const query='[out:json][timeout:12];way["highway"]["name"~"'+osmName(streetA)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+osmName(streetB)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
- const endpoints=['https://overpass.kumi.systems/api/interpreter','https://overpass-api.de/api/interpreter'];
- let lastError;
- for(const endpoint of endpoints){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),14000);
-  try{
-   const response=await fetch(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query)});
-   if(!response.ok)throw new Error('Map provider returned '+response.status);
-   const data=await response.json();
-   return (data.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
-  }catch(error){lastError=error}
-  finally{clearTimeout(timer)}
- }
- throw new Error('The street map service is busy. Please try again in a moment.');
+ const result=await api('/api/location/intersections',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({streetA,streetB,latitude:center.lat,longitude:center.lon})});
+ return result.points||[];
 }
 async function neighborhoodCenter(){
  const area=$('#circle-form').querySelector('[name=neighborhood]').value.trim();
  if(!area)throw new Error('Enter the city or neighborhood first.');
+ const lat=Number(areaInput.dataset.latitude),lon=Number(areaInput.dataset.longitude);
+ if(Number.isFinite(lat)&&Number.isFinite(lon))return {lat,lon};
  const r=await fetch('https://photon.komoot.io/api/?limit=1&lang=en&q='+encodeURIComponent(area));
  if(!r.ok)throw new Error('Could not locate the neighborhood. Please check the city or neighborhood.');
  const d=await r.json(),coords=d.features?.[0]?.geometry?.coordinates;
