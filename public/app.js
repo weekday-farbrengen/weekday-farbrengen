@@ -35,8 +35,8 @@ $('#filter-go').onclick=renderCircles;loadCircles();
 async function joinRequest(id){const name=prompt('Your name for the host:');if(!name)return;const message=prompt('A short message to the host:')||'';try{await api('/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:id,name,message})});alert('Your request has been sent to the host.')}catch(e){alert(e.message)}}
 const suggestions=$('#location-suggestions');
 let selectedLocation=null;
-const normStreet=s=>String(s||'').trim().replace(/\\b(st)\\.?$/i,'Street').replace(/\\b(ave)\\.?$/i,'Avenue').replace(/\\b(blvd)\\.?$/i,'Boulevard').replace(/\\b(rd)\\.?$/i,'Road').replace(/\\b(dr)\\.?$/i,'Drive').replace(/\\b(pl)\\.?$/i,'Place').replace(/\\b(ln)\\.?$/i,'Lane');
-const osmName=s=>'^'+normStreet(s).replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')+'$';
+const normStreet=s=>String(s||'').trim().replace(/ st\.?$/i,' Street').replace(/ ave\.?$/i,' Avenue').replace(/ blvd\.?$/i,' Boulevard').replace(/ rd\.?$/i,' Road').replace(/ dr\.?$/i,' Drive').replace(/ pl\.?$/i,' Place').replace(/ ln\.?$/i,' Lane');
+const osmName=s=>'^'+normStreet(s)+'$';
 function closeLocationSuggestions(){suggestions.hidden=true;suggestions.innerHTML=''}
 function choosePublicLocation(label,lat,lon){
  selectedLocation={label,latitude:lat,longitude:lon};$('#public-location').value=label;
