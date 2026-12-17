@@ -11,7 +11,7 @@ function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
  return new Date(guess+(guess-represented));
 }
 async function validDate(dateStr,env,day,time,latitude,longitude){
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(dateStr)||!/^\\d{2}:\\d{2}$/.test(time||''))return false;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)||!/^\d{2}:\d{2}$/.test(time||''))return false;
  const [y,m,d]=dateStr.split('-').map(Number),date=new Date(Date.UTC(y,m-1,d,12));
  if(date.getUTCFullYear()!==y||date.getUTCMonth()!==m-1||date.getUTCDate()!==d)return false;
  const dow=date.getUTCDay(),motzaei=day==='Motzaei Shabbos';
