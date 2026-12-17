@@ -14,17 +14,21 @@ async function lookupIntersections(data){
  const bbox=[lat-.06,lon-.08,lat+.06,lon+.08].join(',');
  const query='[out:json][timeout:8];way["highway"]["name"~"'+streetPattern(a)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+streetPattern(b)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
  const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
- let last='The map providers did not respond.';
+ let last='The map providers did not respond.',answered=false;
  for(const endpoint of endpoints){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
   try{
    const response=await fetch(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'},body:'data='+encodeURIComponent(query)});
    if(!response.ok){last='Map provider returned HTTP '+response.status+'.';continue}
+   answered=true;
    const result=await response.json();
-   return (result.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
+   const points=(result.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
+   if(points.length)return points;
+   last='No exact crossing was found by this map provider.';
   }catch(error){last=error.name==='AbortError'?'The map provider timed out.':'The map provider could not be reached.'}
   finally{clearTimeout(timer)}
  }
+ if(answered)return [];
  throw new Error(last+' Please try again in a moment.');
 }
 async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
