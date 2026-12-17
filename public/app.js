@@ -117,7 +117,7 @@ document.querySelectorAll('.street-autocomplete').forEach(input=>{
  input.addEventListener('blur',()=>setTimeout(()=>{list.hidden=true},180));
 });
 async function findOsmIntersections(streetA,streetB,center){
- const result=await api('/api/location/intersections',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({streetA,streetB,latitude:center.lat,longitude:center.lon})});
+ const result=await api('/api/location/intersections',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({streetA,streetB,neighborhood:$('#circle-form').querySelector('[name=neighborhood]').value.trim(),latitude:center.lat,longitude:center.lon})});
  return result.points||[];
 }
 async function neighborhoodCenter(){
