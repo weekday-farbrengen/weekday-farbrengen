@@ -43,8 +43,11 @@ function streetNamePattern(value){
  return '^'+clean+'$';
 }
 const osmName=s=>streetNamePattern(s);
+function updateHebrewPreview(){if(!selectedLocation)return;const tz=$('#circle-form').querySelector('[name=timezone]').value||'America/New_York';const date=$('#circle-form').querySelector('[name=first_date]').value||new Intl.DateTimeFormat('en-CA').format(new Date());fetch('/api/calendar?lat='+encodeURIComponent(selectedLocation.latitude)+'&lon='+encodeURIComponent(selectedLocation.longitude)+'&tz='+encodeURIComponent(tz)+'&date='+encodeURIComponent(date)).then(r=>r.json()).then(c=>{$('#hebrew-date-preview').textContent=c.hebrew?'Hebrew date: '+c.hebrew+' · Parsha: '+(c.parsha||'not applicable')+' · '+(c.observances||[]).concat(c.chassidicDates||[]).join(', '):c.error||'Calendar preview unavailable.'}).catch(()=>$('#hebrew-date-preview').textContent='Calendar preview unavailable.')} 
+$('#circle-form').querySelector('[name=first_date]').addEventListener('change',updateHebrewPreview);
+$('#circle-form').querySelector('[name=timezone]').addEventListener('change',updateHebrewPreview);
 function choosePublicLocation(label,lat,lon){
- selectedLocation={label,latitude:lat,longitude:lon};$('#public-location').value=label;const tz=$('#circle-form').querySelector('[name=timezone]').value||'America/New_York';const date=$('#circle-form').querySelector('[name=first_date]').value||new Intl.DateTimeFormat('en-CA').format(new Date());fetch('/api/calendar?lat='+encodeURIComponent(lat)+'&lon='+encodeURIComponent(lon)+'&tz='+encodeURIComponent(tz)+'&date='+encodeURIComponent(date)).then(r=>r.json()).then(c=>{$('#hebrew-date-preview').textContent=c.hebrew?'Hebrew date: '+c.hebrew+' · Parsha: '+(c.parsha||'not applicable')+' · '+(c.observances||[]).join(', '):c.error||'Calendar preview unavailable.'}).catch(()=>$('#hebrew-date-preview').textContent='Calendar preview unavailable.');
+ selectedLocation={label,latitude:lat,longitude:lon};$('#public-location').value=label;updateHebrewPreview();
  $('#circle-form').querySelector('[name=latitude]').value=lat;$('#circle-form').querySelector('[name=longitude]').value=lon;
  closeLocationSuggestions();$('#circle-status').textContent='Public map location selected.';
 }
