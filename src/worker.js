@@ -33,7 +33,7 @@ async function validDate(dateStr,env,day,time,latitude,longitude){
  if(!motzaei&&dow===6)return false;
  const hdate=Zmanim.makeSunsetAwareHDate(gloc,meeting,false);
  const events=HebrewCalendar.getHolidaysOnDate(hdate,false)||[];
- const blocked=flags.CHAG|flags.CHOL_HAMOED|flags.ROSH_CHODESH|flags.SHABBAT_MEVARCHIM|flags.MAJOR_FAST|flags.MINOR_FAST|flags.MINOR_HOLIDAY|flags.MODERN_HOLIDAY|flags.YOM_KIPPUR_KATAN;
+ const blocked=flags.CHAG|flags.CHOL_HAMOED|flags.ROSH_CHODESH|flags.SHABBAT_MEVARCHIM|flags.MAJOR_FAST|flags.MINOR_FAST|flags.MINOR_HOLIDAY|flags.MODERN_HOLIDAY|flags.CHANUKAH_CANDLES|flags.YOM_KIPPUR_KATAN;
  if(events.some(ev=>(ev.getFlags()&blocked)!==0))return false;
  return true;
 }
