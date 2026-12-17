@@ -65,7 +65,7 @@ document.querySelectorAll('.street-autocomplete').forEach(input=>{
   streetTimers.set(input.id,setTimeout(async()=>{
    try{
     const area=$('#circle-form').querySelector('[name=neighborhood]').value.trim();
-    const q=typed+(area?', '+area+', Brooklyn, NY':', Brooklyn, NY');
+    const q=typed+(area?', '+area:'');
     const r=await fetch('https://photon.komoot.io/api/?limit=12&lang=en&q='+encodeURIComponent(q));
     if(!r.ok)return;
     const d=await r.json(), seen=new Set(), choices=[];
@@ -73,7 +73,7 @@ document.querySelectorAll('.street-autocomplete').forEach(input=>{
      const p=f.properties||{}, name=p.name;
      if(!name|| (p.osm_key&&p.osm_key!=='highway'))continue;
      const key=name.toLowerCase();if(seen.has(key))continue;seen.add(key);
-     const context=[p.district,p.city,p.state].filter(Boolean).join(', ');
+     const context=[p.district,p.city,p.state,p.country].filter(Boolean).join(', ');
      choices.push({name,detail:context});
     }
     list.innerHTML='';
@@ -109,7 +109,7 @@ async function findOsmIntersections(streetA,streetB,center){
 async function neighborhoodCenter(){
  const area=$('#circle-form').querySelector('[name=neighborhood]').value.trim();
  if(!area)throw new Error('Enter the city or neighborhood first.');
- const r=await fetch('https://photon.komoot.io/api/?limit=1&lang=en&q='+encodeURIComponent(area+', USA'));
+ const r=await fetch('https://photon.komoot.io/api/?limit=1&lang=en&q='+encodeURIComponent(area));
  if(!r.ok)throw new Error('Could not locate the neighborhood. Please check the city or neighborhood.');
  const d=await r.json(),coords=d.features?.[0]?.geometry?.coordinates;
  if(!coords)throw new Error('Could not locate the neighborhood. Please include the city or neighborhood.');
