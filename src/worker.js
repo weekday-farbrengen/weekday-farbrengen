@@ -98,7 +98,39 @@ async function notifyAdmin(env,type,title,details){
 
 async function admin(req,env){const configured=String(env.ADMIN_TOKEN||'').trim();const supplied=String(req.headers.get('authorization')||'').trim();return !!configured&&supplied==='Bearer '+configured}
 export default {async fetch(req,env){const u=new URL(req.url);try{
-if(u.pathname==='/api/calendar-export'&&req.method==='GET'){const {results:rows=[]}=await env.DB.prepare("SELECT id,name,day,time,cadence,first_date,latitude,longitude,timezone,format FROM circles WHERE status='open' ORDER BY neighborhood,day,time").all();const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Weekday Farbrengen//EN','CALSCALE:GREGORIAN'];for(const c of rows){if(!c.first_date||!c.time||!c.timezone)continue;let d=new Date(c.first_date+'T12:00:00Z');const ordinal=Math.ceil(d.getUTCDate()/7),weekday=d.getUTCDay();let added=0;for(let i=0;i<60&&added<12;i++){const ds=d.toISOString().slice(0,10);if(await validDate(ds,env,c.day,c.time,c.latitude,c.longitude,c.timezone)){const start=localTimeAsDate(ds,c.time,c.timezone),end=new Date(start.getTime()+90*60000),fmt=x=>x.toISOString().replace(/[-:]/g,'').replace(/\\.\\d{3}/,'');lines.push('BEGIN:VEVENT','UID:'+c.id+'-'+ds+'@weekday-farbrengen','DTSTAMP:'+stamp,'DTSTART:'+fmt(start),'DTEND:'+fmt(end),'SUMMARY:'+String(c.name).replace(/[\\,;\\\\]/g,'\\\\if(u.pathname==='/api/calendar'&&req.method==='GET'){'),'DESCRIPTION:'+String(c.format||'Farbrengen')+' farbrengen','END:VEVENT');added++;}if(c.cadence==='Weekly')d.setUTCDate(d.getUTCDate()+7);else{const y=d.getUTCFullYear(),m=d.getUTCMonth()+1;const next=new Date(Date.UTC(y,m,1,12));const shift=(weekday-next.getUTCDay()+7)%7;next.setUTCDate(1+shift+7*(ordinal-1));if(next.getUTCMonth()!==((m)%12))next.setUTCDate(next.getUTCDate()-7);d=next;}}}lines.push('END:VCALENDAR');return new Response(lines.join('\\r\\n'),{headers:{'content-type':'text/calendar; charset=utf-8','content-disposition':'attachment; filename="weekday-farbrengen.ics"','cache-control':'no-store'}})}
+if(u.pathname==='/api/calendar-export'&&req.method==='GET'){
+ const {results:rows=[]}=await env.DB.prepare("SELECT id,name,day,time,cadence,first_date,latitude,longitude,timezone,format FROM circles WHERE status='open' ORDER BY neighborhood,day,time").all();
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
+ const escapeIcs=v=>String(v||'').replaceAll('\\','\\\\').replaceAll(';','\\;').replaceAll(',','\\,').replaceAll('\n','\\n');
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Weekday Farbrengen//EN','CALSCALE:GREGORIAN'];
+ for(const c of rows){
+  if(!c.first_date||!c.time||!c.timezone)continue;
+  let d=new Date(c.first_date+'T12:00:00Z');
+  const ordinal=Math.ceil(d.getUTCDate()/7),weekday=d.getUTCDay();
+  let added=0;
+  for(let i=0;i<60&&added<12;i++){
+   const ds=d.toISOString().slice(0,10);
+   if(await validDate(ds,env,c.day,c.time,c.latitude,c.longitude,c.timezone)){
+    const start=localTimeAsDate(ds,c.time,c.timezone),end=new Date(start.getTime()+90*60000);
+    const fmt=x=>x.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
+    lines.push('BEGIN:VEVENT','UID:'+c.id+'-'+ds+'@weekday-farbrengen','DTSTAMP:'+stamp,'DTSTART:'+fmt(start),'DTEND:'+fmt(end),'SUMMARY:'+escapeIcs(c.name),'DESCRIPTION:'+escapeIcs((c.format||'Farbrengen')+' farbrengen'),'END:VEVENT');
+    added++;
+   }
+   if(c.cadence==='Weekly')d.setUTCDate(d.getUTCDate()+7);
+   else{
+    const y=d.getUTCFullYear(),m=d.getUTCMonth()+1;
+    const next=new Date(Date.UTC(y,m,1,12));
+    const shift=(weekday-next.getUTCDay()+7)%7;
+    next.setUTCDate(1+shift+7*(ordinal-1));
+    if(next.getUTCMonth()!==(m%12))next.setUTCDate(next.getUTCDate()-7);
+    d=next;
+   }
+  }
+ }
+ lines.push('END:VCALENDAR');
+ return new Response(lines.join('\r\n'),{headers:{'content-type':'text/calendar; charset=utf-8','content-disposition':'attachment; filename="weekday-farbrengen.ics"','cache-control':'no-store'}});
+}
+if(u.pathname==='/api/calendar'&&req.method==='GET'){'),'DESCRIPTION:'+String(c.format||'Farbrengen')+' farbrengen','END:VEVENT');added++;}if(c.cadence==='Weekly')d.setUTCDate(d.getUTCDate()+7);else{const y=d.getUTCFullYear(),m=d.getUTCMonth()+1;const next=new Date(Date.UTC(y,m,1,12));const shift=(weekday-next.getUTCDay()+7)%7;next.setUTCDate(1+shift+7*(ordinal-1));if(next.getUTCMonth()!==((m)%12))next.setUTCDate(next.getUTCDate()-7);d=next;}}}lines.push('END:VCALENDAR');return new Response(lines.join('\\r\\n'),{headers:{'content-type':'text/calendar; charset=utf-8','content-disposition':'attachment; filename="weekday-farbrengen.ics"','cache-control':'no-store'}})}
 if(u.pathname==='/api/calendar'&&req.method==='GET'){const lat=Number(u.searchParams.get('lat')),lon=Number(u.searchParams.get('lon')),tzid=String(u.searchParams.get('tz')||'America/New_York');const dateStr=u.searchParams.get('date')||new Intl.DateTimeFormat('en-CA',{timeZone:tzid}).format(new Date());if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return json({error:'Valid coordinates are required.'},400);try{new Intl.DateTimeFormat('en-US',{timeZone:tzid});}catch{return json({error:'Choose a valid IANA time zone, such as America/New_York.'},400)}const [yy,mm,dd]=dateStr.split('-').map(Number);const noon=new Date(Date.UTC(yy,mm-1,dd,12));const loc=new Location(lat,lon,false,tzid,'Selected circle','');const requestedTime=String(u.searchParams.get('time')||'12:00');if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(requestedTime))return json({error:'Invalid local time.'},400);const instant=localTimeAsDate(dateStr,requestedTime,tzid);const hd=Zmanim.makeSunsetAwareHDate(loc,instant,false);const events=HebrewCalendar.getHolidaysOnDate(hd,false)||[];const sedra=getSedra(hd.getFullYear(),false).lookup(hd);const yoma=[{month:8,day:20,name:'Birthday of the Rebbe Rashab'},{month:9,day:9,name:'Birthday of the Mitteler Rebbe'},{month:9,day:10,name:'Liberation of the Mitteler Rebbe'},{month:9,day:14,name:'Wedding of the Rebbe and Rebbetzin'},{month:9,day:19,name:'Yud-Tes Kislev — liberation of the Alter Rebbe'},{month:10,day:5,name:'Didan Notzach'},{month:10,day:24,name:'Yud-Daled Teves — histalkus of the Alter Rebbe'},{month:11,day:10,name:'Yud Shevat — histalkus of the Frierdiker Rebbe / acceptance of nesius'},{month:1,day:11,name:'Birthday of the Rebbe'},{month:4,day:3,name:'Gimmel Tammuz'},{month:4,day:12,name:'Yud-Beis Tammuz'},{month:4,day:13,name:'Yud-Gimmel Tammuz'},{month:6,day:18,name:'Chai Elul'}].filter(x=>x.month===hd.getMonth()&&x.day===hd.getDate()).map(x=>x.name);return json({gregorian:dateStr,hebrew:hd.toString(),hebrewYear:hd.getFullYear(),parsha:(sedra?.parsha||[]).join('–')||null,observances:events.map(e=>e.render('en')),chassidicDates:yoma,note:'Hebrew date uses the selected location and its local sunset. Parsha follows the Diaspora schedule.'})}
 if(u.pathname==='/api/location/intersections'&&req.method==='POST'){const d=await body(req);try{return json({points:await lookupIntersections(d,env)})}catch(e){return json({error:e.message||'Location lookup failed.'},503)}}
 if(u.pathname==='/api/circles'&&req.method==='GET'){const {results=[]}=await env.DB.prepare("SELECT id,name,neighborhood,place_type,public_location,latitude,longitude,timezone,first_date,day,time,cadence,format,audience,language,separate_gender,description,status FROM circles WHERE status='open' ORDER BY neighborhood,day,time").all();return json({circles:results})}
