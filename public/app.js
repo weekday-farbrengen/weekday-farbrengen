@@ -35,7 +35,6 @@ $('#filter-go').onclick=renderCircles;loadCircles();
 async function joinRequest(id){const name=prompt('Your name for the host:');if(!name)return;const message=prompt('A short message to the host:')||'';try{await api('/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:id,name,message})});alert('Your request has been sent to the host.')}catch(e){alert(e.message)}}
 const suggestions=$('#location-suggestions');
 let selectedLocation=null;
-const nycBounds={south:40.48,west:-74.28,north:40.93,east:-73.68};
 const normStreet=s=>String(s||'').trim().replace(/\\b(st)\\.?$/i,'Street').replace(/\\b(ave)\\.?$/i,'Avenue').replace(/\\b(blvd)\\.?$/i,'Boulevard').replace(/\\b(rd)\\.?$/i,'Road').replace(/\\b(dr)\\.?$/i,'Drive').replace(/\\b(pl)\\.?$/i,'Place').replace(/\\b(ln)\\.?$/i,'Lane');
 const osmName=s=>'^'+normStreet(s).replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')+'$';
 function closeLocationSuggestions(){suggestions.hidden=true;suggestions.innerHTML=''}
@@ -51,7 +50,7 @@ function showLocationMatches(matches){
  suggestions.hidden=false;
 }
 async function findOsmIntersections(streetA,streetB,center){
- const bbox=[Math.max(nycBounds.south,center.lat-.035),Math.max(nycBounds.west,center.lon-.05),Math.min(nycBounds.north,center.lat+.035),Math.min(nycBounds.east,center.lon+.05)].join(',');
+ const bbox=[center.lat-.035,center.lon-.05,center.lat+.035,center.lon+.05].join(',');
  const query='[out:json][timeout:20];way["highway"]["name"~"'+osmName(streetA)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+osmName(streetB)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
  const response=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query)});
  if(!response.ok)throw new Error('The street map search is temporarily unavailable. Please try again.');
@@ -60,7 +59,7 @@ async function findOsmIntersections(streetA,streetB,center){
 async function neighborhoodCenter(){
  const area=$('#circle-form').querySelector('[name=neighborhood]').value.trim();
  if(!area)throw new Error('Enter the city or neighborhood first.');
- const r=await fetch('https://photon.komoot.io/api/?limit=1&lang=en&q='+encodeURIComponent(area+', New York, USA'));
+ const r=await fetch('https://photon.komoot.io/api/?limit=1&lang=en&q='+encodeURIComponent(area+', USA'));
  if(!r.ok)throw new Error('Could not locate the neighborhood. Please check the city or neighborhood.');
  const d=await r.json(),coords=d.features?.[0]?.geometry?.coordinates;
  if(!coords)throw new Error('Could not locate the neighborhood. Please include the city or neighborhood.');
