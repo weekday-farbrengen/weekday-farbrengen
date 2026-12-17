@@ -50,7 +50,7 @@ function showLocationMatches(matches){
  suggestions.hidden=false;
 }
 async function findOsmIntersections(streetA,streetB,center){
- const bbox=[center.lat-.035,center.lon-.05,center.lat+.035,center.lon+.05].join(',');
+ const bbox=[center.lat-.08,center.lon-.10,center.lat+.08,center.lon+.10].join(',');
  const query='[out:json][timeout:20];way["highway"]["name"~"'+osmName(streetA)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+osmName(streetB)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
  const response=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query)});
  if(!response.ok)throw new Error('The street map search is temporarily unavailable. Please try again.');
