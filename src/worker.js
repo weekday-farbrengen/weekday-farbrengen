@@ -218,7 +218,7 @@ async function hashToken(token){
 }
 async function validHostToken(env,id,token){
  if(!token)return null;
- const row=await env.DB.prepare('SELECT id,name,host_email,host_name,event_type,first_date,end_date,day,time,end_time,cadence,format,description,neighborhood,place_type,public_location,latitude,longitude,timezone,language,creator_status FROM circles WHERE id=? AND host_token_hash=?').bind(id,await hashToken(token)).first();
+ const row=await env.DB.prepare('SELECT id,name,host_email,host_name,event_type,first_date,end_date,day,time,end_time,cadence,format,description,neighborhood,place_type,public_location,latitude,longitude,timezone,language,status,creator_status FROM circles WHERE id=? AND host_token_hash=?').bind(id,await hashToken(token)).first();
  return row||null;
 }
 
