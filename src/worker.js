@@ -2,9 +2,31 @@ import {HebrewCalendar, Location, Zmanim, flags} from '@hebcal/core';
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
 const body=async r=>{try{return await r.json()}catch{return {}}};
 function streetPattern(value){
- const escaped=String(value||'').trim().replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\const body=async r=>{try{return await r.json()}catch{return {}}};').replace(/\\s+/g,'\\\\s+');
- const suffixes=[[/\\bStreet$/i,'(?:Street|St)'],[/\\bAvenue$/i,'(?:Avenue|Ave)'],[/\\bBoulevard$/i,'(?:Boulevard|Blvd)'],[/\\bRoad$/i,'(?:Road|Rd)'],[/\\bDrive$/i,'(?:Drive|Dr)'],[/\\bPlace$/i,'(?:Place|Pl)'],[/\\bLane$/i,'(?:Lane|Ln)']];
- for(const [re,alt] of suffixes)if(re.test(escaped))return '^'+escaped.replace(re,alt)+'
+ const escaped=String(value||'').trim().replace(/([\\^$.*+?()[\]{}|])/g,'\\$1').replace(/\s+/g,'\\s+');
+ const suffixes=[[/\bStreet$/i,'(?:Street|St)'],[/\bAvenue$/i,'(?:Avenue|Ave)'],[/\bBoulevard$/i,'(?:Boulevard|Blvd)'],[/\bRoad$/i,'(?:Road|Rd)'],[/\bDrive$/i,'(?:Drive|Dr)'],[/\bPlace$/i,'(?:Place|Pl)'],[/\bLane$/i,'(?:Lane|Ln)']];
+ for(const [re,alt] of suffixes)if(re.test(escaped))return '^'+escaped.replace(re,alt)+'$';
+ return '^'+escaped+'$';
+}
+async function lookupIntersections(data){
+ const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
+ const lat=Number(data.latitude),lon=Number(data.longitude);
+ if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
+ const bbox=[lat-.06,lon-.08,lat+.06,lon+.08].join(',');
+ const query='[out:json][timeout:8];way["highway"]["name"~"'+streetPattern(a)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+streetPattern(b)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
+ const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+ let last='The map providers did not respond.';
+ for(const endpoint of endpoints){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  try{
+   const response=await fetch(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'},body:'data='+encodeURIComponent(query)});
+   if(!response.ok){last='Map provider returned HTTP '+response.status+'.';continue}
+   const result=await response.json();
+   return (result.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
+  }catch(error){last=error.name==='AbortError'?'The map provider timed out.':'The map provider could not be reached.'}
+  finally{clearTimeout(timer)}
+ }
+ throw new Error(last+' Please try again in a moment.');
+}
 async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
 function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
  const [y,m,d]=dateStr.split('-').map(Number),[hh,mm]=timeStr.split(':').map(Number);
