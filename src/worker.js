@@ -34,19 +34,23 @@ function validPoint(lat,lon,anchorLat,anchorLon){
 async function tomtomIntersection(data,a,b,lat,lon,env){
  const key=String(env.TOMTOM_API_KEY||'').trim();if(!key)return null;
  const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
- const query=[a+' & '+b,context].filter(Boolean).join(', ');
- const url=new URL('https://api.tomtom.com/maps/orbis/places/geocode');
- url.searchParams.set('query',query);
- url.searchParams.set('position',lon+','+lat);
- url.searchParams.set('radiusInMeters','100000');
- url.searchParams.set('types','intersection');
- url.searchParams.set('maxResults','5');
- const {response,payload}=await providerJson(url.toString(),{headers:{'TomTom-Api-Key':key,'TomTom-Api-Version':'2','Attributes':'results(title,position,type)','Accept':'application/json'}});
- if(!response.ok)throw new Error('TomTom HTTP '+response.status);
- const results=Array.isArray(payload.results)?payload.results:[];
- const match=results.find(x=>x.type==='intersection'&&Array.isArray(x.position?.coordinates)&&validPoint(Number(x.position.coordinates[1]),Number(x.position.coordinates[0]),lat,lon));
- if(!match)return null;
- return [{lat:Number(match.position.coordinates[1]),lon:Number(match.position.coordinates[0])}];
+ // TomTom accepts natural-language intersection queries. Try common conjunctions
+ // because street naming and punctuation conventions vary between countries.
+ const queries=[a+' & '+b,a+' and '+b,a+', '+b].map(q=>[q,context].filter(Boolean).join(', '));
+ for(const query of [...new Set(queries)]){
+  const url=new URL('https://api.tomtom.com/maps/orbis/places/geocode');
+  url.searchParams.set('query',query);
+  url.searchParams.set('position',lon+','+lat);
+  url.searchParams.set('radiusInMeters','100000');
+  url.searchParams.set('types','intersection');
+  url.searchParams.set('maxResults','10');
+  const {response,payload}=await providerJson(url.toString(),{headers:{'TomTom-Api-Key':key,'TomTom-Api-Version':'2','Attributes':'results(title,position,type)','Accept':'application/json'}});
+  if(!response.ok)throw new Error('TomTom HTTP '+response.status);
+  const results=Array.isArray(payload.results)?payload.results:[];
+  const match=results.find(x=>x.type==='intersection'&&Array.isArray(x.position?.coordinates)&&validPoint(Number(x.position.coordinates[1]),Number(x.position.coordinates[0]),lat,lon));
+  if(match)return [{lat:Number(match.position.coordinates[1]),lon:Number(match.position.coordinates[0])}];
+ }
+ return null;
 }
 async function hereIntersection(data,a,b,lat,lon,env){
  const key=String(env.HERE_API_KEY||'').trim();if(!key)return null;
