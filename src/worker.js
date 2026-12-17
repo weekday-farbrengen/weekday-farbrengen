@@ -180,7 +180,7 @@ async function nextSessionForCircle(c,env){
    const loc=Number.isFinite(Number(c.latitude))&&Number.isFinite(Number(c.longitude))?new Location(Number(c.latitude),Number(c.longitude),false,c.timezone,'Circle location',''):Location.lookup('New York');
    const instant=localTimeAsDate(ds,c.time,c.timezone);
    const hd=Zmanim.makeSunsetAwareHDate(loc,instant,false);
-   return {next_session_date:ds,next_session_hebrew:hd.toString()};
+   return {next_session_date:ds,next_session_hebrew:hd.render('he')};
   }
   if(c.event_type==='one_off')return null;
   if(c.cadence==='Weekly')d.setUTCDate(d.getUTCDate()+7);
