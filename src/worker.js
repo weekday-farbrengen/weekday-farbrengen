@@ -8,13 +8,12 @@ function streetPattern(value){
  return '^'+escaped+'$';
 }
 function regionalOverpass(lat,lon){
- if(lat>=-35&&lat<=85&&lon>=-25&&lon<=45)return 'https://ovp.dresel.systems/api-eu/interpreter';
- if(lat>=-60&&lat<=85&&lon>=-170&&lon<=-25)return 'https://ovp.dresel.systems/api-na/interpreter';
- if(lat>=-60&&lat<=35&&lon>=-120&&lon<=-25)return 'https://ovp.dresel.systems/api-ca/interpreter';
- if(lat>=-60&&lat<=20&&lon>=-100&&lon<=-30)return 'https://ovp.dresel.systems/api-sa/interpreter';
- if(lat>=-15&&lat<=80&&lon>=40&&lon<=180)return 'https://ovp.dresel.systems/api-as/interpreter';
- if(lat>=-40&&lat<=40&&lon>=-25&&lon<=65)return 'https://ovp.dresel.systems/api-af/interpreter';
- if(lat>=-50&&lat<=0&&lon>=110&&lon<=180)return 'https://ovp.dresel.systems/api-oc/interpreter';
+ if(lat>=-5&&lat<=35&&lon>=-120&&lon<=-60)return 'https://ovp.dresel.systems/api-ca/interpreter';
+ if(lat< -5&&lat>=-60&&lon>=-100&&lon<=-30)return 'https://ovp.dresel.systems/api-sa/interpreter';
+ if(lat>=-40&&lat<=40&&lon>=-25&&lon<=55)return 'https://ovp.dresel.systems/api-af/interpreter';
+ if(lat>=-50&&lat< -10&&lon>=110&&lon<=180)return 'https://ovp.dresel.systems/api-oc/interpreter';
+ if(lat>=34&&lat<=85&&lon>=-25&&lon<45)return 'https://ovp.dresel.systems/api-eu/interpreter';
+ if(lat>=-15&&lat<=80&&lon>=45&&lon<=180)return 'https://ovp.dresel.systems/api-as/interpreter';
  return 'https://ovp.dresel.systems/api-na/interpreter';
 }
 async function lookupIntersections(data){
