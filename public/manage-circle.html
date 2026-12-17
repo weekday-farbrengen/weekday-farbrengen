@@ -12,8 +12,9 @@
 <label id="end-date-field">Series end date<input name="end_date" type="date"></label>
 <label>Format<select name="format"><option>Giving</option><option>Fire</option><option>Learning</option><option>Accountability</option><option>Gratitude</option><option>Mission</option><option>Gentle</option><option>Mixed</option></select></label>
 <label>Place type<select name="place_type"><option>Home</option><option>Shul</option><option>Community space</option><option>Other</option></select></label>
-<label class="wide">Public location label<input name="public_location"></label>
+<label class="wide">Private address (never shown publicly)<input name="address" autocomplete="street-address" placeholder="Street address, apartment, city"></label>
+<div class="wide"><label for="public-location-edit">Approximate public map location</label><input id="public-location-edit" name="public_location" autocomplete="off" placeholder="Search an intersection, street, or place"><button id="find-edit-location" type="button" class="btn outline">Find map location</button><div id="edit-location-suggestions" class="location-suggestions" role="listbox" hidden></div><small>Choose the approximate public map pin. Your private address above is never displayed publicly.</small><input type="hidden" name="latitude"><input type="hidden" name="longitude"></div>
 <label class="wide">Description<textarea name="description" rows="4"></textarea></label>
-<p class="wide muted">Your private address and contact details are not editable here. To change the map pin, contact the site administrator so the approximate public location can be verified.</p>
+<p class="wide muted">Address and map-location changes are reviewed before appearing publicly. Your private address is never displayed.</p>
 <button class="btn wide">Submit changes for review</button></form></section></main>
 <script src="/manage-circle.js" defer></script></body></html>
