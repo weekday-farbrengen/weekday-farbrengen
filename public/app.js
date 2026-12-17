@@ -35,9 +35,14 @@ $('#filter-go').onclick=renderCircles;loadCircles();
 async function joinRequest(id){const name=prompt('Your name for the host:');if(!name)return;const message=prompt('A short message to the host:')||'';try{await api('/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:id,name,message})});alert('Your request has been sent to the host.')}catch(e){alert(e.message)}}
 const suggestions=$('#location-suggestions');
 let selectedLocation=null;
-const normStreet=s=>String(s||'').trim().replace(/ st\.?$/i,' Street').replace(/ ave\.?$/i,' Avenue').replace(/ blvd\.?$/i,' Boulevard').replace(/ rd\.?$/i,' Road').replace(/ dr\.?$/i,' Drive').replace(/ pl\.?$/i,' Place').replace(/ ln\.?$/i,' Lane');
-const osmName=s=>'^'+normStreet(s)+'$';
-function closeLocationSuggestions(){suggestions.hidden=true;suggestions.innerHTML=''}
+const normStreet=s=>String(s||'').trim();
+function streetNamePattern(value){
+ const clean=normStreet(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\\s+/g,'\\s+');
+ const suffixes=[[/\\bStreet$/i,'(?:Street|St)'],[/\\bAvenue$/i,'(?:Avenue|Ave)'],[/\\bBoulevard$/i,'(?:Boulevard|Blvd)'],[/\\bRoad$/i,'(?:Road|Rd)'],[/\\bDrive$/i,'(?:Drive|Dr)'],[/\\bPlace$/i,'(?:Place|Pl)'],[/\\bLane$/i,'(?:Lane|Ln)']];
+ for(const [re,alt] of suffixes)if(re.test(clean))return '^'+clean.replace(re,alt)+'$';
+ return '^'+clean+'$';
+}
+const osmName=s=>streetNamePattern(s);
 function choosePublicLocation(label,lat,lon){
  selectedLocation={label,latitude:lat,longitude:lon};$('#public-location').value=label;
  $('#circle-form').querySelector('[name=latitude]').value=lat;$('#circle-form').querySelector('[name=longitude]').value=lon;
@@ -45,7 +50,7 @@ function choosePublicLocation(label,lat,lon){
 }
 function showLocationMatches(matches){
  suggestions.innerHTML='';
- if(!matches.length){suggestions.innerHTML='<div class="location-empty">No exact street intersection was found. Check the spelling and neighborhood, or try the full street names.</div>';suggestions.hidden=false;return}
+ if(!matches.length){suggestions.innerHTML='<div class="location-empty">We could not confirm that crossing in the map data. Check the selected street names and neighborhood, or try a nearby cross street.</div>';suggestions.hidden=false;return}
  matches.forEach(match=>{const b=document.createElement('button');b.type='button';b.className='location-option';b.setAttribute('role','option');b.textContent=match.label;b.addEventListener('click',()=>choosePublicLocation(match.label,match.lat,match.lon));suggestions.appendChild(b)});
  suggestions.hidden=false;
 }
@@ -86,10 +91,20 @@ document.querySelectorAll('.street-autocomplete').forEach(input=>{
 });
 async function findOsmIntersections(streetA,streetB,center){
  const bbox=[center.lat-.08,center.lon-.10,center.lat+.08,center.lon+.10].join(',');
- const query='[out:json][timeout:20];way["highway"]["name"~"'+osmName(streetA)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+osmName(streetB)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
- const response=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query)});
- if(!response.ok)throw new Error('The street map search is temporarily unavailable. Please try again.');
- const data=await response.json();return (data.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
+ const query='[out:json][timeout:12];way["highway"]["name"~"'+osmName(streetA)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+osmName(streetB)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
+ const endpoints=['https://overpass.kumi.systems/api/interpreter','https://overpass-api.de/api/interpreter'];
+ let lastError;
+ for(const endpoint of endpoints){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),14000);
+  try{
+   const response=await fetch(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(query)});
+   if(!response.ok)throw new Error('Map provider returned '+response.status);
+   const data=await response.json();
+   return (data.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
+  }catch(error){lastError=error}
+  finally{clearTimeout(timer)}
+ }
+ throw new Error('The street map service is busy. Please try again in a moment.');
 }
 async function neighborhoodCenter(){
  const area=$('#circle-form').querySelector('[name=neighborhood]').value.trim();
@@ -107,7 +122,7 @@ $('#circle-form').querySelectorAll('[name=location_mode]').forEach(r=>r.addEvent
 $('#find-public-location').onclick=async()=>{
  const mode=$('#circle-form').querySelector('[name=location_mode]:checked').value,get=id=>$('#'+id).value.trim();
  const a=mode==='intersection'?get('street-one'):get('main-street'),b=mode==='intersection'?get('street-two'):get('cross-one'),c=mode==='block'?get('cross-two'):'';
- if(!a||!b||(mode==='block'&&!c)){$('#circle-status').textContent='Fill in all the street names first.';return}
+ if(!a||!b||(mode==='block'&&!c)){$('#circle-status').textContent=mode==='intersection'?'Choose both streets from their suggestions.':'Choose the main street and both cross streets from their suggestions.';return}
  const button=$('#find-public-location');button.disabled=true;button.textContent='Finding exact street location…';
  try{
   const center=await neighborhoodCenter();
