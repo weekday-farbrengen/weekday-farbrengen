@@ -37,8 +37,8 @@ const suggestions=$('#location-suggestions');
 let selectedLocation=null;
 const normStreet=s=>String(s||'').trim();
 function streetNamePattern(value){
- const clean=normStreet(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\\s+/g,'\\s+');
- const suffixes=[[/\\bStreet$/i,'(?:Street|St)'],[/\\bAvenue$/i,'(?:Avenue|Ave)'],[/\\bBoulevard$/i,'(?:Boulevard|Blvd)'],[/\\bRoad$/i,'(?:Road|Rd)'],[/\\bDrive$/i,'(?:Drive|Dr)'],[/\\bPlace$/i,'(?:Place|Pl)'],[/\\bLane$/i,'(?:Lane|Ln)']];
+ const clean=normStreet(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s+');
+ const suffixes=[[/\bStreet$/i,'(?:Street|St)'],[/\bAvenue$/i,'(?:Avenue|Ave)'],[/\bBoulevard$/i,'(?:Boulevard|Blvd)'],[/\bRoad$/i,'(?:Road|Rd)'],[/\bDrive$/i,'(?:Drive|Dr)'],[/\bPlace$/i,'(?:Place|Pl)'],[/\bLane$/i,'(?:Lane|Ln)']];
  for(const [re,alt] of suffixes)if(re.test(clean))return '^'+clean.replace(re,alt)+'$';
  return '^'+clean+'$';
 }
