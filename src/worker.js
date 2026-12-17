@@ -31,6 +31,27 @@ function validPoint(lat,lon,anchorLat,anchorLon){
  const h=Math.sin(dLat/2)**2+Math.cos(rad(anchorLat))*Math.cos(rad(lat))*Math.sin(dLon/2)**2;
  return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h))<=100000;
 }
+async function googleIntersection(data,a,b,lat,lon,env){
+ const key=String(env.GOOGLE_MAPS_API_KEY||'').trim();if(!key)return null;
+ const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
+ const queries=[a+' & '+b,a+' and '+b,a+', '+b].map(q=>[q,context].filter(Boolean).join(', '));
+ for(const query of [...new Set(queries)]){
+  const url=new URL('https://maps.googleapis.com/maps/api/geocode/json');
+  url.searchParams.set('address',query);
+  url.searchParams.set('key',key);
+  // Bias results toward the selected area without excluding valid nearby matches.
+  url.searchParams.set('bounds',(lat-.25)+','+(lon-.25)+'|'+(lat+.25)+','+(lon+.25));
+  const {response,payload}=await providerJson(url.toString(),{headers:{'Accept':'application/json'}});
+  if(!response.ok)throw new Error('Google Geocoding HTTP '+response.status);
+  if(payload.status==='REQUEST_DENIED')throw new Error('Google Geocoding request denied; check API enablement, key restrictions, and billing.');
+  if(payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Geocoding quota exceeded.');
+  if(payload.status!=='OK'&&payload.status!=='ZERO_RESULTS')throw new Error('Google Geocoding status '+String(payload.status||'unknown'));
+  const results=Array.isArray(payload.results)?payload.results:[];
+  const match=results.find(x=>(x.types||[]).includes('intersection')&&validPoint(Number(x.geometry?.location?.lat),Number(x.geometry?.location?.lng),lat,lon));
+  if(match)return [{lat:Number(match.geometry.location.lat),lon:Number(match.geometry.location.lng)}];
+ }
+ return null;
+}
 async function tomtomIntersection(data,a,b,lat,lon,env){
  const key=String(env.TOMTOM_API_KEY||'').trim();if(!key)return null;
  const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
@@ -94,6 +115,7 @@ async function lookupIntersections(data,env){
  if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
  const failures=[];
  for(const [name,lookup] of [
+  ['Google',()=>googleIntersection(data,a,b,lat,lon,env)],
   ['TomTom',()=>tomtomIntersection(data,a,b,lat,lon,env)],
   ['HERE',()=>hereIntersection(data,a,b,lat,lon,env)]
  ]){
