@@ -49,6 +49,41 @@ function showLocationMatches(matches){
  matches.forEach(match=>{const b=document.createElement('button');b.type='button';b.className='location-option';b.setAttribute('role','option');b.textContent=match.label;b.addEventListener('click',()=>choosePublicLocation(match.label,match.lat,match.lon));suggestions.appendChild(b)});
  suggestions.hidden=false;
 }
+// Street-by-street autocomplete: users choose real street names rather than guessing spellings.
+const streetTimers=new Map();
+document.querySelectorAll('.street-autocomplete').forEach(input=>{
+ const list=document.querySelector('.street-suggestions[data-for="'+input.id+'"]');
+ input.addEventListener('input',()=>{
+  clearTimeout(streetTimers.get(input.id));
+  list.innerHTML='';list.hidden=true;
+  const typed=input.value.trim();if(typed.length<2)return;
+  streetTimers.set(input.id,setTimeout(async()=>{
+   try{
+    const area=$('#circle-form').querySelector('[name=neighborhood]').value.trim();
+    const q=typed+(area?', '+area+', Brooklyn, NY':', Brooklyn, NY');
+    const r=await fetch('https://photon.komoot.io/api/?limit=12&lang=en&q='+encodeURIComponent(q));
+    if(!r.ok)return;
+    const d=await r.json(), seen=new Set(), choices=[];
+    for(const f of (d.features||[])){
+     const p=f.properties||{}, name=p.name;
+     if(!name|| (p.osm_key&&p.osm_key!=='highway'))continue;
+     const key=name.toLowerCase();if(seen.has(key))continue;seen.add(key);
+     const context=[p.district,p.city,p.state].filter(Boolean).join(', ');
+     choices.push({name,detail:context});
+    }
+    list.innerHTML='';
+    choices.slice(0,7).forEach(choice=>{
+     const b=document.createElement('button');b.type='button';b.className='location-option';b.setAttribute('role','option');
+     b.textContent=choice.detail?choice.name+' · '+choice.detail:choice.name;
+     b.addEventListener('click',()=>{input.value=choice.name;list.hidden=true;list.innerHTML='';input.dispatchEvent(new Event('change',{bubbles:true}))});
+     list.appendChild(b);
+    });
+    if(choices.length)list.hidden=false;
+   }catch{}
+  },300));
+ });
+ input.addEventListener('blur',()=>setTimeout(()=>{list.hidden=true},180));
+});
 async function findOsmIntersections(streetA,streetB,center){
  const bbox=[center.lat-.08,center.lon-.10,center.lat+.08,center.lon+.10].join(',');
  const query='[out:json][timeout:20];way["highway"]["name"~"'+osmName(streetA)+'",i]('+bbox+')->.a;way["highway"]["name"~"'+osmName(streetB)+'",i]('+bbox+')->.b;node(w.a)(w.b);out body;';
