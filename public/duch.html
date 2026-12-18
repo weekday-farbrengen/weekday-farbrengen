@@ -44,4 +44,5 @@ document.getElementById('duch-igrot').addEventListener('click',()=>copyAndOpen('
 document.getElementById('duch-ohel').addEventListener('click',()=>copyAndOpen('https://www.ohelchabad.org/templates/articlecco_cdo/aid/78453/jewish/Send-A-Letter-Online.htm','Ohel'));
 document.getElementById('duch-email').addEventListener('click',()=>{const subject=encodeURIComponent('A Duch / Letter');const body=encodeURIComponent(letterText());window.location.href='mailto:?subject='+subject+'&body='+body;status.textContent='Your email app should open with the letter in the message. Add the recipient and review before sending.';});
 document.getElementById('duch-print').addEventListener('click',()=>window.print());
-</script></body></html>
+</script><script src="/form-feedback.js" defer></script>
+</body></html>
