@@ -52,7 +52,7 @@ function updateHebrewPreview(){if(!selectedLocation)return;const f=$('#circle-fo
 const form=$('#circle-form');
 const eventType=form.querySelector('[name=event_type]'),endDate=form.querySelector('[name=end_date]'),cadenceWrap=$('#cadence-wrap'),seriesEndWrap=$('#series-end-wrap');
 function syncOneOffDay(){if(eventType.value==='one_off'){const date=form.querySelector('[name=first_date]').value;if(date){const dow=new Date(date+'T12:00:00Z').getUTCDay(),days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Motzaei Shabbos'];form.querySelector('[name=day]').value=days[dow]||'Sunday'}}}
-function updateEventFields(){const series=eventType.value==='series';endDate.required=series;endDate.disabled=!series;cadenceWrap.hidden=!series;seriesEndWrap.hidden=!series;if(!series)syncOneOffDay()}
+function updateEventFields(){const series=eventType.value==='series';endDate.required=false;endDate.disabled=!series;cadenceWrap.hidden=!series;seriesEndWrap.hidden=!series;if(!series){endDate.value='';syncOneOffDay()}}
 eventType.addEventListener('change',updateEventFields);
 form.querySelector('[name=first_date]').addEventListener('change',()=>{syncOneOffDay();updateHebrewPreview()});
 updateEventFields();
