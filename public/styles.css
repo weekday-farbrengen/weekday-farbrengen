@@ -76,3 +76,9 @@
 .duch-guidance p{max-width:900px}
 @media(max-width:820px){.duch-layout{grid-template-columns:1fr}.duch-hero{padding-top:55px}.duch-form-panel,.duch-actions-panel{padding:18px}}
 @media print{body{background:#fff!important;color:#111!important}.site-header,.duch-hero,.duch-actions-panel,.duch-guidance,footer,.eyebrow,.duch-help,.duch-preview-heading,.duch-form-panel>form{display:none!important}.duch-layout{display:block!important;max-width:none!important;padding:0!important;margin:0!important}.duch-form-panel{border:0!important;padding:0!important}.duch-preview-wrap{margin:0!important}.duch-preview{border:0!important;background:#fff!important;padding:0!important;min-height:0!important;white-space:pre-wrap!important;font:12pt/1.7 Georgia,serif!important}.duch-preview.is-empty:after{display:none!important}}
+
+/* Keep the private street-address autocomplete directly under its field. */
+.private-address-field{position:relative;z-index:3}
+.private-address-field:focus-within{z-index:40}
+.private-address-field .street-suggestions{top:calc(100% - 1px);left:0;right:0;z-index:50;max-height:260px;overflow-y:auto;background:#fff;border:2px solid var(--green);border-radius:5px;box-shadow:0 10px 24px #172d2a26}
+.private-address-field .street-suggestions[hidden]{display:none}
