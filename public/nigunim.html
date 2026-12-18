@@ -210,11 +210,11 @@ if(nigunSearch){
   const q=normalize(nigunSearch.value),terms=q.split(/\s+/).filter(Boolean);
   let shown=0;
   cards.forEach(card=>{const hay=normalize(card.innerText+' '+card.dataset.search),match=terms.every(term=>hay.includes(term));card.hidden=!match;if(match)shown++});
-  empty.hidden=shown!==0;
-  if(!q){status.textContent='Showing all collections and recordings.';results.hidden=true;results.replaceChildren();return}
+  if(!q){empty.hidden=true;status.textContent='Showing all collections and recordings.';results.hidden=true;results.replaceChildren();return}
   const rankedTracks=tracks.map(t=>({title:t[0],source:t[1],url:t[2],terms:normalize(t[0]+' '+t[1]+' '+t[3]),kind:'track'})).map(t=>({...t,score:terms.reduce((n,term)=>n+(normalize(t.title).includes(term)?4:t.terms.includes(term)?1:0),0)})).filter(t=>t.score===terms.length*4||terms.every(term=>t.terms.includes(term))).sort((a,b)=>b.score-a.score);
   const rankedCollections=collectionResults().map(t=>({...t,score:terms.reduce((n,term)=>n+(normalize(t.title).includes(term)?4:t.terms.includes(term)?1:0),0)})).filter(t=>terms.every(term=>t.terms.includes(term))).sort((a,b)=>b.score-a.score);
-  const matches=[...rankedTracks,...rankedCollections.filter(c=>!rankedTracks.some(t=>t.source.includes(c.title)))].slice(0,10);
+  const matches=[...rankedTracks,...rankedCollections.filter(c=>!rankedTracks.some(t=>t.source.includes(c.title)))].slice(0,20);
+  empty.hidden=shown!==0||matches.length!==0;
   status.textContent=rankedTracks.length+' matching individual track'+(rankedTracks.length===1?'':'s')+' · '+shown+' matching collection'+(shown===1?'':'s')+'. Click a track to open its recording page; press Enter to open the top result.';
   results.replaceChildren();
   if(!matches.length){results.hidden=true;return}
