@@ -268,7 +268,7 @@ if(u.pathname==='/api/circles'&&req.method==='POST'){
  const d=await body(req),eventType=d.event_type==='one_off'?'one_off':'series',tz=d.timezone||'America/New_York';
  if(!['Sunday','Monday','Tuesday','Wednesday','Thursday','Motzaei Shabbos'].includes(d.day))return json({error:'Choose a permitted weekday or Motzaei Shabbos.'},400);
  if(eventType==='series'&&!['Weekly','Monthly'].includes(d.cadence))return json({error:'Choose weekly or monthly for a series.'},400);
- if(eventType==='series'&&(!d.end_date||d.end_date<d.first_date))return json({error:'A series must have an end date on or after its first date.'},400);
+ if(eventType==='series'&&d.end_date&&d.end_date<d.first_date)return json({error:'A series end date must be on or after its first date.'},400);
  if(eventType==='one_off'&&d.end_date)return json({error:'A one-off event does not need a series end date.'},400);
  if(d.end_time&&d.end_time===d.time)return json({error:'End time must be different from start time. An earlier end time means the session ends the following day.'},400);
  if(d.audience!=='Men')return json({error:'This platform currently accepts men’s circles only.'},400);
