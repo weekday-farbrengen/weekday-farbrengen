@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manage Farbrengen · Weekday Farbrengen</title><link rel="stylesheet" href="/styles.css"></head>
 <body><header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><nav><a href="/all-farbrengens.html">All Farbrengens</a><a href="/">Home</a></nav></header>
 <main><section class="blog-hero"><p class="eyebrow">PRIVATE CREATOR LINK</p><h1>Manage your farbrengen</h1><p class="lead">Use this private link to request corrections or updates. Changes are reviewed before they appear in the public directory.</p></section>
-<section class="section"><p id="manage-status" role="status" aria-live="polite">Loading your private listing…</p><div id="creator-lifecycle" class="notice" hidden><h2>Listing status</h2><p id="creator-state"></p><div id="creator-actions" class="button-row"></div></div><form id="manage-form" class="form-grid" hidden>
+<section class="section"><p id="manage-status" role="status" aria-live="polite">Loading your private listing…</p><div id="creator-lifecycle" class="notice" hidden><h2>Listing status</h2><p id="creator-state"></p><div id="creator-actions" class="button-row"></div></div><form id="manage-form" class="form-grid" novalidate hidden>
 <label>Farbrengen name<input name="name" maxlength="100" required></label><label>Neighborhood / city<input id="edit-neighborhood" name="neighborhood" required autocomplete="off"><div id="edit-area-suggestions" class="street-suggestions" role="listbox" hidden></div></label>
 <label>Meeting day<select name="day"><option>Sunday</option><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Motzaei Shabbos</option></select></label>
 <label>First date<input name="first_date" type="date" required></label>
@@ -19,5 +19,6 @@
 <button id="find-edit-location" type="button" class="btn outline">Find map location</button><div id="edit-location-suggestions" class="location-suggestions" role="listbox" hidden></div><input id="public-location-edit" name="public_location" type="hidden"><input type="hidden" name="latitude"><input type="hidden" name="longitude"><small>Only this separately selected approximate location appears on the public map.</small></div>
 <label class="wide">Description<textarea name="description" rows="4"></textarea></label>
 <p class="wide muted">Address and map-location changes are reviewed before appearing publicly. Your private address is never displayed.</p>
-<button class="btn wide">Submit changes for review</button></form></section></main>
+<button class="btn wide" type="submit">Submit changes for review</button></form></section></main>
+<script src="/form-feedback.js" defer></script>
 <script src="/manage-circle.js" defer></script></body></html>
