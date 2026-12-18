@@ -87,7 +87,7 @@
 </article>
 </div>
 <p class="nigun-search-empty" id="nigun-search-empty" hidden>No nigunim match that search. Try another spelling or a shorter term.</p>
-<p class="nigunim-note">Search covers the collection titles, track names, descriptions, and source links listed on this page. It cannot inspect the contents of a third-party website’s embedded player or iframe; use the collection link to search within that provider.</p>
+<p class="nigunim-note">Search includes all 172 Nichoach recordings across Volumes 1–8 and 11–16, alongside the other collections. Choose a result to open its individual Chabad.org recording page. The complete volume-by-volume index is also available in the Nichoach archive below.</p>
 </section>
 <section class="nigunim-section">
 <p class="eyebrow">CHABAD.ORG · NICHOACH</p>
@@ -99,6 +99,7 @@
 <span class="nichoach-open-label">Open archive <span aria-hidden="true">＋</span></span>
 </summary>
 <div class="nichoach-archive-body">
+<details class="nichoach-track-index"><summary>Browse all 172 Nichoach tracks by volume</summary><div id="nichoach-track-index-list" class="nichoach-track-index-list"></div></details>
 <div class="nichoach-toolbar">
 <p class="nigunim-note">The original Chabad.org archive is displayed below when embedding is supported. Recordings remain hosted by Chabad.org; this site does not copy or rehost the audio.</p>
 <a class="btn outline" href="https://www.chabad.org/multimedia/music_cdo/aid/140669/jewish/Chabad-Melodies.htm" target="_blank" rel="noopener noreferrer">Open full archive on Chabad.org ↗</a>
@@ -162,6 +163,48 @@ if(nigunSearch){
   ["9. Reb Hillel: Nigun HaAruch","Chabad.org · Reb Hillel Paritcher","https://www.chabad.org/multimedia/music_cdo/aid/6062450/jewish/9-Reb-Hillel-Nigun-HaAruch.htm","hillel paritcher haaruch הארוך"],
   ["10. Reb Hillel: Nigun Zhebiner Kup","Chabad.org · Reb Hillel Paritcher","https://www.chabad.org/multimedia/music_cdo/aid/6062451/jewish/10-Reb-Hillel-Nigun-Zhebiner-Kup.htm","hillel paritcher zhebiner kup zhebin"]
  ];
+
+ const nichoachVolumes=[
+  [1,140671,["Nigun Rikud","Darkecho Elokeinu","Nigun Simcho","Yemin Hashem","Uforatzto","Rachamono","Nye Zhuritze Chloptzi","Ki Onu Amecho","Tzomo Lecho Nafshi","Mimitzraim Gealtonu","Ovinu Malkeinu","Vaharikoosi Lochem Brochoh","Keili Atoh","Nigun Rikud","Ach Leilokim","Ki Vesimcho"]],
+  [2,140688,["Atoh Bechartonu","Rabbi Shmuel's Melody: L’chatchila Ariber","Eimosai Ko'osi Mar","Nigun Rostov","Nigun Simcho","Podoh V'sholom","Kol Dodi","Mitteler Rebbes Kapelle","Nigun Simchoh","Reb Micheles Nigun","Al Hasela Hoch","Essen Est Zich","Napoleons March"]],
+  [3,140702,["Anim Zmiros","Nigun Simcho","Keayol Taarog","Yaale","Nigun Simcho","Reb Oshers Nigun","Nigun Hakofos","Tal Yaasis","Adir Hu","Nigun Rikud","Kol Bayaar","Vechol Karney","Nigun Mesorosi","Hoshioh Es Amecho"]],
+  [4,140717,["Ashreinu","Nigun Dveikus","Nigun Simcho","Eilu Voeilu Omrim","Nigun Hisvaadus","Haneiros Halolu","Nigun Rikud","Shamil","Nigun Hisvaadus","Tosheiv Enosh","Nigun Hakofos","Stav Ya Pitu","Nigun Simcho"]],
+  [5,140731,["Hu Elokeinu","Ribono Shel Olom","Nigun Rikud","Higole No","Nigun Hisvaadus","Nigun Gaaguim","Nigun Simcho","Ashreinu","Ashrey Ish","Nigun Simcho","Nigun LeShabbos VeYomTov","Ochein Atoh","Ki Onu Amecho","Tzomo Lecho Nafshi (Russian)","Nigun Simchoh"]],
+  [6,140746,["Vesomachto","Nigun Gaaguim","Dokshitzer Nigun","Nigun Leshabbos Veyom Tov","Nigun Chassidei Maharash","Ki Hinei Kachomer","Hoaderes Vehoemunoh","Nigun Hisvaadus","Nye Bayus Ya","VeNislach","Hopp Cossack"]],
+  [7,140758,["Prozos","Nigun Gaaguim","Nigun Simchoh","Zhebiner Hartz","Haneshomoh Yoredes","Nigun Rikud","Al Achas","Poltava Ravs Nigun","Ach Du","Nigun Gaaguim","Nigun LeShabbos VeYom Tov","March"]],
+  [8,140771,["Yifrach Beyomov","Becho Botchu","Nigun Rikud","Halelu","Nigun Hisvaadus","VeElokim Malki","Vechol Karnei","Vehi Sheomdo","Om Ani Chomah","Nigun Nikolayev","Nigun Reb Michoel Dvorkin","Nigun Leshabbos VeYom Tov","Utzu Eitzoh"]],
+  [11,140785,["Tzomo Lecho Nafshi","Nigun Sholosh Tenuos","Becho Hashem Chossisi","Ozreini Kel Chai","Ovo Bigvuros","Atem Sholom","Kemofeis Hoyisi Lerabim","Teraneino Sefosai","Adon Haselichos","Nyet Nyet Nikavo","Nigun Simcho","Nigun Hakofos","Shamil","Uforatzto"]],
+  [12,140800,["Tzomo Lecho Nafshi","Veatoh Omarto","Nigun Simchoh","Nodo BeYehudoh","Nigun Rikud","Nigun Simchoh","Nigun Rikud","Nigun Leshabbos Veyom Tov","Nigun Simchoh","Nigun Hisvaadus","Nigun Simchoh","Zivchu"]],
+  [13,140813,["Asader Leseudoso","Beinoni","Nigun Hisvaadus","Nigun Leshabbos Ve Yom Tov","Nigun Leshabbos Ve Yom Tov","March Nigun","Nigun Leshabbos Ve Yom Tov","Nigun Hisvaadus","Nigun Yud Beys Tammuz","Ashreichem Isroel"]],
+  [14,140824,["Ato Ho-Keil","Torah Tzivo Lonu","Nigun Simchoh","Nigun Leshabbos VeYom Tov","Nigun Simchoh","Azamer Bishvochin","Nigun Simchoh","Tal Yaasis","Nigun Simchoh","Nigun of Reb Michl Dvorkin","Nigun of Reb Michl Dvorkin"]],
+  [15,140836,["Nigun Leshabos Veyom Tov","Nigun Leshabos Veyom Tov","Harninu Goyim","Kaddish By Reb Levi Yitzchok of Berditchev","Nigun Rikud","Nigun Rikud","Nigun Hisvaadus","Hiney Mah Tov","Nigun Simchoh","Hamavdil"]],
+  [16,140847,["March","Fonke","Vayivchar Bedovid","Vayancheim Lovetach","Seu Sheorim","Nigun Leshabbos Veyom Tov","Nigun Hisvaadus Someach","Ashreynu"]]
+ ];
+ const nichoachSlug=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[’'"]/g,'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'');
+ let nichoachCount=0;
+ nichoachVolumes.forEach(([volume,firstAid,titles])=>titles.forEach((title,index)=>{
+  const aid=(volume===5&&index===14)?163817:firstAid+index;
+  const path=volume===1?'library/article_cdo':'multimedia/music_cdo';
+  const url='https://www.chabad.org/'+path+'/aid/'+aid+'/jewish/'+nichoachSlug(title)+'.htm';
+  tracks.push([title,'Nichoach · Volume '+volume,url,'nichoach niggun nigun chabad volume '+volume+' '+title]);
+  nichoachCount++;
+ }));
+ const nichoachIndex=document.getElementById('nichoach-track-index-list');
+ if(nichoachIndex){
+  nichoachVolumes.forEach(([volume,firstAid,titles])=>{
+   const group=document.createElement('section');group.className='nichoach-volume-list';
+   const heading=document.createElement('h4');heading.textContent='Volume '+volume;group.append(heading);
+   const list=document.createElement('ol');
+   titles.forEach((title,index)=>{
+    const aid=(volume===5&&index===14)?163817:firstAid+index;
+    const path=volume===1?'library/article_cdo':'multimedia/music_cdo';
+    const url='https://www.chabad.org/'+path+'/aid/'+aid+'/jewish/'+nichoachSlug(title)+'.htm';
+    const li=document.createElement('li'),a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=title;li.append(a);list.append(li);
+   });
+   group.append(list);nichoachIndex.append(group);
+  });
+ }
+
  const collectionResults=()=>cards.map(card=>({title:card.querySelector('h3')?.textContent.trim()||'Collection',source:card.querySelector('.blog-meta')?.textContent.trim()||'Collection',url:card.querySelector('.nigunim-links a')?.href||'#',terms:normalize(card.innerText+' '+card.dataset.search),kind:'collection'}));
  const render=()=>{
   const q=normalize(nigunSearch.value),terms=q.split(/\s+/).filter(Boolean);
