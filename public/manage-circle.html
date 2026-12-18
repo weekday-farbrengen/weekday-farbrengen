@@ -9,7 +9,7 @@
 <label>Start time<input name="time" type="time" required></label><label>End time<input name="end_time" type="time"></label>
 <label>Event type<select name="event_type"><option value="series">Farbrengen series</option><option value="one_off">One-off farbrengen</option></select></label>
 <label id="cadence-field">Repeats<select name="cadence"><option>Weekly</option><option>Monthly</option></select></label>
-<label id="end-date-field">Series end date<input name="end_date" type="date"></label>
+<label id="end-date-field">Series end date (optional)<input name="end_date" type="date"><button id="clear-series-end-date" class="btn outline" type="button" hidden>Remove end date</button><small>Remove the date to let this series continue indefinitely. Removal requires admin approval.</small></label>
 <label>Format<select name="format"><option>Giving</option><option>Fire</option><option>Learning</option><option>Accountability</option><option>Gratitude</option><option>Mission</option><option>Gentle</option><option>Mixed</option></select></label>
 <label>Place type<select name="place_type"><option>Home</option><option>Shul</option><option>Community space</option><option>Other</option></select></label>
 <label class="wide">Private address (never shown publicly)<input id="edit-private-address" name="address" autocomplete="off" placeholder="Start typing an address"><div id="edit-private-address-suggestions" class="street-suggestions" role="listbox" hidden></div><small>Select an exact address suggestion or type any address manually. Never displayed publicly.</small></label>
