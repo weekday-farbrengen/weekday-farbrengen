@@ -140,3 +140,17 @@ details.home-section.how .home-section-content>div b{color:white}
 .nigun-search-result.is-collection{background:#fafaf7}
 .nigun-search-result.is-collection strong{font-weight:600}
 
+/* Searchable, browsable Nichoach volume index */
+.nichoach-track-index{margin:0 0 18px;border:1px solid var(--line);border-radius:7px;background:#fff;overflow:hidden}
+.nichoach-track-index>summary{cursor:pointer;padding:14px 16px;color:var(--green);font-weight:750;list-style:none}
+.nichoach-track-index>summary::-webkit-details-marker{display:none}
+.nichoach-track-index>summary:after{content:"＋";float:right}
+.nichoach-track-index[open]>summary:after{content:"−"}
+.nichoach-track-index-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:4px 16px 18px;border-top:1px solid var(--line)}
+.nichoach-volume-list{min-width:0}
+.nichoach-volume-list h4{margin:14px 0 6px;color:var(--green)}
+.nichoach-volume-list ol{margin:0;padding-left:22px}
+.nichoach-volume-list li{padding:2px 0;font-size:.9rem}
+.nichoach-volume-list a{color:var(--green);text-decoration:underline;text-underline-offset:2px}
+@media(max-width:700px){.nichoach-track-index-list{grid-template-columns:1fr;gap:8px}}
+
