@@ -89,3 +89,5 @@
 .form-field-error{display:block;margin-top:.4rem;color:#9d2f27;font-weight:650}
 form [aria-invalid="true"]{border-color:#b3342b!important;outline:2px solid #b3342b!important;outline-offset:1px}
 form :focus{scroll-margin-top:7rem}
+
+.form-feedback{grid-column:1/-1}
