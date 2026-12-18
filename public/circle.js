@@ -2,7 +2,40 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api=async(path,opts={})=>{const r=await fetch(path,opts);const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d};
 let selectedLocation=null,areaTimer=null;
-function attachAddressAutocomplete(input,list){let timer;input.addEventListener('input',()=>{clearTimeout(timer);list.innerHTML='';list.hidden=true;const q=input.value.trim();if(q.length<3)return;timer=setTimeout(async()=>{try{const r=await fetch('https://photon.komoot.io/api/?limit=7&lang=en&q='+encodeURIComponent(q));if(!r.ok)return;const d=await r.json();for(const x of d.features||[]){const p=x.properties||{},v=[p.housenumber&&p.street?p.housenumber+' '+p.street:p.name||p.street,p.city||p.district,p.state,p.postcode,p.country].filter(Boolean).join(', ');if(!v)continue;const b=document.createElement('button');b.type='button';b.className='location-option';b.textContent=v;b.onclick=()=>{input.value=v;list.hidden=true;list.innerHTML=''};list.appendChild(b)}list.hidden=!list.children.length}catch{}},300)});input.addEventListener('blur',()=>setTimeout(()=>list.hidden=true,180))}const privateAddress=$('#private-address');if(privateAddress)attachAddressAutocomplete(privateAddress,$('#private-address-suggestions'));
+function attachAddressAutocomplete(input,list){
+ let timer,requestId=0;
+ input.setAttribute('aria-autocomplete','list');
+ input.setAttribute('aria-controls',list.id);
+ input.setAttribute('aria-expanded','false');
+ const close=()=>{list.hidden=true;input.setAttribute('aria-expanded','false')};
+ input.addEventListener('input',()=>{
+  clearTimeout(timer);requestId++;list.replaceChildren();close();
+  const q=input.value.trim();if(q.length<3)return;
+  const current=++requestId;
+  timer=setTimeout(async()=>{
+   try{
+    const url=new URL('https://photon.komoot.io/api/');
+    url.searchParams.set('limit','8');url.searchParams.set('lang','en');url.searchParams.set('q',q);
+    const response=await fetch(url.toString(),{headers:{'Accept':'application/json'}});
+    if(!response.ok||current!==requestId)return;
+    const data=await response.json(),seen=new Set();
+    for(const feature of data.features||[]){
+     const p=feature.properties||{};
+     const street=p.street||((p.housenumber&&p.name)?p.name:'');
+     const first=[p.housenumber,street].filter(Boolean).join(' ')||p.name||street;
+     const value=[first,p.city||p.district,p.state,p.postcode,p.country].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(', ');
+     const key=value.toLowerCase();if(!value||seen.has(key))continue;seen.add(key);
+     const button=document.createElement('button');button.type='button';button.className='location-option';button.textContent=value;
+     button.addEventListener('click',()=>{input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));list.replaceChildren();close();});
+     list.appendChild(button);
+    }
+    if(current===requestId&&list.children.length){list.hidden=false;input.setAttribute('aria-expanded','true');}
+   }catch{if(current===requestId)close();}
+  },250);
+ });
+ input.addEventListener('focus',()=>{if(list.children.length){list.hidden=false;input.setAttribute('aria-expanded','true')}});
+ input.addEventListener('blur',()=>setTimeout(close,250));
+}const privateAddress=$('#private-address');if(privateAddress)attachAddressAutocomplete(privateAddress,$('#private-address-suggestions'));
 const areaInput=$('#neighborhood-input'),areaList=$('#area-suggestions'),suggestions=$('#location-suggestions');
 function closeLocationSuggestions(){suggestions.innerHTML='';suggestions.hidden=true}
 function choosePublicLocation(label,lat,lon){selectedLocation={label,latitude:lat,longitude:lon};$('#public-location').value=label;$('#circle-form').querySelector('[name=latitude]').value=lat;$('#circle-form').querySelector('[name=longitude]').value=lon;closeLocationSuggestions();$('#circle-status').textContent='Public map location selected.';updateHebrewPreview()}
