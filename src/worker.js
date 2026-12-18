@@ -174,9 +174,19 @@ async function nextSessionForCircle(c,env){
  const expected={Sunday:0,Monday:1,Tuesday:2,Wednesday:3,Thursday:4,'Motzaei Shabbos':6}[c.day];
  if(expected===undefined)return null;
  const ordinal=Math.ceil(start.getUTCDate()/7);
+ const monthlyDate=(year,monthIndex)=>{
+  const first=new Date(Date.UTC(year,monthIndex,1,12));
+  const candidate=new Date(first);
+  candidate.setUTCDate(1+((expected-first.getUTCDay()+7)%7)+7*(ordinal-1));
+  if(candidate.getUTCMonth()!==monthIndex)candidate.setUTCDate(candidate.getUTCDate()-7);
+  return candidate;
+ };
  let d=new Date(start);
  if(c.event_type!=='one_off'&&c.cadence==='Weekly'){
   d.setUTCDate(d.getUTCDate()+((expected-d.getUTCDay()+7)%7));
+ }else if(c.event_type!=='one_off'&&c.cadence==='Monthly'){
+  d=monthlyDate(start.getUTCFullYear(),start.getUTCMonth());
+  if(d<start)d=monthlyDate(start.getUTCFullYear(),start.getUTCMonth()+1);
  }
  for(let i=0;i<520;i++){
   const ds=d.toISOString().slice(0,10);
@@ -191,19 +201,7 @@ async function nextSessionForCircle(c,env){
   if(c.event_type==='one_off')return null;
   if(c.cadence==='Weekly')d.setUTCDate(d.getUTCDate()+7);
   else{
-   let year=d.getUTCFullYear(),month=d.getUTCMonth()+1;
-   const next=new Date(Date.UTC(year,month,1,12));
-   const shift=(expected-next.getUTCDay()+7)%7;
-   next.setUTCDate(1+shift+7*(ordinal-1));
-   if(next.getUTCMonth()!==((month)%12))next.setUTCDate(next.getUTCDate()-7);
-   d=next;
-   if(d<start){
-    const following=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1,12));
-    const followingShift=(expected-following.getUTCDay()+7)%7;
-    following.setUTCDate(1+followingShift+7*(ordinal-1));
-    if(following.getUTCMonth()!==((d.getUTCMonth()+1)%12))following.setUTCDate(following.getUTCDate()-7);
-    d=following;
-   }
+   d=monthlyDate(d.getUTCFullYear(),d.getUTCMonth()+1);
   }
  }
  return null;
