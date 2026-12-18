@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173b36">
+<meta name="description" content="Contact Weekday Farbrengen, share a suggestion, or report a problem.">
+<title>Contact & Feedback · Weekday Farbrengen</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><button id="contact-menu" class="menu" aria-label="Open navigation" aria-expanded="false">Menu</button><nav id="contact-nav"><a href="/">Home</a><a href="/all-farbrengens.html">All Farbrengens</a><a href="/map.html">Map</a><a href="/blog.html">Blog</a><a href="/nigunim.html">Nigunim</a><a href="/duch.html">Write a Duch</a><a href="/create-circle.html">Create a Circle</a></nav></header>
+<main>
+<section class="contact-hero"><p class="eyebrow">WE'D LIKE TO HEAR FROM YOU</p><h1>Contact & Feedback</h1><p class="lead">Have a question, suggestion, improvement idea, or something that isn't working? Send us a message. Thoughtful feedback helps make Weekday Farbrengen better.</p></section>
+<section class="contact-layout">
+<div class="contact-panel">
+<h2>Send a message</h2>
+<p class="contact-note">You can leave your name and email blank. If you'd like a reply, include an email address.</p>
+<form id="contact-form" novalidate>
+<div id="contact-feedback" class="form-feedback" role="alert" aria-live="assertive" hidden></div>
+<label>What is this about?
+<select name="category" required><option value="">Choose a topic</option><option>General question</option><option>Suggestion</option><option>Improvement idea</option><option>Report a problem</option><option>Farbrengen-related issue</option><option>Other</option></select></label>
+<div class="contact-two">
+<label>Your name (optional)<input name="name" maxlength="100" autocomplete="name" placeholder="Name"></label>
+<label>Email address (optional)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
+</div>
+<label>Subject (optional)<input name="subject" maxlength="160" placeholder="A short description"></label>
+<label>Your message<textarea name="message" rows="8" minlength="10" maxlength="6000" required placeholder="Tell us what's on your mind…"></textarea></label>
+<label class="contact-honeypot" aria-hidden="true">Leave this field empty<input name="website" tabindex="-1" autocomplete="off"></label>
+<input type="hidden" name="page_url" id="contact-page-url">
+<button class="btn" id="contact-submit" type="submit">Send message</button>
+<p class="contact-privacy">Messages are stored securely for the site administrator to review. Your email is used only to respond to your message, if a reply is needed.</p>
+</form>
+</div>
+<aside class="contact-aside">
+<h2>What you can send</h2>
+<ul><li>Questions about how the platform works.</li><li>Ideas for new features or improvements.</li><li>Reports of errors, broken links, or confusing forms.</li><li>Concerns about a listed Farbrengen.</li><li>Anything else you think we should know.</li></ul>
+<p>For a faster resolution to a technical issue, mention which page you were using and what happened.</p>
+</aside>
+</section>
+</main>
+<footer><p>Weekday Farbrengen · Regular weekday and weeknight gatherings</p><a href="/">Back to home</a></footer>
+<script src="/form-feedback.js" defer></script>
+<script src="/contact.js" defer></script>
+</body></html>
