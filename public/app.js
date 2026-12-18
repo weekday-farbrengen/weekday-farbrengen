@@ -1,4 +1,9 @@
 const $=s=>document.querySelector(s);
+/* Expand a collapsed home section when its navigation link is selected. */
+function openHomeHash(){const id=decodeURIComponent(location.hash.slice(1));const target=document.getElementById(id);if(target?.matches('details.home-section'))target.open=true;}
+document.addEventListener('click',event=>{const link=event.target.closest('a[href^="#"]');if(!link)return;const id=decodeURIComponent(link.getAttribute('href').slice(1));const target=document.getElementById(id);if(target?.matches('details.home-section'))target.open=true;});
+window.addEventListener('hashchange',openHomeHash);
+document.addEventListener('DOMContentLoaded',openHomeHash);
 const formats=[
 {name:'The Giving Farbrengen',short:'Giving',path:'Chessed, love like water',who:'Warm, outgoing, giving people.',plan:'Open with a story of ahavas Yisroel. Discussion: "Who needs a call or a visit this week?"',resolution:'One specific act of chessed.',source:'Likkutei Torah, Behaaloscha; the Rebbe, Toras Menachem 5716, Yud Shvat: when one\'s path is chassadim, the purpose is seen immediately, "Ve\'ahavta lerei\'acha kamocha."',expect:'A warm gathering focused on caring for someone and choosing one concrete act of kindness.'},
 {name:'The Fire Farbrengen',short:'Fire',path:'Gevurah, love like flames',who:'Passionate, intense people.',plan:'Open with a stirring niggun and a story that burns. Discussion: tefillah and what moves the heart.',resolution:'Turn the passion into one fixed daily act.',guard:'The sting is aimed at oneself first (Likkutei Dibburim vol. 4, ch. 31 §6).',expect:'A spirited gathering that turns inspiration into one daily action.'},
