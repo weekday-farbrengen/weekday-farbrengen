@@ -169,9 +169,15 @@ async function nextSessionForCircle(c,env){
  if(!c.first_date||!c.time||!c.timezone)return null;
  let today;
  try{today=new Intl.DateTimeFormat('en-CA',{timeZone:c.timezone}).format(new Date())}catch{today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date())}
- let d=new Date(c.first_date+'T12:00:00Z');
- if(!Number.isFinite(d.getTime()))return null;
- const ordinal=Math.ceil(d.getUTCDate()/7),weekday=d.getUTCDay();
+ const start=new Date(c.first_date+'T12:00:00Z');
+ if(!Number.isFinite(start.getTime()))return null;
+ const expected={Sunday:0,Monday:1,Tuesday:2,Wednesday:3,Thursday:4,'Motzaei Shabbos':6}[c.day];
+ if(expected===undefined)return null;
+ const ordinal=Math.ceil(start.getUTCDate()/7);
+ let d=new Date(start);
+ if(c.event_type!=='one_off'&&c.cadence==='Weekly'){
+  d.setUTCDate(d.getUTCDate()+((expected-d.getUTCDay()+7)%7));
+ }
  for(let i=0;i<520;i++){
   const ds=d.toISOString().slice(0,10);
   if(c.event_type==='one_off'&&ds!==c.first_date)return null;
@@ -185,12 +191,19 @@ async function nextSessionForCircle(c,env){
   if(c.event_type==='one_off')return null;
   if(c.cadence==='Weekly')d.setUTCDate(d.getUTCDate()+7);
   else{
-   const y=d.getUTCFullYear(),m=d.getUTCMonth()+1;
-   const next=new Date(Date.UTC(y,m,1,12));
-   const shift=(weekday-next.getUTCDay()+7)%7;
+   let year=d.getUTCFullYear(),month=d.getUTCMonth()+1;
+   const next=new Date(Date.UTC(year,month,1,12));
+   const shift=(expected-next.getUTCDay()+7)%7;
    next.setUTCDate(1+shift+7*(ordinal-1));
-   if(next.getUTCMonth()!==(m%12))next.setUTCDate(next.getUTCDate()-7);
+   if(next.getUTCMonth()!==((month)%12))next.setUTCDate(next.getUTCDate()-7);
    d=next;
+   if(d<start){
+    const following=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1,12));
+    const followingShift=(expected-following.getUTCDay()+7)%7;
+    following.setUTCDate(1+followingShift+7*(ordinal-1));
+    if(following.getUTCMonth()!==((d.getUTCMonth()+1)%12))following.setUTCDate(following.getUTCDate()-7);
+    d=following;
+   }
   }
  }
  return null;
