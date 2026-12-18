@@ -118,3 +118,14 @@ details.home-section.how .home-section-content>div{display:grid}
 details.home-section.how .home-section-content span{color:#d5e0d8;font-size:.93rem}
 details.home-section.how .home-section-content>div b{color:white}
 @media(max-width:700px){details.home-section>summary.home-section-summary{padding:24px 54px 24px 20px}details.home-section>.home-section-content{padding:0 20px 30px}details.home-section.how .home-section-content{grid-template-columns:1fr;gap:14px}}
+
+/* Nigunim search and collection cards */
+.nigun-search{max-width:760px;margin:22px 0 28px;padding:18px;background:#fff;border:1px solid var(--line);border-radius:8px}
+.nigun-search label{display:block;margin-bottom:7px;color:var(--green);font-weight:750}
+.nigun-search input{font-size:1.05rem}
+.nigun-search .nigunim-note{margin:7px 0 0}
+.nigun-search-item[hidden]{display:none!important}
+.nigunim-card audio{display:block;width:100%;margin:14px 0}
+.nigunim-card ul{padding-left:22px;margin:12px 0}
+.nigunim-card li{margin:3px 0}
+.nigun-search-empty{padding:18px;background:#fff;border:1px dashed #aab8ad;border-radius:7px;color:var(--muted)}
