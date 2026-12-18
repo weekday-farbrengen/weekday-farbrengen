@@ -184,7 +184,7 @@ if(nigunSearch){
  let nichoachCount=0;
  nichoachVolumes.forEach(([volume,firstAid,titles])=>titles.forEach((title,index)=>{
   const aid=(volume===5&&index===14)?163817:firstAid+index;
-  const path=volume===1?'library/article_cdo':'multimedia/music_cdo';
+  const path=(volume===1&&index===0)?'library/article_cdo':'multimedia/music_cdo';
   const url='https://www.chabad.org/'+path+'/aid/'+aid+'/jewish/'+nichoachSlug(title)+'.htm';
   tracks.push([title,'Nichoach · Volume '+volume,url,'nichoach niggun nigun chabad volume '+volume+' '+title]);
   nichoachCount++;
@@ -197,7 +197,7 @@ if(nigunSearch){
    const list=document.createElement('ol');
    titles.forEach((title,index)=>{
     const aid=(volume===5&&index===14)?163817:firstAid+index;
-    const path=volume===1?'library/article_cdo':'multimedia/music_cdo';
+    const path=(volume===1&&index===0)?'library/article_cdo':'multimedia/music_cdo';
     const url='https://www.chabad.org/'+path+'/aid/'+aid+'/jewish/'+nichoachSlug(title)+'.htm';
     const li=document.createElement('li'),a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=title;li.append(a);list.append(li);
    });
