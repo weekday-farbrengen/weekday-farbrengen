@@ -78,4 +78,25 @@ form.querySelector('[name=first_date]').addEventListener('change',()=>{syncOneOf
 updateEventFields();
 ['first_date','timezone','time'].forEach(n=>form.querySelector('[name='+n+']').addEventListener('change',updateHebrewPreview));
 function dateMatchesMeetingDay(date,day){if(!date||!day)return false;const weekday=new Date(date+'T12:00:00Z').getUTCDay(),expected={Sunday:0,Monday:1,Tuesday:2,Wednesday:3,Thursday:4,'Motzaei Shabbos':6}[day];return expected!==undefined&&weekday===expected}
-form.onsubmit=async e=>{e.preventDefault();const startDate=form.querySelector('[name=first_date]').value,meetingDay=form.querySelector('[name=day]').value;if(!dateMatchesMeetingDay(startDate,meetingDay)){window.showFormFeedback(form,'The first date must fall on the selected meeting day. Please correct the date or weekday.','first_date');return}const data=Object.fromEntries(new FormData(form));delete data.confirm;data.audience='Men';delete data.separate_gender;data.first_date=form.querySelector('[name=first_date]').value;if(!selectedLocation||$('#public-location').value!==selectedLocation.label){window.showFormFeedback(form,'Please choose a confirmed public map location before submitting.','street-one');return}if(!timezoneResolved){window.showFormFeedback(form,'Please wait for the time zone to be detected from the selected map location.','neighborhood-input');return}data.timezone=form.querySelector('[name=timezone]').value;data.latitude=selectedLocation.latitude;data.longitude=selectedLocation.longitude;$('#circle-status').textContent='Checking the Hebrew calendar and submitting…';try{const result=await api('/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});$('#circle-status').innerHTML='Submitted for admin review. Thank you. '+(result.manage_url?'<a href="'+esc(result.manage_url)+'">Save your private creator management link</a>.':'');form.reset();selectedLocation=null;timezoneResolved=false;$('#timezone-status').textContent='Select a public map location to detect the time zone.';closeLocationSuggestions();updateEventFields()}catch(err){$('#circle-status').textContent=err.message;const msg=err.message||'Submission failed.';const field=/date|weekday|meeting day/i.test(msg)?'first_date':/time zone/i.test(msg)?'neighborhood-input':/location|map/i.test(msg)?'street-one':/email/i.test(msg)?'host_name':null;window.showFormFeedback(form,msg,field)}};
+form.onsubmit=async e=>{
+ e.preventDefault();
+ const startDate=form.querySelector('[name=first_date]').value,meetingDay=form.querySelector('[name=day]').value;
+ if(!dateMatchesMeetingDay(startDate,meetingDay)){window.showFormFeedback(form,'The first date must fall on the selected meeting day. Please correct the date or weekday.','first_date');return}
+ const data=Object.fromEntries(new FormData(form));delete data.confirm;data.audience='Men';delete data.separate_gender;data.first_date=startDate;
+ if(!selectedLocation||$('#public-location').value!==selectedLocation.label){window.showFormFeedback(form,'Please choose a confirmed public map location before submitting.','street-one');return}
+ if(!timezoneResolved){window.showFormFeedback(form,'Please wait for the time zone to be detected from the selected map location.','neighborhood-input');return}
+ data.timezone=form.querySelector('[name=timezone]').value;data.latitude=selectedLocation.latitude;data.longitude=selectedLocation.longitude;
+ const submitButton=form.querySelector('button[type="submit"],button:not([type])');
+ if(submitButton){submitButton.disabled=true;submitButton.textContent='Submitting…'}
+ $('#circle-status').textContent='Checking the Hebrew calendar and submitting…';
+ try{
+  const result=await api('/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
+  window.clearFormFeedback(form);
+  $('#circle-status').innerHTML='Submitted for admin review. Thank you. '+(result.manage_url?'<a href="'+esc(result.manage_url)+'">Save your private creator management link</a>.':'');
+  form.reset();selectedLocation=null;timezoneResolved=false;$('#timezone-status').textContent='Select a public map location to detect the time zone.';closeLocationSuggestions();updateEventFields();
+ }catch(err){
+  $('#circle-status').textContent=err.message;const msg=err.message||'Submission failed.';
+  const field=/date|weekday|meeting day/i.test(msg)?'first_date':/time zone/i.test(msg)?'neighborhood-input':/location|map/i.test(msg)?'street-one':/email/i.test(msg)?'host_email':null;
+  window.showFormFeedback(form,msg,field);
+ }finally{if(submitButton){submitButton.disabled=false;submitButton.textContent='Submit circle'}}
+};
