@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173b36"><meta name="description" content="Prepare a personal duch or letter to the Rebbe, then use Igrot Kodesh, send it to the Ohel, email, or print.">
+<title>Write a Duch · Weekday Farbrengen</title><link rel="stylesheet" href="/styles.css"></head>
+<body>
+<header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><button id="duch-menu" class="menu" aria-label="Open navigation" aria-expanded="false">Menu</button><nav id="duch-nav" class="duch-nav"><a href="/">Home</a><a href="/all-farbrengens.html">All Farbrengens</a><a href="/map.html">Map</a><a href="/blog.html">Blog</a><a href="/nigunim.html">Nigunim</a><a href="/create-circle.html">Create a Circle</a></nav></header>
+<main>
+<section class="duch-hero"><p class="eyebrow">A PERSONAL LETTER · YOUR CHOICE OF DELIVERY</p><h1>Write a Duch</h1><p class="lead">Prepare your letter in one place. When it is ready, choose how you would like to use it: Igrot Kodesh, the Ohel, email, or print.</p><p class="duch-note">Your entries stay in this browser page. Weekday Farbrengen does not save or submit your letter.</p></section>
+<section class="duch-layout">
+<div class="duch-form-panel"><p class="eyebrow">PREPARE YOUR LETTER</p><h2>Your details</h2><p class="duch-help">Every field is optional. Add only what you want to include. You can write in any language.</p>
+<form id="duch-form"><div class="form-grid">
+<label>Your Jewish name (optional)<input id="duch-name" autocomplete="off" placeholder="Your name"></label>
+<label>Mother's name (optional)<input id="duch-mother" autocomplete="off" placeholder="Mother's name"></label>
+<label class="wide">Other people to mention (optional)<input id="duch-others" autocomplete="off" placeholder="Names and mothers' names, if you wish"></label>
+<label class="wide">Your Duch / letter<textarea id="duch-message" rows="10" placeholder="Write whatever is in your heart…"></textarea></label>
+<label class="wide">Optional date or dedication<input id="duch-date" placeholder="Optional"></label>
+</div></form>
+<div class="duch-preview-wrap"><div class="duch-preview-heading"><h3>Letter preview</h3><span class="duch-live">Updates as you type</span></div><article id="duch-preview" class="duch-preview" aria-live="polite"></article></div>
+</div>
+<aside class="duch-actions-panel"><p class="eyebrow">CHOOSE WHAT TO DO</p><h2>Your next step</h2>
+<div class="duch-action"><h3>Igrot Kodesh</h3><p>Open the English Igrot.com service. Your prepared letter will be copied so you can paste it into their form. Their site may require its own fields to be completed.</p><button id="duch-igrot" class="btn" type="button">Copy letter &amp; open Igrot.com</button><a href="https://www.igrot.com/english/" target="_blank" rel="noopener noreferrer">Open Igrot.com English directly</a></div>
+<div class="duch-action"><h3>The Ohel</h3><p>Open the official Ohel online letter form. Copy your prepared letter and paste it into the Ohel form.</p><button id="duch-ohel" class="btn" type="button">Copy letter &amp; open Ohel form</button><a href="https://www.ohelchabad.org/templates/articlecco_cdo/aid/78453/jewish/Send-A-Letter-Online.htm" target="_blank" rel="noopener noreferrer">Ohel instructions and other ways to send</a></div>
+<div class="duch-action"><h3>Email</h3><p>Open your email app with the letter in the message. You can choose the recipient before sending.</p><button id="duch-email" class="btn outline" type="button">Create email draft</button></div>
+<div class="duch-action"><h3>Print</h3><p>Print a clean copy of your letter or save it as a PDF from your device's print options.</p><button id="duch-print" class="btn outline" type="button">Print letter</button></div>
+<p id="duch-status" class="duch-status" role="status" aria-live="polite">Nothing is sent automatically. Review the letter before sending or printing.</p></aside>
+</section>
+<section class="duch-guidance"><h2>A note about the different options</h2>
+<p>Igrot.com is an independent online service that returns a randomly selected letter from its Igrot Kodesh collection. The Ohel option is the official Ohel Chabad-Lubavitch online submission form. Each external site has its own process and requirements; using this page does not submit anything to either site.</p>
+<p>For the Ohel, its instructions recommend including the Hebrew name and mother's name for people mentioned in the letter, and say letters may be written in any language. Those details are suggestions, not required fields on this page.</p>
+<p class="source">Please bring personal, medical, legal, financial, or halachic decisions to the appropriate qualified professional or your rav/mashpia. This page is a letter-preparation tool, not professional or halachic guidance.</p></section>
+</main><footer><p>Weekday Farbrengen · Regular weekday and weeknight gatherings</p><a href="/">Back to home</a></footer>
+<script>
+const menu=document.getElementById('duch-menu'),nav=document.getElementById('duch-nav');
+menu?.addEventListener('click',()=>{const open=nav.classList.toggle('open');menu.setAttribute('aria-expanded',String(open));});
+const fields={name:document.getElementById('duch-name'),mother:document.getElementById('duch-mother'),others:document.getElementById('duch-others'),message:document.getElementById('duch-message'),date:document.getElementById('duch-date')};
+const preview=document.getElementById('duch-preview'),status=document.getElementById('duch-status');
+function letterText(){const lines=["ב״ה","To the Rebbe שליט״א",""];if(fields.name.value.trim())lines.push("Name: "+fields.name.value.trim());if(fields.mother.value.trim())lines.push("Mother's name: "+fields.mother.value.trim());if(fields.others.value.trim())lines.push("Others to mention: "+fields.others.value.trim());if(fields.date.value.trim())lines.push(fields.date.value.trim());if(fields.message.value.trim()){if(lines[lines.length-1]!=="")lines.push("");lines.push(fields.message.value.trim());}return lines.join("\n");}
+function renderPreview(){const value=letterText();preview.textContent=value;preview.classList.toggle('is-empty',!fields.name.value.trim()&&!fields.mother.value.trim()&&!fields.others.value.trim()&&!fields.message.value.trim()&&!fields.date.value.trim());}
+Object.values(fields).forEach(el=>el.addEventListener('input',renderPreview));renderPreview();
+async function copyLetter(){const value=letterText();try{await navigator.clipboard.writeText(value);return true;}catch(e){const area=document.createElement('textarea');area.value=value;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}area.remove();return ok;}}
+async function copyAndOpen(url,label){window.open(url,'_blank','noopener');const ok=await copyLetter();status.textContent=ok?("Your letter was copied. Paste it into the "+label+" form before submitting."):("The "+label+" page was opened. Please copy your letter from the preview and paste it into the form.");}
+document.getElementById('duch-igrot').addEventListener('click',()=>copyAndOpen('https://www.igrot.com/english/','Igrot.com'));
+document.getElementById('duch-ohel').addEventListener('click',()=>copyAndOpen('https://www.ohelchabad.org/templates/articlecco_cdo/aid/78453/jewish/Send-A-Letter-Online.htm','Ohel'));
+document.getElementById('duch-email').addEventListener('click',()=>{const subject=encodeURIComponent('A Duch / Letter');const body=encodeURIComponent(letterText());window.location.href='mailto:?subject='+subject+'&body='+body;status.textContent='Your email app should open with the letter in the message. Add the recipient and review before sending.';});
+document.getElementById('duch-print').addEventListener('click',()=>window.print());
+</script></body></html>
