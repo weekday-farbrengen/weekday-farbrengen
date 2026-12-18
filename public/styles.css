@@ -82,3 +82,10 @@
 .private-address-field:focus-within{z-index:40}
 .private-address-field .street-suggestions{top:calc(100% - 1px);left:0;right:0;z-index:50;max-height:260px;overflow-y:auto;background:#fff;border:2px solid var(--green);border-radius:5px;box-shadow:0 10px 24px #172d2a26}
 .private-address-field .street-suggestions[hidden]{display:none}
+
+/* Consistent, visible form validation and submission feedback. */
+.form-feedback{display:block;width:100%;box-sizing:border-box;margin:0 0 1rem;padding:1rem 1.1rem;border:2px solid #a43b32;border-left-width:6px;border-radius:8px;background:#fff3f1;color:#67221d;font-weight:650;line-height:1.5;scroll-margin-top:7rem}
+.form-feedback[hidden]{display:none}
+.form-field-error{display:block;margin-top:.4rem;color:#9d2f27;font-weight:650}
+form [aria-invalid="true"]{border-color:#b3342b!important;outline:2px solid #b3342b!important;outline-offset:1px}
+form :focus{scroll-margin-top:7rem}
