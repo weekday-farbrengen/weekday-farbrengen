@@ -22,7 +22,7 @@ function dateMatchesMeetingDay(date,day){if(!date||!day)return false;const weekd
 form.addEventListener('submit',async e=>{
  e.preventDefault();
  const proposedDate=form.elements.first_date.value||original.first_date,proposedDay=form.elements.day.value||original.day;
- if(!dateMatchesMeetingDay(proposedDate,proposedDay)){status.textContent='The first date must fall on the selected meeting day. Please correct the date or weekday.';form.elements.first_date.focus();return}
+ if(!dateMatchesMeetingDay(proposedDate,proposedDay)){window.showFormFeedback(form,'The first date must fall on the selected meeting day. Please correct the date or weekday.','first_date');return}
  const allowed=['name','neighborhood','place_type','address','public_location','latitude','longitude','timezone','first_date','day','time','end_time','event_type','end_date','cadence','format','language','description'];
  const changes={};
  const normalize=(key,value)=>{
@@ -37,19 +37,19 @@ form.addEventListener('submit',async e=>{
   if(normalize(key,value)!==normalize(key,original[key]))changes[key]=(key==='end_date'||key==='end_time')&&value===''?null:value;
  }
  if(Object.keys(changes).some(k=>['public_location','latitude','longitude'].includes(k))&&(!locationInput.value.trim()||!Number.isFinite(Number(latInput.value))||!Number.isFinite(Number(lonInput.value)))){
-  status.textContent='Please find and select a confirmed public map location before submitting location changes.';
+  window.showFormFeedback(form,'Please find and select a confirmed public map location before submitting location changes.','edit-street-one');
   return;
  }
- if(!Object.keys(changes).length){status.textContent='No changes detected. Edit at least one listing field before submitting.';return}
+ if(!Object.keys(changes).length){window.showFormFeedback(form,'No changes detected. Edit at least one listing field before submitting.');return}
  const submitButton=form.querySelector('button[type="submit"],button:not([type])');
  if(submitButton){submitButton.disabled=true;submitButton.textContent='Submitting for review…'}
  status.textContent='Sending your change request for review…';
  try{
   const result=await api('/api/host/circles/'+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,changes})});
-  status.textContent='Your change request was submitted successfully and is awaiting admin review. You will receive an email after a decision.';
+  window.clearFormFeedback(form);status.textContent='Your change request was submitted successfully and is awaiting admin review. You will receive an email after a decision.';
   if(submitButton)submitButton.textContent='Changes submitted';
  }catch(err){
-  status.textContent='Your change request was not submitted: '+err.message;
+  status.textContent='Your change request was not submitted: '+err.message;const msg=err.message||'Submission failed.';const field=/date|weekday|meeting day/i.test(msg)?'first_date':/time zone/i.test(msg)?'edit-neighborhood':/end time/i.test(msg)?'end_time':/location|map|street/i.test(msg)?'edit-street-one':null;window.showFormFeedback(form,'Your change request was not submitted: '+msg,field);
   if(submitButton){submitButton.disabled=false;submitButton.textContent='Submit changes for review'}
  }
 });
