@@ -33,8 +33,7 @@ async function loadAdminPanel(){
    await api('/api/admin/settings',{method:'POST',headers,body:JSON.stringify({excluded_dates:dates,allow_motzaei:$('#allow-motzaei').checked})});
   },'Settings saved.');
  }catch(e){
-  try{const check=await api('/api/admin-diagnostic',{headers:{authorization:'Bearer '+token}});panel.textContent=e.message+' Diagnostic: '+JSON.stringify(check)}
-  catch(checkError){panel.textContent=e.message+' Diagnostic request also failed: '+checkError.message}
+  panel.textContent='Unable to load the administration dashboard: '+e.message+'. Check your access and try again.';
  }
 }
 $('#admin-load').onclick=loadAdminPanel;
