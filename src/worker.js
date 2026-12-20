@@ -211,7 +211,7 @@ async function nextSessionForCircle(c,env){
 }
 
 async function sendEmail(env,to,subject,textBody){
- subject=String(subject||'').replace(/[\\r\\n]+/g,' ').slice(0,200);
+ subject=String(subject||'').replace(/[\r\n]+/g,' ').slice(0,200);
  if(!env.RESEND_API_KEY||!to)return false;
  try{
   const plain=String(textBody||'');
