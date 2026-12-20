@@ -409,7 +409,7 @@ if(u.pathname==='/api/notifications'&&req.method==='POST'){
  const location=String(d.location||'').trim();if(location.length>160)return json({error:'Location must be 160 characters or fewer.'},400);
  const created=new Date().toISOString();
  await env.DB.prepare('INSERT INTO notifications(id,email,location,created_at,manage_token_hash,manage_token_expires_at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),email,location,created,tokenHash,tokenExpires).run();
- await env.DB.prepare('UPDATE notifications SET manage_token_hash=? WHERE lower(email)=lower(?)').bind(tokenHash,email).run();
+ await env.DB.prepare('UPDATE notifications SET manage_token_hash=?,manage_token_expires_at=? WHERE lower(email)=lower(?)').bind(tokenHash,tokenExpires,email).run();
  const emailSent=await sendEmail(env,email,'Manage your Weekday Farbrengen notifications','You are subscribed to Weekday Farbrengen circle notifications.\n\nTo remove your email address and delete your notification subscription data, use this private link: '+manageUrl.toString()+'\n\nIf you did not sign up, use the link to remove the address.');
  await notifyAdmin(env,'notification_signup','New email notification signup','Email: '+email+'\nLocation: '+(location||'Not provided'));
  return json({ok:true,email_status:emailSent?'sent':'failed'},201)
