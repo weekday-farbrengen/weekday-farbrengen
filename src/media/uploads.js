@@ -195,11 +195,13 @@ async function completeUpload({ request, env, json }) {
   if (!/^[0-9a-f-]{36}$/i.test(mediaItemId)) return json({ error: "Invalid upload reference." }, 400);
 
   const row = await env.DB.prepare(
-    "SELECT i.id,i.object_key,i.content_type,i.sha256,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status " +
+    "SELECT i.id,i.object_key,i.content_type,i.sha256,i.size_bytes,i.status AS item_status,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
-    "WHERE i.id=? AND i.account_id=? AND i.status='uploading'"
+    "WHERE i.id=? AND i.account_id=?"
   ).bind(mediaItemId, account.id).first();
   if (!row) return json({ error: "Upload not found." }, 404);
+  if (row.item_status === "ready" && row.reservation_status === "completed") return json({ ok: true, mediaItemId, sizeBytes: row.size_bytes, status: "ready", alreadyCompleted: true }, 200);
+  if (row.item_status !== "uploading") return json({ error: "This upload cannot be completed in its current state." }, 409);
   if (row.reservation_status !== "active" || row.expires_at <= nowIso) return json({ error: "Upload reservation expired. Start a new upload." }, 410);
 
   const object = await env.MEDIA_BUCKET.head(row.object_key);
@@ -232,8 +234,14 @@ async function completeUpload({ request, env, json }) {
     auditStatement(env, { accountId: account.id, actorId: account.id, action: "upload.completed", targetId: mediaItemId, outcome: "success", requestId: request.headers.get("cf-ray") || "", metadata: { bytes: object.size, sha256: actualChecksum } })
   ]);
   if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) {
-    await env.MEDIA_BUCKET.delete(row.object_key);
-    return json({ error: "Upload completion could not be committed safely. The object was removed." }, 409);
+    const current = await env.DB.prepare("SELECT i.size_bytes,i.status AS item_status,r.status AS reservation_status FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id WHERE i.id=? AND i.account_id=?")
+      .bind(mediaItemId, account.id).first();
+    if (current?.item_status === "ready" && current?.reservation_status === "completed") {
+      return json({ ok: true, mediaItemId, sizeBytes: current.size_bytes, status: "ready", alreadyCompleted: true }, 200);
+    }
+    // Never delete here: another concurrent completion may have committed the same object.
+    // Expiry cleanup handles abandoned uploads after their reservation deadline.
+    return json({ error: "Upload completion could not be committed safely. Please retry or contact support." }, 409);
   }
   return json({ ok: true, mediaItemId, sizeBytes: object.size, status: "ready" }, 200);
 }
