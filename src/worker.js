@@ -332,7 +332,9 @@ async function purgeExpiredRecords(env){
   env.DB.prepare("DELETE FROM circle_change_requests WHERE status IN ('approved','rejected') AND created_at < "+cutoff),
   env.DB.prepare("DELETE FROM contact_messages WHERE status='resolved' AND created_at < "+cutoff),
   env.DB.prepare("DELETE FROM admin_notifications WHERE created_at < "+cutoff+" AND (read_at IS NOT NULL OR type='email_delivery_failed')"),
-  env.DB.prepare("DELETE FROM api_rate_limits WHERE window_start < CAST(strftime('%s','now')/60 AS INTEGER)-1")
+  env.DB.prepare("DELETE FROM api_rate_limits WHERE window_start < CAST(strftime('%s','now')/60 AS INTEGER)-1"),
+  env.DB.prepare("DELETE FROM media_auth_tokens WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
+  env.DB.prepare("DELETE FROM media_sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now') OR revoked_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')")
  ];
  await env.DB.batch(statements);
 }
