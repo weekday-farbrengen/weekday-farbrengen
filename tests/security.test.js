@@ -115,3 +115,14 @@ test('join requests accept ordinary valid email addresses containing s',async()=
   const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Host',email:'host@example.com',message:'Please let me join.'})}),env);
   assert.equal(response.status,201);
 });
+
+test('malformed JSON is rejected with a client error',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:'{bad json'}),envWithRateCount());
+  assert.equal(response.status,400);
+  assert.deepEqual(await response.json(),{error:'Invalid JSON request body.'});
+});
+
+test('admin overview requires bearer authentication',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/admin/overview'),envWithRateCount());
+  assert.equal(response.status,401);
+});
