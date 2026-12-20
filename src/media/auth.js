@@ -35,8 +35,14 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
   const nowIso = now.toISOString();
 
   if (url.pathname === "/api/media/auth/request" && request.method === "POST") {
-    let data;
-    try { data = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+    const contentType = String(request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const declaredLength = Number(request.headers.get("content-length") || 0);
+    if (contentType !== "application/json") return json({ error: "Send this request as JSON." }, 415);
+    if (declaredLength > 4096) return json({ error: "Request body is too large." }, 413);
+    let raw, data;
+    try { raw = await request.text(); } catch { return json({ error: "Invalid request." }, 400); }
+    if (new TextEncoder().encode(raw).byteLength > 4096) return json({ error: "Request body is too large." }, 413);
+    try { data = JSON.parse(raw); } catch { return json({ error: "Invalid request." }, 400); }
     const email = normalizeAccountEmail(data?.email);
     if (!email) return json({ error: "Enter a valid email address." }, 400);
     if (data?.consent !== true) return json({ error: "Please confirm the hosted-media account disclosure." }, 400);
@@ -71,8 +77,14 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
   }
 
   if (url.pathname === "/api/media/auth/complete" && request.method === "POST") {
-    let data;
-    try { data = await request.json(); } catch { return json({ error: "Invalid sign-in link." }, 400); }
+    const contentType = String(request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const declaredLength = Number(request.headers.get("content-length") || 0);
+    if (contentType !== "application/json") return json({ error: "Send this request as JSON." }, 415);
+    if (declaredLength > 4096) return json({ error: "Request body is too large." }, 413);
+    let raw, data;
+    try { raw = await request.text(); } catch { return json({ error: "Invalid sign-in link." }, 400); }
+    if (new TextEncoder().encode(raw).byteLength > 4096) return json({ error: "Request body is too large." }, 413);
+    try { data = JSON.parse(raw); } catch { return json({ error: "Invalid sign-in link." }, 400); }
     const token = data?.token;
     if (!validOpaqueToken(token)) return json({ error: "This sign-in link is invalid or expired. Request a new one." }, 400);
     const tokenHash = await hashOpaqueToken(token);
@@ -84,19 +96,20 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
       await env.DB.prepare("UPDATE media_auth_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL").bind(nowIso, tokenHash).run();
       return json({ error: "This account is unavailable. Contact the site administrator if you need help." }, 403);
     }
-    const consumed = await env.DB.prepare("UPDATE media_auth_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?")
-      .bind(nowIso, tokenHash, nowIso).run();
-    if (!consumed.meta?.changes) return json({ error: "This sign-in link has already been used. Request a new one." }, 401);
-
     const sessionToken = createOpaqueToken();
     const sessionHash = await hashOpaqueToken(sessionToken);
     const sessionExpires = new Date(now.getTime() + DEFAULT_SESSION_TTL_SECONDS * 1000).toISOString();
-    await env.DB.batch([
+    const results = await env.DB.batch([
+      env.DB.prepare("UPDATE media_auth_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?")
+        .bind(nowIso, tokenHash, nowIso),
       env.DB.prepare("UPDATE media_accounts SET email_verified_at=COALESCE(email_verified_at,?),updated_at=? WHERE id=? AND status='active'")
         .bind(nowIso, nowIso, account.id),
-      env.DB.prepare("INSERT INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)")
-        .bind(sessionHash, account.id, nowIso, sessionExpires, nowIso)
+      env.DB.prepare("INSERT INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) SELECT ?,id,?,?,? FROM media_accounts WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM media_auth_tokens WHERE token_hash=? AND consumed_at=?)")
+        .bind(sessionHash, nowIso, sessionExpires, nowIso, account.id, tokenHash, nowIso)
     ]);
+    if (!results[0]?.meta?.changes || !results[2]?.meta?.changes) {
+      return json({ error: "This sign-in link has already been used or is no longer valid. Request a new one." }, 401);
+    }
     return json({ ok: true, account: { email: auth.email_normalized, expires_at: sessionExpires } }, 200,
       { "set-cookie": buildSessionCookie(sessionToken) });
   }
