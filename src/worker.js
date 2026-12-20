@@ -243,6 +243,19 @@ async function hashToken(token){
  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 async function rateLimit(req,env,scope,limit){const ip=String(req.headers.get('CF-Connecting-IP')||'unknown').slice(0,128);const key=await hashToken(ip+'|'+scope);const window=Math.floor(Date.now()/60000);if(window%60===0)await env.DB.prepare('DELETE FROM api_rate_limits WHERE window_start<?').bind(window-1).run();const row=await env.DB.prepare('INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count').bind(key,window).first();return Number(row?.count||0)<=limit}
+async function cloudflareApiRateLimit(req,env){
+ if(!env.API_RATE_LIMITER)return null;
+ const ip=String(req.headers.get('CF-Connecting-IP')||'').slice(0,128);
+ if(!ip)return null;
+ try{
+  const key=await hashToken(ip);
+  const result=await env.API_RATE_LIMITER.limit({key});
+  return result?.success?null:json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
+ }catch(error){
+  console.error('Cloudflare API rate limiter unavailable; continuing with application rate limits.',error);
+  return null;
+ }
+}
 async function validHostToken(env,id,token){
  if(!token)return null;
  const row=await env.DB.prepare('SELECT id,name,host_email,host_name,event_type,first_date,end_date,day,time,end_time,cadence,format,description,neighborhood,place_type,address,public_location,latitude,longitude,timezone,language,status,creator_status FROM circles WHERE id=? AND host_token_hash=?').bind(id,await hashToken(token)).first();
@@ -251,6 +264,7 @@ async function validHostToken(env,id,token){
 
 async function admin(req,env){const configured=String(env.ADMIN_TOKEN||'').trim();const supplied=String(req.headers.get('authorization')||'').trim();if(!configured||!supplied.startsWith('Bearer '))return false;const expected=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(configured));const actual=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(supplied.slice(7)));const a=new Uint8Array(expected),b=new Uint8Array(actual);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0}
 export default {async fetch(req,env){const u=new URL(req.url);try{
+ if(u.pathname.startsWith('/api/')){const edgeLimited=await cloudflareApiRateLimit(req,env);if(edgeLimited)return edgeLimited;}
  if(req.method!=='GET'&&u.pathname.startsWith('/api/')){const origin=req.headers.get('origin'),fetchSite=req.headers.get('sec-fetch-site');if(origin){try{if(new URL(origin).origin!==u.origin)return json({error:'Cross-origin requests are not allowed.'},403)}catch{return json({error:'Invalid request origin.'},403)}}if(fetchSite==='cross-site')return json({error:'Cross-origin requests are not allowed.'},403)}
  let rateScope='',rateLimitCount=0;if(u.pathname.startsWith('/api/admin/')){rateScope='admin';rateLimitCount=30}else if(u.pathname.startsWith('/api/host/circles/')){rateScope='creator';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/location/intersections'){rateScope='intersection';rateLimitCount=12}else if(req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname)){rateScope=u.pathname.slice(5);rateLimitCount=6}else if(req.method==='GET'&&u.pathname==='/api/circles'){rateScope='public-circles-read';rateLimitCount=40}else if(req.method==='GET'&&u.pathname==='/api/calendar-export'){rateScope='calendar-export';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/calendar'){rateScope='calendar-preview';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/blog-posts'){rateScope='blog-read';rateLimitCount=40}if(rateScope&&!await rateLimit(req,env,rateScope,rateLimitCount))return json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
 if(u.pathname==='/api/calendar-export'&&req.method==='GET'){
