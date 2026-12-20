@@ -354,3 +354,33 @@ test('notification removal requires a valid private token and deletes only the m
  assert.equal(records.length,1);assert.match(records[0].sql,/DELETE FROM notifications WHERE lower\(email\)=lower\(\?\)/);
  assert.equal(records[0].args[0],email);
 });
+
+
+test('CSP reports are accepted, safely summarized, and do not retain URL query strings',async()=>{
+  const messages=[],originalWarn=console.warn;
+  console.warn=(...args)=>messages.push(args.join(' '));
+  try{
+    const response=await worker.fetch(new Request('https://example.test/api/csp-report',{method:'POST',headers:{'content-type':'application/csp-report'},body:JSON.stringify({'csp-report':{'document-uri':'https://example.test/nigunim.html?secret=private','violated-directive':'script-src-elem','blocked-uri':'inline','source-file':'https://example.test/nigunim.js?token=private','line-number':12}})}),envWithRateCount());
+    assert.equal(response.status,204);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal(messages.length,1);
+    assert.match(messages[0],/CSP violation/);
+    assert.match(messages[0],/nigunim.html/);
+    assert.doesNotMatch(messages[0],/secret|private|token/);
+  }finally{console.warn=originalWarn}
+});
+
+test('CSP report endpoint rejects unsupported content types and oversized reports',async()=>{
+  const unsupported=await worker.fetch(new Request('https://example.test/api/csp-report',{method:'POST',headers:{'content-type':'text/plain'},body:'{}'}),envWithRateCount());
+  assert.equal(unsupported.status,415);
+  const oversized=await worker.fetch(new Request('https://example.test/api/csp-report',{method:'POST',headers:{'content-type':'application/csp-report'},body:JSON.stringify({report:'x'.repeat(9000)})}),envWithRateCount());
+  assert.equal(oversized.status,413);
+});
+
+test('report-only CSP explicitly allows local scripts and the Chabad.org archive frame',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/'),envWithRateCount());
+  const policy=response.headers.get('content-security-policy-report-only');
+  assert.match(policy,/script-src 'self'/);
+  assert.match(policy,/frame-src https:\\/\\/www\\.chabad\\.org/);
+  assert.match(policy,/report-uri \/api\/csp-report/);
+});
