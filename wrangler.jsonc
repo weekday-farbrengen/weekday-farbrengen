@@ -72,5 +72,35 @@
         "MEDIA_UPLOADS_ENABLED": "false"
       }
     }
+  },
+  "previews": {
+    "vars": {
+      "R2_BUCKET_NAME": "weekday-farbrengen-media-test",
+      "MEDIA_UPLOADS_ENABLED": "false"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "weekday-farbrengen-staging-db",
+        "database_id": "3e27032b-f605-4318-be79-0272de54c19a",
+        "migrations_dir": "migrations"
+      }
+    ],
+    "r2_buckets": [
+      {
+        "binding": "MEDIA_BUCKET",
+        "bucket_name": "weekday-farbrengen-media-test"
+      }
+    ],
+    "ratelimits": [
+      {
+        "name": "API_RATE_LIMITER",
+        "namespace_id": "2612192027",
+        "simple": {
+          "limit": 180,
+          "period": 60
+        }
+      }
+    ]
   }
 }
