@@ -381,6 +381,6 @@ test('report-only CSP explicitly allows local scripts and the Chabad.org archive
   const response=await worker.fetch(new Request('https://example.test/'),envWithRateCount());
   const policy=response.headers.get('content-security-policy-report-only');
   assert.match(policy,/script-src 'self'/);
-  assert.match(policy,/frame-src https:\\/\\/www\\.chabad\\.org/);
+  assert.ok(policy.includes('frame-src https://www.chabad.org'));
   assert.match(policy,/report-uri \/api\/csp-report/);
 });
