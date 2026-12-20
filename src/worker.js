@@ -1,5 +1,5 @@
 import {HebrewCalendar, Location, Zmanim, flags, getSedra} from '@hebcal/core';
-const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(), microphone=(), geolocation=(self)'};
+const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(), microphone=(), geolocation=(self)','content-security-policy-report-only':"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"};
 const json=(data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store',...SECURITY_HEADERS,...extraHeaders}});
 const secureResponse=response=>{const headers=new Headers(response.headers);for(const [key,value] of Object.entries(SECURITY_HEADERS))headers.set(key,value);return new Response(response.body,{status:response.status,statusText:response.statusText,headers})};
 const MAX_JSON_BODY_BYTES=64*1024;
