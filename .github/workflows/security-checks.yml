@@ -1,0 +1,30 @@
+name: Security checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [security/section-1-hardening]
+
+permissions:
+  contents: read
+
+jobs:
+  security-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: Check JavaScript syntax
+        run: |
+          node --check src/worker.js
+          node --check public/admin.js
+          node --check tests/security.test.js
+      - name: Run security regression tests
+        run: npm test
+      - name: Validate Worker build
+        run: npx wrangler deploy --dry-run
