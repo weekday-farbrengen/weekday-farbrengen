@@ -89,6 +89,8 @@ test("upload routes require an authenticated account, R2 verification, and fail 
   assert.match(uploads, /env\.MEDIA_BUCKET\.head/);
   assert.match(uploads, /object\.checksums\?\.sha256/);
   assert.match(uploads, /object\.size > row\.reserved_bytes/);
+  assert.match(uploads, /alreadyCompleted: true/);
+  assert.match(uploads, /Never delete here: another concurrent completion may have committed/);
   assert.match(uploads, /purgeExpiredUploadReservations/);
   assert.match(worker, /handleMediaUploadRoute/);
   assert.match(worker, /media-upload-intent/);
