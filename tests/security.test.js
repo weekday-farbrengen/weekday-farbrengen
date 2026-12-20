@@ -107,3 +107,11 @@ test('calendar preview rejects impossible Gregorian dates',async()=>{
   const response=await worker.fetch(new Request('https://example.test/api/calendar?lat=40&lon=-73&date=2026-02-30'),envWithRateCount());
   assert.equal(response.status,400);
 });
+
+test('join requests accept ordinary valid email addresses containing s',async()=>{
+  const circle={id:'circle-1',name:'Test Circle',host_name:'Host',host_email:'host@example.com'};
+  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;return null},async run(){return {meta:{changes:1}}}}}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+  const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Host',email:'host@example.com',message:'Please let me join.'})}),env);
+  assert.equal(response.status,201);
+});
