@@ -1,0 +1,121 @@
+import sqlite3
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+db = sqlite3.connect(":memory:")
+db.execute("PRAGMA foreign_keys=ON")
+db.executescript((root / "migrations/0013_hosted_media_accounts.sql").read_text())
+db.executescript((root / "migrations/0014_hosted_media_uploads.sql").read_text())
+
+now = "2026-12-20T12:00:00.000Z"
+db.execute(
+    "INSERT INTO media_accounts(id,email_normalized,created_at,updated_at) VALUES(?,?,?,?)",
+    ("acct_a", "a@example.com", now, now),
+)
+db.execute(
+    "INSERT INTO media_accounts(id,email_normalized,created_at,updated_at) VALUES(?,?,?,?)",
+    ("acct_b", "b@example.com", now, now),
+)
+
+# An intent creates an uploading item and reserves bytes before credentials can be issued.
+db.execute(
+    """INSERT INTO media_items
+       (id,account_id,object_key,display_name,content_type,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?)""",
+    ("item_a", "acct_a", "private/opaque-object-key-001", "recording.mp4", "video/mp4", now, now),
+)
+db.execute(
+    """INSERT INTO media_upload_reservations
+       (id,account_id,media_item_id,idempotency_key,reserved_bytes,expires_at,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?)""",
+    ("res_a", "acct_a", "item_a", "idempotency-key-0001", 1024, "2026-12-20T12:15:00.000Z", now, now),
+)
+reserved = db.execute(
+    "SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND expires_at>?",
+    ("acct_a", now),
+).fetchone()[0]
+assert reserved == 1024
+
+# A reservation cannot be attached to another account's item.
+try:
+    db.execute(
+        """INSERT INTO media_upload_reservations
+           (id,account_id,media_item_id,idempotency_key,reserved_bytes,expires_at,created_at,updated_at)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        ("res_cross", "acct_b", "item_a", "idempotency-key-0002", 10, "2026-12-20T12:15:00.000Z", now, now),
+    )
+    raise AssertionError("cross-account reservation unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# Idempotency is unique per account; reserved bytes must be a positive integer.
+for sql, args in [
+    ("""INSERT INTO media_upload_reservations
+        (id,account_id,media_item_id,idempotency_key,reserved_bytes,expires_at,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?)""",
+     ("res_dup", "acct_a", "item_a", "idempotency-key-0001", 10, "2026-12-20T12:15:00.000Z", now, now)),
+    ("""INSERT INTO media_upload_reservations
+        (id,account_id,media_item_id,idempotency_key,reserved_bytes,expires_at,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?)""",
+     ("res_bad", "acct_a", "item_a", "idempotency-key-0003", 0, "2026-12-20T12:15:00.000Z", now, now)),
+]:
+    try:
+        db.execute(sql, args)
+        raise AssertionError("invalid reservation unexpectedly succeeded")
+    except sqlite3.IntegrityError:
+        pass
+
+# A file cannot become ready without verified size, checksum, and completion timestamp.
+try:
+    db.execute("UPDATE media_items SET status='ready' WHERE id='item_a'")
+    raise AssertionError("unverified item unexpectedly became ready")
+except sqlite3.IntegrityError:
+    pass
+
+# Public visibility is impossible until the item is ready.
+try:
+    db.execute("UPDATE media_items SET visibility='public' WHERE id='item_a'")
+    raise AssertionError("uploading item unexpectedly became public")
+except sqlite3.IntegrityError:
+    pass
+
+# Complete a verified object and release the reservation from active quota.
+db.execute(
+    """UPDATE media_items
+       SET size_bytes=900,sha256=?,status='ready',completed_at=?,updated_at=?
+       WHERE id=?""",
+    ("a" * 64, now, now, "item_a"),
+)
+db.execute(
+    "UPDATE media_upload_reservations SET status='completed',completed_at=?,updated_at=? WHERE id=?",
+    (now, now, "res_a"),
+)
+assert db.execute(
+    "SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND expires_at>?",
+    ("acct_a", now),
+).fetchone()[0] is None
+
+# Audit metadata must be a JSON object and records retain a minimal outcome.
+db.execute(
+    """INSERT INTO media_audit_log
+       (id,account_id,actor_type,action,target_type,target_id,outcome,metadata_json,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?)""",
+    ("audit_1", "acct_a", "account", "upload.completed", "media_item", "item_a", "success", '{"bytes":900}', now),
+)
+try:
+    db.execute(
+        """INSERT INTO media_audit_log
+           (id,actor_type,action,target_type,outcome,metadata_json,created_at)
+           VALUES(?,?,?,?,?,?,?)""",
+        ("audit_bad", "system", "upload.failed", "media_item", "failure", "[]", now),
+    )
+    raise AssertionError("non-object audit metadata unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+
+# Deleting an account cascades private metadata and reservations.
+db.execute("DELETE FROM media_accounts WHERE id='acct_a'")
+for table in ("media_items", "media_upload_reservations"):
+    assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+print("Hosted media upload schema checks passed.")
