@@ -303,7 +303,7 @@ async function streamMediaItem({ request, env, json }) {
   }
   if (!object) return json({ error: "The stored media file is unavailable." }, 404);
   const download = new URL(request.url).searchParams.get("download") === "1";
-  const safeName = item.display_name.replace(/[\\r\\n"\\\\]/g, "_").slice(0, 180) || "recording";
+  const safeName = item.display_name.replace(/[\u0000-\u001f\u007f"\\]/g, "_").slice(0, 180) || "recording";
   const range = object.range;
   const isPartial = !!(range && typeof range.offset === "number" &&
     typeof range.length === "number" && range.length > 0 && range.length < object.size);
