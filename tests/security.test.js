@@ -247,3 +247,48 @@ test('public submissions reject invalid Turnstile verification',async()=>{
     assert.equal(response.status,403);
   }finally{globalThis.fetch=originalFetch}
 });
+
+
+test('admin endpoints reject an incorrect bearer token',async()=>{
+  const env=envWithRateCount();env.ADMIN_TOKEN='correct-admin-token';
+  const response=await worker.fetch(new Request('https://example.test/api/admin/overview',{headers:{authorization:'Bearer wrong-admin-token'}}),env);
+  assert.equal(response.status,401);
+  assert.deepEqual(await response.json(),{error:'Admin authorization required.'});
+});
+
+test('unauthenticated admin mutations are rejected before any database write',async()=>{
+  let writes=0;
+  const env={
+    DB:{prepare(sql){return {bind(){return this},async first(){return {count:1}},async run(){writes++;return {meta:{changes:1}}}}}},
+    ASSETS:{async fetch(){return new Response('not found',{status:404})}}
+  };
+  const response=await worker.fetch(new Request('https://example.test/api/admin/circles/circle-1',{method:'DELETE'}),env);
+  assert.equal(response.status,401);
+  assert.equal(writes,0);
+});
+
+test('public circle directory response excludes private address and credential fields',async()=>{
+  const fullRow={
+    id:'circle-1',name:'Public circle',neighborhood:'Brooklyn',place_type:'Shul',
+    public_location:'Main Street & First Avenue',latitude:40.65,longitude:-73.95,
+    timezone:'America/New_York',first_date:null,day:'Monday',time:'19:00',
+    end_time:null,event_type:'series',end_date:null,cadence:'Weekly',
+    format:'Learning',audience:'Men',language:'English',separate_gender:null,
+    description:'A public description',status:'open',
+    address:'99 Private Home Address',host_email:'host@example.com',
+    host_token_hash:'private-token-hash'
+  };
+  let query='';
+  const env={
+    DB:{prepare(sql){query=sql;return {bind(){return this},async first(){return {count:1}},async all(){return {results:[Object.fromEntries(Object.entries(fullRow).filter(([key])=>!['address','host_email','host_token_hash'].includes(key)))]}}}}},
+    ASSETS:{async fetch(){return new Response('not found',{status:404})}}
+  };
+  const response=await worker.fetch(new Request('https://example.test/api/circles'),env);
+  assert.equal(response.status,200);
+  assert.doesNotMatch(query,/address|host_email|host_token_hash/i);
+  const payload=await response.json();
+  assert.equal(payload.circles.length,1);
+  assert.equal(Object.hasOwn(payload.circles[0],'address'),false);
+  assert.equal(Object.hasOwn(payload.circles[0],'host_email'),false);
+  assert.equal(Object.hasOwn(payload.circles[0],'host_token_hash'),false);
+});
