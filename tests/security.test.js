@@ -22,7 +22,7 @@ test('API responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report");
 });
 
 test('static asset responses include baseline security headers',async()=>{
@@ -32,7 +32,7 @@ test('static asset responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report");
 });
 
 test('public submission endpoints reject oversized request bodies',async()=>{
