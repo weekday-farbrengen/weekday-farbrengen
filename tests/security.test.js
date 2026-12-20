@@ -132,7 +132,7 @@ test('admin overview requires bearer authentication',async()=>{
 
 test('legacy creator management links with query-string tokens remain valid',async()=>{
   const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'pending'};
-  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1?token=legacy-private-token'),creatorEnv(circle));
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1?token=legacy-private-token'),creatorEnv(circle,'legacy-private-token'));
   assert.equal(response.status,200);
   assert.equal((await response.json()).circle.id,'circle-1');
 });
