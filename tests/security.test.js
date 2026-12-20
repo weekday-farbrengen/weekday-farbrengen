@@ -25,6 +25,16 @@ test('API responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
 });
 
+test('static asset responses include baseline security headers',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/'),envWithRateCount());
+  assert.equal(response.status,404);
+  assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+  assert.equal(response.headers.get('x-frame-options'),'DENY');
+  assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
+  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+});
+
 test('public submission endpoints reject oversized request bodies',async()=>{
   const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json','content-length':'70000'},body:'{}'}),envWithRateCount());
   assert.equal(response.status,413);
