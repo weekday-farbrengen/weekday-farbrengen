@@ -242,7 +242,7 @@ async function hashToken(token){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(token||'')));
  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
-async function rateLimit(req,env,scope,limit){const ip=String(req.headers.get('CF-Connecting-IP')||'unknown').slice(0,128);const key=await hashToken(ip+'|'+scope);const window=Math.floor(Date.now()/60000);if(window%60===0)await env.DB.prepare('DELETE FROM api_rate_limits WHERE window_start<?').bind(window-1).run();const row=await env.DB.prepare('INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count').bind(key,window).first();return Number(row?.count||0)<=limit}
+async function rateLimit(req,env,scope,limit){const ip=String(req.headers.get('CF-Connecting-IP')||'unknown').slice(0,128);const key=await hashToken(ip+'|'+scope);const window=Math.floor(Date.now()/60000);const row=await env.DB.prepare('INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count').bind(key,window).first();return Number(row?.count||0)<=limit}
 async function cloudflareApiRateLimit(req,env){
  if(!env.API_RATE_LIMITER)return null;
  const ip=String(req.headers.get('CF-Connecting-IP')||'').slice(0,128);
@@ -307,7 +307,8 @@ async function purgeExpiredRecords(env){
   env.DB.prepare("DELETE FROM blog_posts WHERE status='rejected' AND created_at < "+cutoff),
   env.DB.prepare("DELETE FROM circle_change_requests WHERE status IN ('approved','rejected') AND created_at < "+cutoff),
   env.DB.prepare("DELETE FROM contact_messages WHERE status='resolved' AND created_at < "+cutoff),
-  env.DB.prepare("DELETE FROM admin_notifications WHERE created_at < "+cutoff+" AND (read_at IS NOT NULL OR type='email_delivery_failed')")
+  env.DB.prepare("DELETE FROM admin_notifications WHERE created_at < "+cutoff+" AND (read_at IS NOT NULL OR type='email_delivery_failed')"),
+  env.DB.prepare("DELETE FROM api_rate_limits WHERE window_start < CAST(strftime('%s','now')/60 AS INTEGER)-1")
  ];
  await env.DB.batch(statements);
 }
