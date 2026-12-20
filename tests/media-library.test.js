@@ -111,7 +111,7 @@ test("private media stream serves inline content with private no-store headers",
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   assert.equal(response.headers.get("accept-ranges"), "bytes");
-  assert.equal(response.headers.get("content-disposition"), "inline; filename*=UTF-8''Reco_di_g.mp4");
+  assert.equal(response.headers.get("content-disposition"), "inline; filename*=UTF-8''Recording.mp4");
   assert.equal(await response.text(), "test recording");
   assert.deepEqual(mock.calls.r2Get, [item.object_key]);
 });
