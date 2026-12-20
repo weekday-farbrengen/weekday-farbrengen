@@ -1,7 +1,30 @@
 import {HebrewCalendar, Location, Zmanim, flags, getSedra} from '@hebcal/core';
-const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(), microphone=(), geolocation=(self)','content-security-policy-report-only':"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"};
+const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(), microphone=(), geolocation=(self)','content-security-policy-report-only':"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; frame-src https://www.chabad.org; report-uri /api/csp-report"};
 const json=(data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store',...SECURITY_HEADERS,...extraHeaders}});
 const secureResponse=response=>{const headers=new Headers(response.headers);for(const [key,value] of Object.entries(SECURITY_HEADERS))headers.set(key,value);return new Response(response.body,{status:response.status,statusText:response.statusText,headers})};
+async function receiveCspReport(req){
+ const type=String(req.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+ if(!['application/csp-report','application/reports+json','application/json'].includes(type))return json({error:'Unsupported report content type.'},415);
+ const declared=Number(req.headers.get('content-length')||0);if(declared>8192)return json({error:'Report too large.'},413);
+ const raw=await req.text();if(new TextEncoder().encode(raw).byteLength>8192)return json({error:'Report too large.'},413);
+ let payload;try{payload=JSON.parse(raw)}catch{return json({error:'Invalid report JSON.'},400)}
+ const cleanUrl=value=>{if(typeof value!=='string'||!value)return '';try{const u=new URL(value);return u.origin+u.pathname}catch{return value.slice(0,120)}};
+ const source=Array.isArray(payload)?payload.slice(0,10):[payload?.['csp-report']||payload];
+ for(const item of source){
+  const report=item?.body||item?.['csp-report']||item||{};
+  const summary={
+   document:cleanUrl(report['document-uri']||report.documentURL||report.url),
+   violated: String(report['violated-directive']||report.effectiveDirective||report['effective-directive']||'').slice(0,160),
+   blocked:cleanUrl(report['blocked-uri']||report.blockedURL||report.blockedUri)||String(report['blocked-uri']||report.blockedURL||report.blockedUri||'').slice(0,120),
+   source:cleanUrl(report['source-file']||report.sourceFile),
+   line:Number(report['line-number']||report.lineNumber)||0,
+   disposition:String(report.disposition||'report').slice(0,20)
+  };
+  console.warn('CSP violation',JSON.stringify(summary));
+ }
+ return new Response(null,{status:204,headers:{...SECURITY_HEADERS,'cache-control':'no-store'}});
+}
+
 const MAX_JSON_BODY_BYTES=64*1024;
 const body=async r=>{const contentType=String(r.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();if(contentType!=='application/json')throw Object.assign(new Error('JSON content type required'),{status:415});const declared=Number(r.headers.get('content-length')||0);if(declared>MAX_JSON_BODY_BYTES)throw Object.assign(new Error('Request body too large'),{status:413});if(!r.body)return {};const reader=r.body.getReader(),chunks=[];let total=0;try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_JSON_BODY_BYTES){await reader.cancel();throw Object.assign(new Error('Request body too large'),{status:413})}chunks.push(value)}}finally{reader.releaseLock()}const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}const raw=new TextDecoder().decode(bytes);if(!raw.trim())return {};try{return JSON.parse(raw)}catch{throw Object.assign(new Error('Invalid JSON'),{status:400})}};
 function streetPattern(value){
@@ -318,6 +341,7 @@ export default {async scheduled(_event,env,ctx){
 },async fetch(req,env){const u=new URL(req.url);try{
  if(u.pathname.startsWith('/api/')){const edgeLimited=await cloudflareApiRateLimit(req,env);if(edgeLimited)return edgeLimited;}
  if(req.method!=='GET'&&u.pathname.startsWith('/api/')){const origin=req.headers.get('origin'),fetchSite=req.headers.get('sec-fetch-site');if(origin){try{if(new URL(origin).origin!==u.origin)return json({error:'Cross-origin requests are not allowed.'},403)}catch{return json({error:'Invalid request origin.'},403)}}if(fetchSite==='cross-site')return json({error:'Cross-origin requests are not allowed.'},403)}
+ if(u.pathname==='/api/csp-report'){if(req.method!=='POST')return json({error:'Method not allowed.'},405);return receiveCspReport(req)}
  let rateScope='',rateLimitCount=0;if(u.pathname.startsWith('/api/admin/')){rateScope='admin';rateLimitCount=30}else if(u.pathname.startsWith('/api/host/circles/')){rateScope='creator';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/location/intersections'){rateScope='intersection';rateLimitCount=12}else if(req.method==='POST'&&u.pathname==='/api/notifications/unsubscribe'){rateScope='notification-unsubscribe';rateLimitCount=10}else if(req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname)){rateScope=u.pathname.slice(5);rateLimitCount=6}else if(req.method==='GET'&&u.pathname==='/api/circles'){rateScope='public-circles-read';rateLimitCount=40}else if(req.method==='GET'&&u.pathname==='/api/calendar-export'){rateScope='calendar-export';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/calendar'){rateScope='calendar-preview';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/blog-posts'){rateScope='blog-read';rateLimitCount=40}if(rateScope&&!await rateLimit(req,env,rateScope,rateLimitCount))return json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
  const turnstileProtected=req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname);
  if(turnstileProtected){const rejected=await verifyTurnstile(req,env,u.hostname);if(rejected)return rejected;}
