@@ -90,3 +90,20 @@ test('mutating API requests accept same-origin browser requests',async()=>{
   const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.test'},body:JSON.stringify({})}),envWithRateCount());
   assert.equal(response.status,400);
 });
+
+test('valid circle creation returns a fragment-only creator link without exposing the token in JSON',async()=>{
+  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};return null},async run(){return {meta:{changes:1}}}}}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+  const payload={name:'Test Circle',host_name:'Test Host',email:'host@example.com',neighborhood:'Brooklyn, NY',place_type:'Home',format:'Learning',public_location:'Church Avenue & Flatbush Avenue',latitude:40.65,longitude:-73.95,timezone:'America/New_York',first_date:'2026-12-21',day:'Monday',time:'19:00',event_type:'series',cadence:'Weekly',audience:'Men',description:'',language:'',mashpia:''};
+  const response=await worker.fetch(new Request('https://example.test/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),env);
+  assert.equal(response.status,201);
+  const result=await response.json();
+  assert.match(result.manage_url,/#token=/);
+  assert.doesNotMatch(result.manage_url,/\?[^#]*token=/);
+  assert.equal(Object.hasOwn(result,'management_token'),false);
+});
+
+test('calendar preview rejects impossible Gregorian dates',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/calendar?lat=40&lon=-73&date=2026-02-30'),envWithRateCount());
+  assert.equal(response.status,400);
+});
