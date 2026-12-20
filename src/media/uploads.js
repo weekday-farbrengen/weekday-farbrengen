@@ -82,7 +82,8 @@ export async function buildPresignedPutUrl({
     ["X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD"]
   ];
   const encodePairs = pairs => pairs.map(([k, v]) => [awsEncode(k), awsEncode(v)]).sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])).map(([k,v]) => k + "=" + v).join("&");
-  const canonicalHeaders = "content-type:" + contentType.trim() + "\n" +
+  const canonicalHeaders = "content-length:" + sizeBytes + "\n" +
+    "content-type:" + contentType.trim() + "\n" +
     "host:" + host + "\n" +
     "if-none-match:*\n" +
     "x-amz-checksum-sha256:" + checksumBase64 + "\n";
