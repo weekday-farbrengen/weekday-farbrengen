@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173b36">
+<meta name="description" content="Record a farbrengen in your browser. Recordings stay on your device and are not uploaded.">
+<title>Record a Farbrengen · Weekday Farbrengen</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/recording.css">
+</head>
+<body>
+<header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><button id="record-menu" class="menu" aria-label="Open navigation">Menu</button><nav id="record-nav"><a href="/">Home</a><a href="/all-farbrengens.html">All Farbrengens</a><a href="/create-circle.html">Create a Circle</a></nav></header>
+<main>
+<section class="record-hero"><p class="eyebrow">PRIVATE · DEVICE-ONLY RECORDING</p><h1>Record a Farbrengen</h1><p class="lead">Record audio or video right in your browser. Your recording stays on this device. It is not uploaded to Weekday Farbrengen and we do not store a copy.</p></section>
+<section class="record-panel">
+<div class="record-privacy"><strong>Before you begin</strong><p>This tool uses your browser's microphone and, for video, camera. The recording is held temporarily in this page's memory until you save it. If you close the page, the browser crashes, or your device runs out of memory before saving, the recording may be lost.</p><p>Saving downloads a file to your device. Check that the file appears in your Downloads or chosen save location before leaving this page. On some phones, the browser may open the recording instead of downloading it; use the backup save link that appears after recording.</p></div>
+<label class="record-warning"><input id="record-warning" type="checkbox"><span>I understand that this is a browser-only recording, that the site does not keep a backup, and that I must verify the downloaded file before closing this page.</span></label>
+<div class="record-controls">
+<label>Recording type<select id="record-mode"><option value="audio">Audio only</option><option value="video">Audio + video</option></select></label>
+<label id="camera-facing-wrap" hidden>Camera<select id="camera-facing"><option value="user">Front camera</option><option value="environment">Back camera</option></select></label>
+</div>
+<div class="record-preview-wrap" id="preview-wrap" hidden><video id="record-preview" playsinline autoplay muted></video><span class="record-preview-label">Live preview · not being uploaded</span></div>
+<div class="record-status" role="status" aria-live="polite" id="record-status">Ready when you are. Check the acknowledgement above to enable recording.</div>
+<div class="record-actions"><button id="record-start" class="btn" type="button" disabled>Start recording</button><button id="record-stop" class="btn outline" type="button" disabled>Stop & save recording</button></div>
+<div id="record-result" class="record-result" hidden>
+<h2>Your recording is ready</h2><p id="record-result-detail"></p>
+<a id="record-download" class="btn" href="#" download>Save recording</a>
+<p class="record-save-note">The browser also attempted to start the download automatically. If it did not, tap “Save recording.” Confirm the file is present on your device before leaving.</p>
+</div>
+<div class="record-support"><h2>Important notes</h2><ul><li>Use headphones when possible to reduce echo.</li><li>Keep this page open and your device powered while recording.</li><li>Long recordings use device memory. For important or lengthy recordings, make shorter segments and verify each saved file.</li><li>Browser and device support varies. If recording is unavailable, try an up-to-date Chrome, Edge, Firefox, or Safari browser over HTTPS.</li><li>This first version does not provide cloud backup, editing, multi-track recording, or live streaming.</li></ul></div>
+</section>
+</main>
+<footer><p>Weekday Farbrengen · Recordings remain on your device</p><a href="/">Back to main site</a><a href="/contact.html">Contact & Feedback</a></footer>
+<script src="/recording.js" defer></script>
+</body></html>
