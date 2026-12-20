@@ -33,7 +33,7 @@ jobs:
           node --check tests/security.test.js
       - name: Run security regression tests
         run: npm test
-      - name: Validate rate-limit migration and atomic counter SQL
+      - name: Validate rate-limit and hosted-media migrations
         run: |
           python - <<'PY'
           import sqlite3
@@ -45,6 +45,33 @@ jobs:
           assert db.execute(sql, ('test-key', 11)).fetchone()[0] == 1
           db.execute('DELETE FROM api_rate_limits WHERE window_start < ?', (11,))
           assert db.execute('SELECT COUNT(*) FROM api_rate_limits').fetchone()[0] == 1
+          PY
+          python - <<'PY'
+          import sqlite3
+          db = sqlite3.connect(':memory:')
+          db.execute('PRAGMA foreign_keys=ON')
+          db.executescript(open('migrations/0013_hosted_media_accounts.sql', encoding='utf-8').read())
+          now = '2026-12-20T12:00:00.000Z'
+          db.execute("INSERT INTO media_accounts(id,email_normalized,created_at,updated_at) VALUES(?,?,?,?)", ('acct_1','owner@example.com',now,now))
+          token_hash = 'a' * 64
+          db.execute("INSERT INTO media_auth_tokens(token_hash,email_normalized,created_at,expires_at) VALUES(?,?,?,?)", (token_hash,'owner@example.com',now,'2026-12-20T12:10:00.000Z'))
+          db.execute("INSERT INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)", ('b' * 64,'acct_1',now,'2027-01-19T12:00:00.000Z',now))
+          db.execute("INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at) VALUES(?,?,?,?,?,?)", ('grant_1','acct_1',2147483648,'Approved capacity request','admin',now))
+          assert db.execute('SELECT COUNT(*) FROM media_sessions WHERE account_id=? AND revoked_at IS NULL', ('acct_1',)).fetchone()[0] == 1
+          assert db.execute('SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL', ('acct_1',)).fetchone()[0] == 2147483648
+          for sql, args in [
+              ("INSERT INTO media_accounts(id,email_normalized,created_at,updated_at) VALUES(?,?,?,?)", ('acct_2','owner@example.com',now,now)),
+              ("INSERT INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)", ('bad','acct_1',now,'2027-01-19T12:00:00.000Z',now)),
+              ("INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at) VALUES(?,?,?,?,?,?)", ('grant_bad','acct_1',-1,'Bad grant','admin',now))
+          ]:
+              try:
+                  db.execute(sql, args)
+                  raise AssertionError('Expected a schema constraint to reject invalid data')
+              except sqlite3.IntegrityError:
+                  pass
+          db.execute("DELETE FROM media_accounts WHERE id='acct_1'")
+          assert db.execute('SELECT COUNT(*) FROM media_sessions').fetchone()[0] == 0
+          assert db.execute('SELECT COUNT(*) FROM media_storage_grants').fetchone()[0] == 0
           PY
       - name: Validate Worker build
         run: npx wrangler deploy --dry-run
