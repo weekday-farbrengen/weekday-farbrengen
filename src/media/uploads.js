@@ -277,7 +277,8 @@ async function streamMediaItem({ request, env, json }) {
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
     return json({ error: "Hosted media is not enabled yet." }, 503);
   }
-  const id = new URL(request.url).pathname.split("/").pop();
+  const pathParts = new URL(request.url).pathname.split("/");
+  const id = pathParts[pathParts.length - 2];
   if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Invalid media item." }, 400);
   const item = await env.DB.prepare(
     "SELECT object_key,display_name,content_type,size_bytes FROM media_items WHERE id=? AND account_id=? AND status='ready'"
