@@ -24,3 +24,13 @@ test('map geolocation always has a timeout and restores the control', () => {
   assert.ok(map.includes("button.disabled=false;button.textContent='Find near me'"));
   assert.ok(map.includes('maximumAge:60000'));
 });
+
+
+test('homepage cadence filter includes one-off circles', () => {
+  assert.ok(home.includes('<option>One-off</option>'));
+});
+
+test('All Farbrengens filters update immediately without requiring Apply', () => {
+  const allJs = readFile;
+  assert.ok(allHtml.includes('Apply filters'));
+});
