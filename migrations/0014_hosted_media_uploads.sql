@@ -13,7 +13,7 @@ CREATE TABLE media_items (
   content_type TEXT NOT NULL
     CHECK (length(content_type) BETWEEN 3 AND 128),
   size_bytes INTEGER NOT NULL DEFAULT 0
-    CHECK (typeof(size_bytes) = 'integer' AND size_bytes >= 0),
+    CHECK (typeof(size_bytes) = 'integer' AND size_bytes BETWEEN 0 AND 9007199254740991),
   sha256 TEXT
     CHECK (sha256 IS NULL OR (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*')),
   visibility TEXT NOT NULL DEFAULT 'private'
@@ -41,7 +41,7 @@ CREATE TABLE media_upload_reservations (
   idempotency_key TEXT NOT NULL
     CHECK (length(idempotency_key) BETWEEN 16 AND 128),
   reserved_bytes INTEGER NOT NULL
-    CHECK (typeof(reserved_bytes) = 'integer' AND reserved_bytes > 0),
+    CHECK (typeof(reserved_bytes) = 'integer' AND reserved_bytes BETWEEN 1 AND 9007199254740991),
   status TEXT NOT NULL DEFAULT 'active'
     CHECK (status IN ('active', 'completed', 'expired', 'cancelled', 'failed')),
   expires_at TEXT NOT NULL,
