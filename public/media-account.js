@@ -78,7 +78,7 @@ const uploadButton=document.getElementById("media-upload-button");
 const uploadStatus=document.getElementById("media-upload-status");
 const libraryList=document.getElementById("media-library-list");
 const quotaLabel=document.getElementById("media-quota");
-const MAX_UPLOAD_BYTES=250*1024*1024;
+const MAX_UPLOAD_BYTES=100*1024*1024;
 const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";return (value/(1024*1024)).toFixed(1)+" MB"};
 function mediaApi(path,options={}){return api(path,options)}
 function mediaElement(item){
