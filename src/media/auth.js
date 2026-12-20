@@ -70,7 +70,6 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
         signInUrl + "\n\nIf you did not request this link, you can ignore this email.\n\nWeekday Farbrengen");
       if (!sent) {
         await env.DB.prepare("DELETE FROM media_auth_tokens WHERE token_hash=? AND consumed_at IS NULL").bind(tokenHash).run();
-        return json({ error: "We could not send the sign-in email. Please try again later." }, 503);
       }
     }
     return json({ ok: true, message: "If this address can receive a sign-in link, an email will arrive shortly. Check your inbox." }, 200);
@@ -102,12 +101,12 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
     const results = await env.DB.batch([
       env.DB.prepare("UPDATE media_auth_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?")
         .bind(nowIso, tokenHash, nowIso),
+      env.DB.prepare("INSERT INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) SELECT ?,id,?,?,? FROM media_accounts WHERE id=? AND status='active' AND changes()=1")
+        .bind(sessionHash, nowIso, sessionExpires, nowIso, account.id),
       env.DB.prepare("UPDATE media_accounts SET email_verified_at=COALESCE(email_verified_at,?),updated_at=? WHERE id=? AND status='active'")
-        .bind(nowIso, nowIso, account.id),
-      env.DB.prepare("INSERT INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) SELECT ?,id,?,?,? FROM media_accounts WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM media_auth_tokens WHERE token_hash=? AND consumed_at=?)")
-        .bind(sessionHash, nowIso, sessionExpires, nowIso, account.id, tokenHash, nowIso)
+        .bind(nowIso, nowIso, account.id)
     ]);
-    if (!results[0]?.meta?.changes || !results[2]?.meta?.changes) {
+    if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) {
       return json({ error: "This sign-in link has already been used or is no longer valid. Request a new one." }, 401);
     }
     return json({ ok: true, account: { email: auth.email_normalized, expires_at: sessionExpires } }, 200,
