@@ -13,14 +13,14 @@
   const download=document.getElementById('record-download');
   const menu=document.getElementById('record-menu');
   const nav=document.getElementById('record-nav');
-  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false;
+  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false,starting=false;
 
   if(menu&&nav)menu.addEventListener('click',()=>nav.classList.toggle('open'));
   const supported=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
   const setStatus=message=>{status.textContent=message};
   const setModeUi=()=>{facingWrap.hidden=mode.value!=='video'};
   const setControls=()=>{
-    startButton.disabled=!supported||!warning.checked||recording;
+    startButton.disabled=!supported||!warning.checked||recording||starting;
     stopButton.disabled=!recording;
     mode.disabled=recording;
     facing.disabled=recording;
@@ -75,7 +75,7 @@
     if(!supported){setStatus('This browser does not support local recording. Try a current browser on HTTPS.');return}
     result.hidden=true;
     if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}
-    setControls();
+    starting=true;setControls();
     try{
       stream=await navigator.mediaDevices.getUserMedia({
         audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
@@ -99,12 +99,12 @@
       },{once:true});
       recorder.start(1000);
       startedAt=Date.now();
-      recording=true;
+      recording=true;starting=false;
       ticker=setInterval(()=>setStatus('Recording locally · '+elapsed()+' · Keep this page open.'),1000);
       setStatus('Recording locally · '+elapsed()+' · Nothing is being uploaded.');
       setControls();
     }catch(error){
-      stopTracks();recording=false;setControls();
+      stopTracks();recording=false;starting=false;setControls();
       const name=error&&error.name;
       const message=name==='NotAllowedError'?'Permission was denied. Allow microphone'+(mode.value==='video'?' and camera':'')+' access in your browser settings, then try again.':name==='NotFoundError'?'No compatible '+(mode.value==='video'?'camera or microphone':'microphone')+' was found.':'Could not start recording. Check browser permissions and make sure no other app is using the device.';
       setStatus(message);
