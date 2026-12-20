@@ -391,8 +391,8 @@ test('browser recording is permitted only for same-origin media capture and blob
  const response=await worker.fetch(new Request('https://example.test/'),envWithRateCount());
  const policy=response.headers.get('content-security-policy-report-only');
  const permissions=response.headers.get('permissions-policy');
- assert.match(permissions,/camera=\\(self\\)/);
- assert.match(permissions,/microphone=\\(self\\)/);
+ assert.match(permissions,/camera=\(self\)/);
+ assert.match(permissions,/microphone=\(self\)/);
  assert.match(policy,/media-src 'self' blob:/);
 });
 
@@ -403,8 +403,8 @@ test('browser recording is strictly local and requires explicit technical acknow
  assert.match(page,/id="record-warning" type="checkbox"/);
  assert.match(page,/not uploaded to Weekday Farbrengen/);
  assert.match(page,/Stop & save recording/);
- assert.match(script,/navigator\\.mediaDevices\\.getUserMedia/);
- assert.match(script,/new Blob\\(chunks/);
- assert.match(script,/URL\\.createObjectURL/);
- assert.doesNotMatch(script,/fetch\\s*\\(|XMLHttpRequest|sendBeacon|\\/api\\//i);
+ assert.match(script,/navigator\.mediaDevices\.getUserMedia/);
+ assert.match(script,/new Blob\(chunks/);
+ assert.match(script,/URL\.createObjectURL/);
+ assert.doesNotMatch(script,/fetch\s*\(|XMLHttpRequest|sendBeacon|\/api\//i);
 });
