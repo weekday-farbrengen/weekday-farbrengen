@@ -211,7 +211,7 @@ test('Cloudflare Worker rate limiter rejects API traffic before D1 work',async()
     ASSETS:{async fetch(){return new Response('not found',{status:404})}},
     API_RATE_LIMITER:{async limit({key}){assert.match(key,/^[a-f0-9]{64}$/);return {success:false}}}
   };
-  const response=await worker.fetch(new Request('https://example.test/api/circles'),env);
+  const response=await worker.fetch(new Request('https://example.test/api/circles',{headers:{'CF-Connecting-IP':'203.0.113.10'}}),env);
   assert.equal(response.status,429);
   assert.equal(response.headers.get('retry-after'),'60');
   assert.equal(dbTouched,false);
