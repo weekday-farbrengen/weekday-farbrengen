@@ -21,7 +21,8 @@ async function api(path,options={}){
 function showSignedIn(email){
   requestPanel.hidden=true;
   sessionPanel.hidden=false;
-  emailLabel.textContent="Signed in as "+email+".";\n  loadLibrary();
+  emailLabel.textContent="Signed in as "+email+".";
+  loadLibrary();
 }
 async function checkSession(){
   try{
