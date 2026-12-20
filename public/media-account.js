@@ -5,10 +5,11 @@ const sessionPanel=document.getElementById("media-session-panel");
 const emailLabel=document.getElementById("media-session-email");
 const requestButton=document.getElementById("media-request-button");
 const logoutButton=document.getElementById("media-logout");
+document.getElementById("media-menu").addEventListener("click",()=>document.getElementById("media-nav").classList.toggle("open"));
 
 function showStatus(message,isError=false){
   status.textContent=message;
-  status.style.color=isError?"#8b2f24":"";
+  status.classList.toggle("error",isError);
 }
 async function api(path,options={}){
   const response=await fetch(path,{...options,credentials:"same-origin",cache:"no-store",headers:{"content-type":"application/json",...(options.headers||{})}});
