@@ -27,5 +27,8 @@
       "database_id": "5202b441-2f62-4473-8cac-35f931192b41",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "vars": {
+    "R2_BUCKET_NAME": "weekday-farbrengen-media"
+  }
 }
