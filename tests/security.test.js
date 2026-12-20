@@ -80,3 +80,13 @@ test('calendar preview requests are rate limited',async()=>{
   const response=await worker.fetch(new Request('https://example.test/api/calendar?lat=40&lon=-73'),envWithRateCount(31));
   assert.equal(response.status,429);
 });
+
+test('mutating API requests reject foreign origins',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json',origin:'https://attacker.example'},body:JSON.stringify({})}),envWithRateCount());
+  assert.equal(response.status,403);
+});
+
+test('mutating API requests accept same-origin browser requests',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.test'},body:JSON.stringify({})}),envWithRateCount());
+  assert.equal(response.status,400);
+});
