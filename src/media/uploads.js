@@ -68,7 +68,7 @@ export async function buildPresignedPutUrl({
   const host = accountId + ".r2.cloudflarestorage.com";
   const path = "/" + awsEncode(bucketName) + "/" + objectKey.split("/").map(awsEncode).join("/");
   const scope = shortDate + "/auto/s3/aws4_request";
-  const signedHeaders = "content-type;host;x-amz-checksum-sha256";
+  const signedHeaders = "content-type;host;if-none-match;x-amz-checksum-sha256";
   const checksumBytes = new Uint8Array(checksumSha256.match(/../g).map(x => parseInt(x, 16)));
   const checksumBase64 = btoa(String.fromCharCode(...checksumBytes));
   const params = [
@@ -82,6 +82,7 @@ export async function buildPresignedPutUrl({
   const encodePairs = pairs => pairs.map(([k, v]) => [awsEncode(k), awsEncode(v)]).sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])).map(([k,v]) => k + "=" + v).join("&");
   const canonicalHeaders = "content-type:" + contentType.trim() + "\n" +
     "host:" + host + "\n" +
+    "if-none-match:*\n" +
     "x-amz-checksum-sha256:" + checksumBase64 + "\n";
   const canonicalRequest = ["PUT", path, encodePairs(params), canonicalHeaders, signedHeaders, "UNSIGNED-PAYLOAD"].join("\n");
   const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256(canonicalRequest)].join("\n");
@@ -170,7 +171,7 @@ async function createUploadIntent({ request, env, json }) {
   return json({
     ok: true, mediaItemId: itemId, reservationId,
     uploadUrl: signed.url,
-    requiredHeaders: { "Content-Type": input.contentType, "x-amz-checksum-sha256": signed.checksumBase64 },
+    requiredHeaders: { "Content-Type": input.contentType, "If-None-Match": "*", "x-amz-checksum-sha256": signed.checksumBase64 },
     uploadUrlExpiresAt: new Date(now.getTime() + UPLOAD_URL_TTL_SECONDS * 1000).toISOString(),
     reservationExpiresAt: expiresAt
   }, 201);
