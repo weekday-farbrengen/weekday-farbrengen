@@ -62,9 +62,9 @@ export async function buildPresignedPutUrl({
   }
   if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 300) throw new RangeError("Upload URL lifetime must be at most five minutes.");
   if (!/^[a-f0-9]{64}$/.test(checksumSha256)) throw new TypeError("Invalid SHA-256 checksum.");
-  const date = now.toISOString().replace(/[:-]|.\d{3}/g, "");
+  const date = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
   const shortDate = date.slice(0, 8);
-  const amzDate = date.replace(/.\d{3}Z$/, "Z");
+  const amzDate = date;
   const host = accountId + ".r2.cloudflarestorage.com";
   const path = "/" + awsEncode(bucketName) + "/" + objectKey.split("/").map(awsEncode).join("/");
   const scope = shortDate + "/auto/s3/aws4_request";
