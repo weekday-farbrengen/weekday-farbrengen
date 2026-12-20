@@ -113,7 +113,7 @@ async function readJson(request, maxBytes = 8192) {
 }
 
 function auditStatement(env, { accountId, actorId, action, targetId, outcome, requestId, metadata = {} }) {
-  return env.DB.prepare("INSERT INTO media_audit_log(id,account_id,actor_type,actor_id,action,target_type,target_id,outcome,request_id,metadata_json,created_at) VALUES(?,?,'account',?,?,'media_item',?,?,?,?,?)")
+  return env.DB.prepare("INSERT INTO media_audit_log(id,account_id,actor_type,actor_id,action,target_type,target_id,outcome,request_id,metadata_json,created_at) SELECT ?,?,'account',?,?,'media_item',?,?,?,?,? WHERE changes()=1")
     .bind(crypto.randomUUID(), accountId, actorId, action, targetId, outcome, requestId, JSON.stringify(metadata).slice(0, 2000), new Date().toISOString());
 }
 
@@ -236,4 +236,29 @@ export async function handleMediaUploadRoute(context) {
   if (url.pathname === "/api/media/uploads/intents" && request.method === "POST") return createUploadIntent(context);
   if (url.pathname === "/api/media/uploads/complete" && request.method === "POST") return completeUpload(context);
   return null;
+}
+
+/** Expire abandoned upload reservations and remove only their incomplete objects. */
+export async function purgeExpiredUploadReservations(env) {
+  const nowIso = new Date().toISOString();
+  const { results = [] } = await env.DB.prepare(
+    "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,i.object_key FROM media_upload_reservations r " +
+    "JOIN media_items i ON i.id=r.media_item_id AND i.account_id=r.account_id " +
+    "WHERE r.status='active' AND r.expires_at<=? AND i.status='uploading' ORDER BY r.expires_at LIMIT 100"
+  ).bind(nowIso).all();
+  for (const row of results) {
+    if (env.MEDIA_BUCKET) {
+      try { await env.MEDIA_BUCKET.delete(row.object_key); }
+      catch (error) { console.error("Could not remove expired incomplete media object", row.media_item_id, String(error?.message || "storage error").slice(0, 160)); continue; }
+    }
+    await env.DB.batch([
+      env.DB.prepare("UPDATE media_upload_reservations SET status='expired',updated_at=? WHERE id=? AND status='active' AND expires_at<=?")
+        .bind(nowIso, row.reservation_id, nowIso),
+      env.DB.prepare("UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND changes()=1")
+        .bind(nowIso, row.media_item_id, row.account_id),
+      env.DB.prepare("INSERT INTO media_audit_log(id,account_id,actor_type,action,target_type,target_id,outcome,metadata_json,created_at) SELECT ?,?,'system','upload.reservation.expired','media_item',?,'success','{}',? WHERE changes()=1")
+        .bind(crypto.randomUUID(), row.account_id, row.media_item_id, nowIso)
+    ]);
+  }
+  return results.length;
 }
