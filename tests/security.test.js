@@ -285,7 +285,7 @@ test('public circle directory response excludes private address and credential f
   };
   const response=await worker.fetch(new Request('https://example.test/api/circles'),env);
   assert.equal(response.status,200);
-  assert.doesNotMatch(query,/\\baddress\\b|host_email|host_token_hash/i);
+  assert.doesNotMatch(query,/address|host_email|host_token_hash/i);
   const payload=await response.json();
   assert.equal(payload.circles.length,1);
   assert.equal(Object.hasOwn(payload.circles[0],'address'),false);
