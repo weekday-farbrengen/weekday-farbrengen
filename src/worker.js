@@ -400,15 +400,15 @@ if(u.pathname==='/api/join-requests'&&req.method==='POST'){const d=await body(re
 if(u.pathname==='/api/notifications'&&req.method==='POST'){
  const d=await body(req),email=String(d.email||'').trim();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return json({error:'Enter a valid email address.'},400);
- const token=crypto.randomUUID()+crypto.randomUUID(),tokenHash=await hashToken(token),manageUrl=new URL('/notification-preferences.html',u.origin);manageUrl.hash='token='+encodeURIComponent(token);
+ const token=crypto.randomUUID()+crypto.randomUUID(),tokenHash=await hashToken(token),tokenExpires=new Date(Date.now()+7*24*60*60*1000).toISOString(),manageUrl=new URL('/notification-preferences.html',u.origin);manageUrl.hash='token='+encodeURIComponent(token);
  if(d.action==='manage_link'){
   const existing=await env.DB.prepare('SELECT id FROM notifications WHERE lower(email)=lower(?) LIMIT 1').bind(email).first();
-  if(existing){await env.DB.prepare('UPDATE notifications SET manage_token_hash=? WHERE lower(email)=lower(?)').bind(tokenHash,email).run();await sendEmail(env,email,'Your Weekday Farbrengen email preferences','Use this private link to remove your email address from Weekday Farbrengen notifications: '+manageUrl.toString()+'\n\nIf you did not request this link, you can ignore this email.');}
+  if(existing){await env.DB.prepare('UPDATE notifications SET manage_token_hash=?,manage_token_expires_at=? WHERE lower(email)=lower(?)').bind(tokenHash,tokenExpires,email).run();await sendEmail(env,email,'Your Weekday Farbrengen email preferences','Use this private link to remove your email address from Weekday Farbrengen notifications: '+manageUrl.toString()+'\n\nIf you did not request this link, you can ignore this email.');}
   return json({ok:true,message:'If that address is subscribed, a private management link has been sent.'});
  }
  const location=String(d.location||'').trim();if(location.length>160)return json({error:'Location must be 160 characters or fewer.'},400);
  const created=new Date().toISOString();
- await env.DB.prepare('INSERT INTO notifications(id,email,location,created_at,manage_token_hash) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),email,location,created,tokenHash).run();
+ await env.DB.prepare('INSERT INTO notifications(id,email,location,created_at,manage_token_hash,manage_token_expires_at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),email,location,created,tokenHash,tokenExpires).run();
  await env.DB.prepare('UPDATE notifications SET manage_token_hash=? WHERE lower(email)=lower(?)').bind(tokenHash,email).run();
  const emailSent=await sendEmail(env,email,'Manage your Weekday Farbrengen notifications','You are subscribed to Weekday Farbrengen circle notifications.\n\nTo remove your email address and delete your notification subscription data, use this private link: '+manageUrl.toString()+'\n\nIf you did not sign up, use the link to remove the address.');
  await notifyAdmin(env,'notification_signup','New email notification signup','Email: '+email+'\nLocation: '+(location||'Not provided'));
@@ -418,7 +418,7 @@ if(u.pathname==='/api/notifications/unsubscribe'&&req.method==='POST'){
  const d=await body(req),token=String(d.token||'').trim();
  if(token.length<32||token.length>100)return json({error:'This private link is invalid or has expired.'},400);
  const tokenHash=await hashToken(token);
- const existing=await env.DB.prepare('SELECT email FROM notifications WHERE manage_token_hash=? LIMIT 1').bind(tokenHash).first();
+ const existing=await env.DB.prepare('SELECT email FROM notifications WHERE manage_token_hash=? AND manage_token_expires_at>? LIMIT 1').bind(tokenHash,new Date().toISOString()).first();
  if(!existing)return json({error:'This private link is invalid or has expired.'},404);
  await env.DB.prepare('DELETE FROM notifications WHERE lower(email)=lower(?)').bind(existing.email).run();
  return json({ok:true,message:'Your email address and notification subscription data have been deleted.'});
