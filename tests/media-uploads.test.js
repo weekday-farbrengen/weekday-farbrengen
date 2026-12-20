@@ -56,6 +56,7 @@ test("R2 presigned PUT is object-scoped, short-lived, and binds content type and
   assert.equal(url.searchParams.get("X-Amz-Expires"), "300");
   assert.equal(url.searchParams.get("X-Amz-SignedHeaders"), "content-type;host;if-none-match;x-amz-checksum-sha256");
   assert.equal(url.searchParams.get("X-Amz-Date"), "20261220T123000Z");
+  assert.equal(url.searchParams.get("X-Amz-SignedHeaders"), "content-type;host;if-none-match;x-amz-checksum-sha256");
   assert.match(url.searchParams.get("X-Amz-Signature"), /^[a-f0-9]{64}$/);
   assert.equal(signed.checksumBase64, btoa(String.fromCharCode(...new Uint8Array(valid.sha256.match(/../g).map(x => parseInt(x,16))))));
   await assert.rejects(() => buildPresignedPutUrl({
