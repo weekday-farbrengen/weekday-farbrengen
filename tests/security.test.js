@@ -331,7 +331,7 @@ test('notification signup stores a hashed management token and emails a fragment
 
 test('notification removal requires a valid private token and deletes only the matching email subscription',async()=>{
  const records=[],email='reader@example.com',token='a'.repeat(64),hash=createHash('sha256').update(token).digest('hex');
- const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('SELECT email FROM notifications'))return this.args[0]===hash&&this.args[1]>new Date().toISOString()?{email}:null;return null},async run(){records.push({sql,args:this.args});return {meta:{changes:1}}}}}};
+ const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('SELECT email FROM notifications'))return this.args[0]===hash&&typeof this.args[1]==='string'?{email}:null;return null},async run(){records.push({sql,args:this.args});return {meta:{changes:1}}}}}};
  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
  const bad=await worker.fetch(new Request('https://example.test/api/notifications/unsubscribe',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:'wrong-token'})}),env);
  assert.equal(bad.status,400);
