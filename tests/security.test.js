@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import worker from '../src/worker.js';
 
 function envWithRateCount(count=1){
@@ -51,21 +52,22 @@ test('internal exception messages are not returned to clients',async()=>{
   assert.deepEqual(await response.json(),{error:'Server error.'});
 });
 
-function creatorEnv(circle){
-  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=? AND host_token_hash=?'))return circle;return null},async run(){return {meta:{changes:1}}}}}};
+function creatorEnv(circle,expectedToken){
+  const expectedHash=createHash('sha256').update(expectedToken).digest('hex');
+  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=? AND host_token_hash=?'))return this.args[0]===circle.id&&this.args[1]===expectedHash?circle:null;return null},async run(){return {meta:{changes:1}}}}}};
   return {DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
 }
 
 test('creator management token can be sent in Authorization header without URL query token',async()=>{
   const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'pending'};
-  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{headers:{authorization:'Bearer private-test-token'}}),creatorEnv(circle));
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{headers:{authorization:'Bearer private-test-token'}}),creatorEnv(circle,'private-test-token'));
   assert.equal(response.status,200);
   assert.equal((await response.json()).circle.id,'circle-1');
 });
 
 test('creator change requests reject invalid meeting weekdays before queuing',async()=>{
   const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',first_date:'2026-12-21',day:'Monday',time:'19:00',end_time:null,event_type:'series',end_date:null,cadence:'Weekly',format:'Learning',neighborhood:'Brooklyn',place_type:'Home',address:'',public_location:'Main St & First Ave',latitude:40.65,longitude:-73.95,timezone:'America/New_York',description:'',language:'English'};
-  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer private-test-token'},body:JSON.stringify({changes:{day:'Funday'}})}),creatorEnv(circle));
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer private-test-token'},body:JSON.stringify({changes:{day:'Funday'}})}),creatorEnv(circle,'private-test-token'));
   assert.equal(response.status,400);
   assert.match((await response.json()).error,/permitted weekday/i);
 });
@@ -141,7 +143,13 @@ test('legacy creator POST bodies with tokens remain valid during link transition
     method:'POST',
     headers:{'content-type':'application/json'},
     body:JSON.stringify({token:'legacy-private-token',changes:{}})
-  }),creatorEnv(circle));
+  }),creatorEnv(circle,'legacy-private-token'));
   assert.equal(response.status,400);
   assert.match((await response.json()).error,/No changes were entered/);
+});
+
+test('creator management rejects a token that does not match the stored hash',async()=>{
+  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'pending'};
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{headers:{authorization:'Bearer wrong-token'}}),creatorEnv(circle,'correct-token'));
+  assert.equal(response.status,403);
 });
