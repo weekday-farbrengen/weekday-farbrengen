@@ -22,7 +22,7 @@ test('API responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report");
 });
 
 test('static asset responses include baseline security headers',async()=>{
@@ -32,7 +32,7 @@ test('static asset responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report");
 });
 
 test('public submission endpoints reject oversized request bodies',async()=>{
@@ -353,4 +353,34 @@ test('notification removal requires a valid private token and deletes only the m
  assert.equal(response.status,200);assert.match((await response.json()).message,/deleted/i);
  assert.equal(records.length,1);assert.match(records[0].sql,/DELETE FROM notifications WHERE lower\(email\)=lower\(\?\)/);
  assert.equal(records[0].args[0],email);
+});
+
+
+test('CSP reports are accepted, safely summarized, and do not retain URL query strings',async()=>{
+  const messages=[],originalWarn=console.warn;
+  console.warn=(...args)=>messages.push(args.join(' '));
+  try{
+    const response=await worker.fetch(new Request('https://example.test/api/csp-report',{method:'POST',headers:{'content-type':'application/csp-report'},body:JSON.stringify({'csp-report':{'document-uri':'https://example.test/nigunim.html?secret=private','violated-directive':'script-src-elem','blocked-uri':'inline','source-file':'https://example.test/nigunim.js?token=private','line-number':12}})}),envWithRateCount());
+    assert.equal(response.status,204);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal(messages.length,1);
+    assert.match(messages[0],/CSP violation/);
+    assert.match(messages[0],/nigunim.html/);
+    assert.doesNotMatch(messages[0],/secret|private|token/);
+  }finally{console.warn=originalWarn}
+});
+
+test('CSP report endpoint rejects unsupported content types and oversized reports',async()=>{
+  const unsupported=await worker.fetch(new Request('https://example.test/api/csp-report',{method:'POST',headers:{'content-type':'text/plain'},body:'{}'}),envWithRateCount());
+  assert.equal(unsupported.status,415);
+  const oversized=await worker.fetch(new Request('https://example.test/api/csp-report',{method:'POST',headers:{'content-type':'application/csp-report'},body:JSON.stringify({report:'x'.repeat(9000)})}),envWithRateCount());
+  assert.equal(oversized.status,413);
+});
+
+test('report-only CSP explicitly allows local scripts and the Chabad.org archive frame',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/'),envWithRateCount());
+  const policy=response.headers.get('content-security-policy-report-only');
+  assert.match(policy,/script-src 'self'/);
+  assert.ok(policy.includes('frame-src https://www.chabad.org'));
+  assert.match(policy,/report-uri \/api\/csp-report/);
 });
