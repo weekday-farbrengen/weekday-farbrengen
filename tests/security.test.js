@@ -41,3 +41,4 @@ test('internal exception messages are not returned to clients',async()=>{
 });
 
 test('JSON endpoints reject simple cross-origin content types',async()=>{\n  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'text/plain'},body:'{}'}),envWithRateCount());\n  assert.equal(response.status,415);\n});\n
+test('streamed request bodies are capped even without Content-Length',async()=>{\n  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'x'.repeat(70000)})}),envWithRateCount());\n  assert.equal(response.status,413);\n});\n
