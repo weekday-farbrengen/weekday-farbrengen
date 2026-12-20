@@ -8,6 +8,7 @@ async function loadAdminPanel(){
  if(!token){panel.textContent='Enter your admin token.';return}
  const headers={authorization:'Bearer '+token,'content-type':'application/json'};
  panel.textContent='Loading admin dashboard…';
+ const loginStatus=document.querySelector('#admin-login-status');if(loginStatus)loginStatus.textContent='Signing in…';
  try{
   const d=await api('/api/admin/overview',{headers});
   $('#admin-token').value='';
@@ -35,7 +36,7 @@ async function loadAdminPanel(){
    if(!valid)throw Error('Use real calendar dates in YYYY-MM-DD format, one per line.');
    await api('/api/admin/settings',{method:'POST',headers,body:JSON.stringify({excluded_dates:dates,allow_motzaei:$('#allow-motzaei').checked})});
   },'Settings saved.');
- }catch(e){if(!$('#admin-login').hidden){adminToken='';$('#admin-token').value=''}panel.textContent=e.message+' Check the token and try again.'}
+ }catch(e){if(!$('#admin-login').hidden){adminToken='';$('#admin-token').value='';const status=document.querySelector('#admin-login-status');if(status)status.textContent='Sign-in failed: '+e.message+' Check the token and try again.';}else{panel.textContent=e.message+' Check the token and try again.'}}
 }
 $('#admin-load').onclick=loadAdminPanel;
 $('#admin-logout').onclick=()=>{adminToken='';$('#admin-token').value='';$('#admin-panel').textContent='';$('#admin-login').hidden=false;$('#admin-dashboard').hidden=true;};
