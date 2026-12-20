@@ -11,8 +11,8 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
-function makeEnv({ enabled = true, accountSignedIn = true, item = null, items = [] } = {}) {
-  const calls = { sql: [], r2Get: [] };
+function makeEnv({ enabled = true, accountSignedIn = true, item = null, items = [], rangeError = false } = {}) {
+  const calls = { sql: [], r2Get: [], rangeOptions: [] };
   const DB = {
     prepare(sql) {
       return {
@@ -32,10 +32,18 @@ function makeEnv({ enabled = true, accountSignedIn = true, item = null, items = 
     }
   };
   const MEDIA_BUCKET = {
-    get: async key => {
+    get: async (key, options) => {
       calls.r2Get.push(key);
-      return { body: new Response("test recording").body };
-    }
+      const range = options?.range instanceof Headers ? options.range.get("Range") : null;
+      calls.rangeOptions.push(range);
+      if (rangeError && range) throw new Error("Invalid range (10039)");
+      return {
+        size: 14,
+        range: range ? { offset: 2, length: 4 } : undefined,
+        body: new Response(range ? "test" : "test recording").body
+      };
+    },
+    head: async key => ({ size: 14 })
   };
   return {
     calls,
@@ -102,6 +110,7 @@ test("private media stream serves inline content with private no-store headers",
   assert.equal(response.headers.get("content-type"), "video/mp4");
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("accept-ranges"), "bytes");
   assert.equal(response.headers.get("content-disposition"), "inline; filename*=UTF-8''Recording.mp4");
   assert.equal(await response.text(), "test recording");
   assert.deepEqual(mock.calls.r2Get, [item.object_key]);
@@ -118,4 +127,34 @@ test("private media download uses attachment disposition and ignores malformed i
   const response = await request("/api/media/items/" + mediaId + "/content?download=1", {}, mock.env);
   assert.match(response.headers.get("content-disposition"), /^attachment;/);
   assert.equal(await request("/api/media/items/not-an-id/content", {}, mock.env), null);
+});
+
+test("private media playback serves byte ranges for seeking", async () => {
+  const item = {
+    object_key: "accounts/" + account.id + "/items/" + mediaId,
+    display_name: "Recording.mp4",
+    content_type: "video/mp4",
+    size_bytes: 14
+  };
+  const mock = makeEnv({ item });
+  const response = await request("/api/media/items/" + mediaId + "/content", { headers: { Range: "bytes=2-5" } }, mock.env);
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("accept-ranges"), "bytes");
+  assert.equal(response.headers.get("content-range"), "bytes 2-5/14");
+  assert.equal(response.headers.get("content-length"), "4");
+  assert.equal(await response.text(), "test");
+  assert.equal(mock.calls.rangeOptions[0], "bytes=2-5");
+});
+
+test("private media playback returns 416 for an unsatisfiable byte range", async () => {
+  const item = {
+    object_key: "accounts/" + account.id + "/items/" + mediaId,
+    display_name: "Recording.mp4",
+    content_type: "video/mp4",
+    size_bytes: 14
+  };
+  const mock = makeEnv({ item, rangeError: true });
+  const response = await request("/api/media/items/" + mediaId + "/content", { headers: { Range: "bytes=99-100" } }, mock.env);
+  assert.equal(response.status, 416);
+  assert.equal(response.headers.get("content-range"), "bytes */14");
 });
