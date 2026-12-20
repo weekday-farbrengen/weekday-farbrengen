@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173b36">
+<meta name="description" content="Set up or access a Weekday Farbrengen hosted media account.">
+<title>Hosted Media Account · Weekday Farbrengen</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/recording.css">
+</head>
+<body>
+<header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><button id="media-menu" class="menu" aria-label="Open navigation">Menu</button><nav id="media-nav"><a href="/">Home</a><a href="/record.html">Device-only recording</a><a href="/contact.html">Contact</a></nav></header>
+<main>
+<section class="record-hero">
+<p class="eyebrow">HOSTED MEDIA · ACCOUNT ACCESS</p>
+<h1>Your media account</h1>
+<p class="lead">Set up an account or sign in with a one-time link sent to your email. No password to remember.</p>
+</section>
+<section class="record-panel">
+<div class="record-privacy">
+<strong>Important privacy information</strong>
+<p>Hosted media is an optional service separate from browser-only recording. Recordings stored in a hosted account are not end-to-end private: authorized Weekday Farbrengen site operators may be able to access hosted recordings for service, support, security, and legal purposes.</p>
+<p><strong>Hosted uploads and the media library are not enabled yet.</strong> This page currently sets up account access only. You can continue using the device-only recorder; it does not upload recordings.</p>
+</div>
+<div id="media-request-panel" class="record-result">
+<h2>Set up or access your account</h2>
+<form id="media-auth-form">
+<label for="media-email">Email address</label>
+<input id="media-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+<label class="record-warning"><input id="media-consent" type="checkbox" required><span>I understand that hosted recordings would be stored on the service and may be accessible to authorized site operators. I am choosing to create a hosted-media account. I understand uploads are not available yet.</span></label>
+<button id="media-request-button" class="btn" type="submit">Email me a sign-in link</button>
+</form>
+<p id="media-auth-status" role="status" aria-live="polite"></p>
+</div>
+<div id="media-session-panel" class="record-result" hidden>
+<h2>You are signed in</h2>
+<p id="media-session-email"></p>
+<p>Hosted uploads and the media library are not enabled yet. Your account is ready for the next implementation stage.</p>
+<button id="media-logout" class="btn outline" type="button">Sign out</button>
+</div>
+<div class="record-support">
+<h2>How sign-in works</h2>
+<ul>
+<li>We email a one-time link that expires after 10 minutes.</li>
+<li>The link can be used only once.</li>
+<li>Your browser receives a secure, HttpOnly session cookie.</li>
+<li>Signing out revokes the current session.</li>
+<li>If you did not request a sign-in link, ignore the email.</li>
+</ul>
+</div>
+</section>
+</main>
+<footer><p>Weekday Farbrengen · Hosted media account access</p><a href="/">Back to main site</a><a href="/record.html">Device-only recording</a></footer>
+<script src="/media-account.js" defer></script>
+</body>
+</html>
