@@ -316,7 +316,7 @@ test('scheduled retention cleanup deletes only resolved or rejected records olde
     async batch(statements){batch=statements.map(x=>x.sql);return []}
   };
   await worker.scheduled({}, {DB:db}, {});
-  assert.equal(batch.length,6);
+  assert.equal(batch.length,8);
   assert.match(batch[0],/join_requests WHERE status IN \('approved','rejected'\)/);
   assert.match(batch[1],/blog_posts WHERE status='rejected'/);
   assert.match(batch[2],/circle_change_requests WHERE status IN \('approved','rejected'\)/);
@@ -324,6 +324,9 @@ test('scheduled retention cleanup deletes only resolved or rejected records olde
   assert.match(batch[4],/admin_notifications WHERE created_at/);
   assert.match(batch[4],/read_at IS NOT NULL OR type='email_delivery_failed'/);
   assert.match(batch[5],/DELETE FROM api_rate_limits WHERE window_start/);
+  assert.match(batch[6],/DELETE FROM media_auth_tokens WHERE expires_at/);
+  assert.match(batch[7],/DELETE FROM media_sessions WHERE expires_at/);
+  assert.match(batch[7],/revoked_at/);
   for(const sql of batch.slice(0,5)){
     assert.match(sql,/strftime\('%Y-%m-%dT%H:%M:%fZ','now','-12 months'\)/);
     assert.doesNotMatch(sql,/DELETE FROM circles|DELETE FROM notifications|status='pending'|status='published'/);
