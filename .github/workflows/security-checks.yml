@@ -27,6 +27,8 @@ jobs:
         run: |
           node --check src/worker.js
           node --check src/media/auth.js
+          node --check src/media/uploads.js
+          node --check tests/media-uploads.test.js
           node --check public/media-account.js
           node --check public/admin.js
           node --check public/app.js
@@ -75,5 +77,7 @@ jobs:
           assert db.execute('SELECT COUNT(*) FROM media_sessions').fetchone()[0] == 0
           assert db.execute('SELECT COUNT(*) FROM media_storage_grants').fetchone()[0] == 0
           PY
+      - name: Validate hosted media upload schema
+        run: python tests/validate_hosted_media_schema.py
       - name: Validate Worker build
         run: npx wrangler deploy --dry-run

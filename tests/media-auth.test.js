@@ -54,7 +54,7 @@ test("worker wires all media auth routes and applies route-specific limits", asy
   assert.match(worker, /media-auth-request/);
   assert.match(worker, /media-auth-complete/);
   assert.match(worker, /media-session-read/);
-  assert.doesNotMatch(worker, /\/api\/media\/upload/);
+  assert.match(worker, /handleMediaUploadRoute/);
 });
 
 test("one-time token consumption gates session creation atomically", async () => {
