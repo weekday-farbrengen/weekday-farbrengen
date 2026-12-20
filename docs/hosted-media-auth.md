@@ -20,7 +20,7 @@ This change adds the first account sign-in flow for the hosted-media roadmap. It
 - Request and completion endpoints are subject to the Worker API edge limiter and application IP rate limits.
 
 ## Email configuration
-The existing Worker email sender requires the RESEND_API_KEY secret. A verified sender/domain should be configured through NOTIFICATION_FROM. If email delivery is not configured or Resend rejects the message, the token is removed and the request fails closed. Do not enable hosted uploads until email delivery has been verified.
+The existing Worker email sender requires the RESEND_API_KEY secret. A verified sender/domain should be configured through NOTIFICATION_FROM. If email delivery is not configured or Resend rejects the message, the unused token is removed and the generic response is retained to avoid revealing account status; the existing admin email-failure notification records the delivery problem. Do not enable hosted uploads until email delivery has been verified.
 
 ## Routes
 - POST /api/media/auth/request — explicit account creation/sign-in link request.
