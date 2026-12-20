@@ -1,0 +1,12 @@
+.admin-access{max-width:980px;margin:3rem auto;padding:0 1rem}
+.admin-access-card{background:#fff;border:1px solid #dfe6e2;border-radius:16px;padding:clamp(1.2rem,3vw,2rem);box-shadow:0 12px 35px rgba(23,59,54,.08)}
+.admin-access h1{margin:.25rem 0 1rem}
+.admin-access .eyebrow{letter-spacing:.12em;text-transform:uppercase;color:#64766f;font-size:.75rem;font-weight:700}
+.admin-access label{display:block;margin:1rem 0}
+.admin-access input{display:block;width:100%;max-width:34rem;margin-top:.4rem;padding:.8rem;border:1px solid #cbd5d0;border-radius:8px;font:inherit}
+.admin-access button{cursor:pointer}
+.admin-access [hidden]{display:none!important}
+.admin-access .admin-row{padding:1rem;margin:1rem 0;border:1px solid #e0e7e3;border-radius:10px;background:#fbfcfb;overflow-wrap:anywhere}
+.admin-access pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.admin-access #admin-panel h3{margin-top:1.8rem}
+.admin-access .admin-actions{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap}
