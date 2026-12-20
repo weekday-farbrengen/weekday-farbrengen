@@ -28,3 +28,19 @@ This stage defines metadata required for the private hosted-media upload flow:
 ## Integration requirements before merge
 
 The Worker integration must create the media item and reservation atomically, enforce account ownership and quota before returning upload authorization, and make completion idempotent. It must verify actual object existence, actual byte size, allowed content type, and server-obtained checksum before marking the item ready and completing the reservation. Expiry/failure paths must release reservations safely. Tests must cover concurrent reservations, cross-account access, replay, expiry, over-quota rejection, and cleanup.
+
+
+## Worker upload-intent and verification flow
+
+The Worker now contains passwordless-session-gated routes:
+
+- `POST /api/media/uploads/intents`: validates a supported audio/video MIME type, a 1–250 MiB size, a SHA-256 digest, a bounded display name, and an opaque idempotency key. It creates the private media item and byte reservation in one D1 batch, with a quota condition that includes committed bytes, active reservations, and unexpired approved grants. It returns a five-minute, object-specific R2 presigned PUT URL.
+- `POST /api/media/uploads/complete`: looks up the item only within the authenticated account, checks the active reservation, uses R2 `head()` to verify the actual object size, content type, and stored SHA-256 checksum, then atomically marks the item ready and the reservation completed. Invalid objects are deleted and quarantined.
+- Daily scheduled cleanup expires abandoned reservations and deletes only their incomplete objects. It does not delete ready user media.
+- Both routes have dedicated rate limits and write minimal audit events. Presigned URLs, session tokens, and raw credentials are never logged.
+
+### Explicit production launch gates
+
+The code intentionally returns 503 until all of the following are present: `MEDIA_UPLOADS_ENABLED=true`, the private `MEDIA_BUCKET` R2 binding, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`. No such binding or secret is added by this PR. The R2 bucket must remain private and must have a CORS policy allowing only the production site origin, PUT, and the exact required headers (`Content-Type` and `x-amz-checksum-sha256`). Do not enable the feature until credentials are scoped to the single bucket and the live signed-upload/checksum/restore tests pass.
+
+The presigned URL is a bearer credential and expires after five minutes. It is restricted to one generated object key, PUT, the expected content type, and the expected SHA-256 checksum. The reservation lasts 15 minutes to allow completion after the browser upload. A maximum single-file size of 250 MiB is enforced at intent creation and again during completion; larger/multipart uploads are a later, separately reviewed feature.
