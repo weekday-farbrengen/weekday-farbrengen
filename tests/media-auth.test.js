@@ -56,3 +56,11 @@ test("worker wires all media auth routes and applies route-specific limits", asy
   assert.match(worker, /media-session-read/);
   assert.doesNotMatch(worker, /\/api\/media\/upload/);
 });
+
+test("one-time token consumption gates session creation atomically", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const auth = await readFile(new URL("../src/media/auth.js", import.meta.url), "utf8");
+  assert.match(auth, /changes\(\)=1/);
+  assert.match(auth, /consumed_at IS NULL AND expires_at>\?/);
+  assert.match(auth, /DELETE FROM media_auth_tokens WHERE token_hash=\?/);
+});
