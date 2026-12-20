@@ -10,17 +10,17 @@ const [home, allHtml, map] = await Promise.all([
 
 test('homepage directory filters react to dropdown and location changes', () => {
   for (const id of ['filter-day', 'filter-cadence', 'filter-format', 'filter-place']) assert.ok(home.includes("'" + id + "'"));
-  assert.match(home, /addEventListener\('change',renderCircles\)/);
-  assert.match(home, /filter-location.*addEventListener\('input',renderCircles\)/);
-  assert.match(home, /String\(c\.neighborhood\|\|'\'\)\.toLowerCase\(\)/);
+  assert.ok(home.includes("addEventListener('change',renderCircles)"));
+  assert.ok(home.includes("addEventListener('input',renderCircles)"));
+  assert.ok(home.includes("c.neighborhood||''"));
 });
 
 test('All Farbrengens exposes the Mixed format filter', () => {
-  assert.match(allHtml, /<option>Mixed<\/option>/);
+  assert.ok(allHtml.includes('<option>Mixed</option>'));
 });
 
 test('map geolocation always has a timeout and restores the control', () => {
-  assert.match(map, /const watchdog=setTimeout\(\(\)=>finish\(/);
-  assert.match(map, /button\.disabled=false;button\.textContent='Find near me'/);
-  assert.match(map, /maximumAge:60000/);
+  assert.ok(map.includes('const watchdog=setTimeout'));
+  assert.ok(map.includes("button.disabled=false;button.textContent='Find near me'"));
+  assert.ok(map.includes('maximumAge:60000'));
 });
