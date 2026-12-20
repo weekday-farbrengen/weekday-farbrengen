@@ -19,6 +19,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --ignore-scripts
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
       - name: Check JavaScript syntax
         run: |
           node --check src/worker.js
@@ -36,6 +38,8 @@ jobs:
           assert db.execute(sql, ('test-key', 10)).fetchone()[0] == 1
           assert db.execute(sql, ('test-key', 10)).fetchone()[0] == 2
           assert db.execute(sql, ('test-key', 11)).fetchone()[0] == 1
+          db.execute('DELETE FROM api_rate_limits WHERE window_start < ?', (11,))
+          assert db.execute('SELECT COUNT(*) FROM api_rate_limits').fetchone()[0] == 1
           PY
       - name: Validate Worker build
         run: npx wrangler deploy --dry-run
