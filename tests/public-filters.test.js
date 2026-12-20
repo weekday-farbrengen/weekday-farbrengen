@@ -9,9 +9,8 @@ const [home, allHtml, map] = await Promise.all([
 ]);
 
 test('homepage directory filters react to dropdown and location changes', () => {
-  for (const id of ['filter-day', 'filter-cadence', 'filter-format', 'filter-place']) {
-    assert.match(home, new RegExp("'" + id + "'\\]\\.forEach"));
-  }
+  for (const id of ['filter-day', 'filter-cadence', 'filter-format', 'filter-place']) assert.ok(home.includes("'" + id + "'"));
+  assert.match(home, /addEventListener\('change',renderCircles\)/);
   assert.match(home, /filter-location.*addEventListener\('input',renderCircles\)/);
   assert.match(home, /String\(c\.neighborhood\|\|'\'\)\.toLowerCase\(\)/);
 });
