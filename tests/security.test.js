@@ -153,3 +153,33 @@ test('creator management rejects a token that does not match the stored hash',as
   const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{headers:{authorization:'Bearer wrong-token'}}),creatorEnv(circle,'correct-token'));
   assert.equal(response.status,403);
 });
+
+
+test('join requests notify the circle host and approved requests receive the private meeting address',async()=>{
+  const sent=[];
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async(_url,options)=>{
+    sent.push(JSON.parse(options.body));
+    return new Response('{}',{status:200,headers:{'content-type':'application/json'}});
+  };
+  const circle={id:'circle-1',name:'Test Circle',host_name:'Host',host_email:'host@example.com',address:'12 Private Street',public_location:'Church Avenue & Flatbush Avenue',neighborhood:'Brooklyn, NY',place_type:'Home'};
+  const request={name:'Applicant',email:'applicant@example.com',circle_name:'Test Circle',host_name:'Host',address:circle.address,public_location:circle.public_location,neighborhood:circle.neighborhood,place_type:'Home'};
+  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;if(sql.includes('SELECT j.name,j.email,c.name circle_name'))return request;return null},async run(){return {meta:{changes:1}}}}}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},RESEND_API_KEY:'test-key',NOTIFICATION_FROM:'Weekday Farbrengen <hello@example.com>',ADMIN_TOKEN:'test-admin'};
+  try{
+    const join=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Applicant',email:'applicant@example.com',message:'I would like to join.'})}),env);
+    assert.equal(join.status,201);
+    const hostEmail=sent.find(x=>x.to?.includes('host@example.com'));
+    assert.ok(hostEmail,'the circle host should receive an email');
+    assert.match(hostEmail.text,/Applicant \(applicant@example.com\) requested to join/);
+    assert.match(hostEmail.text,/I would like to join/);
+
+    const approval=await worker.fetch(new Request('https://example.test/api/admin/join-requests/join-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer test-admin'},body:JSON.stringify({status:'approved'})}),env);
+    assert.equal(approval.status,200);
+    const applicantEmail=sent.find(x=>x.to?.includes('applicant@example.com')&&/approved/.test(x.subject));
+    assert.ok(applicantEmail,'the applicant should receive the approval email');
+    assert.match(applicantEmail.text,/12 Private Street, Brooklyn, NY/);
+  }finally{
+    globalThis.fetch=originalFetch;
+  }
+});
