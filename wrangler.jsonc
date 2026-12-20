@@ -3,6 +3,10 @@
   "name": "weekday-farbrengen",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-16",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
   "triggers": { "crons": ["17 4 * * *"] },
   "assets": {
     "directory": "./public",
