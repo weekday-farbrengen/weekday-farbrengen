@@ -314,3 +314,29 @@ test('scheduled retention cleanup deletes only resolved or rejected records olde
     assert.doesNotMatch(sql,/DELETE FROM circles|DELETE FROM notifications|status='pending'|status='published'/);
   }
 });
+
+test('notification signup stores a hashed management token and emails a fragment-only removal link',async()=>{
+ const writes=[],sent=[],originalFetch=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{if(String(url).includes('/turnstile/v0/siteverify'))return new Response(JSON.stringify({success:true,hostname:'example.test',action:'public_submit'}),{status:200,headers:{'content-type':'application/json'}});sent.push(JSON.parse(options.body));return new Response('{}',{status:200})};
+ const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};return null},async run(){writes.push({sql,args:this.args});return {meta:{changes:1}}}}}};
+ const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},TURNSTILE_SECRET:'test-secret',RESEND_API_KEY:'test-key',NOTIFICATION_FROM:'Weekday Farbrengen <hello@example.com>'};
+ try{
+  const response=await worker.fetch(new Request('https://example.test/api/notifications',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'reader@example.com',location:'Brooklyn',turnstileToken:'test-token'})}),env);
+  assert.equal(response.status,201);assert.equal((await response.json()).email_status,'sent');
+  const insert=writes.find(x=>x.sql.includes('INSERT INTO notifications'));
+  assert.equal(insert.args.length,5);assert.match(insert.args[4],/^[a-f0-9]{64}$/);
+  const email=sent.find(x=>x.to?.includes('reader@example.com'));assert.ok(email);assert.match(email.text,/notification-preferences\.html#token=/);assert.doesNotMatch(email.text,/notification-preferences\.html\?token=/);
+ }finally{globalThis.fetch=originalFetch}
+});
+
+test('notification removal requires a valid private token and deletes only the matching email subscription',async()=>{
+ const records=[],email='reader@example.com',token='a'.repeat(64),hash=createHash('sha256').update(token).digest('hex');
+ const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('SELECT email FROM notifications'))return this.args[0]===hash?{email}:null;return null},async run(){records.push({sql,args:this.args});return {meta:{changes:1}}}}}};
+ const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+ const bad=await worker.fetch(new Request('https://example.test/api/notifications/unsubscribe',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:'wrong-token'})}),env);
+ assert.equal(bad.status,400);
+ const response=await worker.fetch(new Request('https://example.test/api/notifications/unsubscribe',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})}),env);
+ assert.equal(response.status,200);assert.match((await response.json()).message,/deleted/i);
+ assert.equal(records.length,1);assert.match(records[0].sql,/DELETE FROM notifications WHERE lower\(email\)=lower\(\?\)/);
+ assert.equal(records[0].args[0],email);
+});
