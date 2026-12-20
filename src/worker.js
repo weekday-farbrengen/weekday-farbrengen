@@ -242,7 +242,7 @@ async function hashToken(token){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(token||'')));
  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
-async function rateLimit(req,env,scope,limit){const ip=String(req.headers.get('CF-Connecting-IP')||'unknown').slice(0,128);const key=await hashToken(ip+'|'+scope);const window=Math.floor(Date.now()/60000);if(window%60===0)await env.DB.prepare('DELETE FROM api_rate_limits WHERE window_start<?').bind(window-1).run();const row=await env.DB.prepare('INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count').bind(key,window).first();return Number(row?.count||0)<=limit}
+async function rateLimit(req,env,scope,limit){const ip=String(req.headers.get('CF-Connecting-IP')||'unknown').slice(0,128);const key=await hashToken(ip+'|'+scope);const window=Math.floor(Date.now()/60000);const row=await env.DB.prepare('INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count').bind(key,window).first();return Number(row?.count||0)<=limit}
 async function cloudflareApiRateLimit(req,env){
  if(!env.API_RATE_LIMITER)return null;
  const ip=String(req.headers.get('CF-Connecting-IP')||'').slice(0,128);
@@ -300,7 +300,22 @@ async function validHostToken(env,id,token){
 }
 
 async function admin(req,env){const configured=String(env.ADMIN_TOKEN||'').trim();const supplied=String(req.headers.get('authorization')||'').trim();if(!configured||!supplied.startsWith('Bearer '))return false;const expected=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(configured));const actual=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(supplied.slice(7)));const a=new Uint8Array(expected),b=new Uint8Array(actual);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0}
-export default {async fetch(req,env){const u=new URL(req.url);try{
+async function purgeExpiredRecords(env){
+ const cutoff="strftime('%Y-%m-%dT%H:%M:%fZ','now','-12 months')";
+ const statements=[
+  env.DB.prepare("DELETE FROM join_requests WHERE status IN ('approved','rejected') AND created_at < "+cutoff),
+  env.DB.prepare("DELETE FROM blog_posts WHERE status='rejected' AND created_at < "+cutoff),
+  env.DB.prepare("DELETE FROM circle_change_requests WHERE status IN ('approved','rejected') AND created_at < "+cutoff),
+  env.DB.prepare("DELETE FROM contact_messages WHERE status='resolved' AND created_at < "+cutoff),
+  env.DB.prepare("DELETE FROM admin_notifications WHERE created_at < "+cutoff+" AND (read_at IS NOT NULL OR type='email_delivery_failed')"),
+  env.DB.prepare("DELETE FROM api_rate_limits WHERE window_start < CAST(strftime('%s','now')/60 AS INTEGER)-1")
+ ];
+ await env.DB.batch(statements);
+}
+export default {async scheduled(_event,env,ctx){
+ const task=purgeExpiredRecords(env);
+ if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
+},async fetch(req,env){const u=new URL(req.url);try{
  if(u.pathname.startsWith('/api/')){const edgeLimited=await cloudflareApiRateLimit(req,env);if(edgeLimited)return edgeLimited;}
  if(req.method!=='GET'&&u.pathname.startsWith('/api/')){const origin=req.headers.get('origin'),fetchSite=req.headers.get('sec-fetch-site');if(origin){try{if(new URL(origin).origin!==u.origin)return json({error:'Cross-origin requests are not allowed.'},403)}catch{return json({error:'Invalid request origin.'},403)}}if(fetchSite==='cross-site')return json({error:'Cross-origin requests are not allowed.'},403)}
  let rateScope='',rateLimitCount=0;if(u.pathname.startsWith('/api/admin/')){rateScope='admin';rateLimitCount=30}else if(u.pathname.startsWith('/api/host/circles/')){rateScope='creator';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/location/intersections'){rateScope='intersection';rateLimitCount=12}else if(req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname)){rateScope=u.pathname.slice(5);rateLimitCount=6}else if(req.method==='GET'&&u.pathname==='/api/circles'){rateScope='public-circles-read';rateLimitCount=40}else if(req.method==='GET'&&u.pathname==='/api/calendar-export'){rateScope='calendar-export';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/calendar'){rateScope='calendar-preview';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/blog-posts'){rateScope='blog-read';rateLimitCount=40}if(rateScope&&!await rateLimit(req,env,rateScope,rateLimitCount))return json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
