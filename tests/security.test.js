@@ -22,6 +22,7 @@ test('API responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
+  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
 });
 
 test('public submission endpoints reject oversized request bodies',async()=>{
