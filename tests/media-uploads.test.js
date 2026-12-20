@@ -102,7 +102,7 @@ test("upload routes require an authenticated account, R2 verification, and fail 
 
 
 // Route-level tests use an isolated D1/R2 test double. They never contact Cloudflare.
-import { SESSION_COOKIE_NAME, hashOpaqueToken } from "../src/media/foundation.js";
+import { SESSION_COOKIE_NAME } from "../src/media/foundation.js";
 import { handleMediaUploadRoute } from "../src/media/uploads.js";
 
 const testSessionToken = "a".repeat(64);
