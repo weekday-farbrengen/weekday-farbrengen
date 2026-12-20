@@ -21,6 +21,7 @@ function readCookie(request, name) {
 function safeFileName(value) {
   if (typeof value !== "string") return null;
   const clean = value.normalize("NFC").replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (/[\\/]/.test(clean)) return null;
   if (!clean || clean.length > 180 || clean === "." || clean === "..") return null;
   return clean;
 }
@@ -62,7 +63,7 @@ export async function buildPresignedPutUrl({
   }
   if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 300) throw new RangeError("Upload URL lifetime must be at most five minutes.");
   if (!/^[a-f0-9]{64}$/.test(checksumSha256)) throw new TypeError("Invalid SHA-256 checksum.");
-  const date = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+  const date = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const shortDate = date.slice(0, 8);
   const amzDate = date;
   const host = accountId + ".r2.cloudflarestorage.com";
@@ -241,6 +242,7 @@ export async function handleMediaUploadRoute(context) {
 
 /** Expire abandoned upload reservations and remove only their incomplete objects. */
 export async function purgeExpiredUploadReservations(env) {
+  if (!env.MEDIA_BUCKET) return 0;
   const nowIso = new Date().toISOString();
   const { results = [] } = await env.DB.prepare(
     "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,i.object_key FROM media_upload_reservations r " +
