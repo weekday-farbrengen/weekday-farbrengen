@@ -28,6 +28,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "weekday-farbrengen-media"
+    }
+  ],
   "vars": {
     "R2_BUCKET_NAME": "weekday-farbrengen-media"
   }
