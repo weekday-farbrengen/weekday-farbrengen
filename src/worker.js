@@ -1,6 +1,6 @@
 import {HebrewCalendar, Location, Zmanim, flags, getSedra} from '@hebcal/core';
 const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'strict-origin-when-cross-origin','x-frame-options':'SAMEORIGIN','permissions-policy':'camera=(self), microphone=(self), geolocation=(self)'};
-const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store',...SECURITY_HEADERS}});
+const json=(data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store',...SECURITY_HEADERS,...extraHeaders}});
 const secureResponse=response=>{const headers=new Headers(response.headers);for(const [key,value] of Object.entries(SECURITY_HEADERS))headers.set(key,value);return new Response(response.body,{status:response.status,statusText:response.statusText,headers})};
 const MAX_JSON_BODY_BYTES=64*1024;
 const body=async r=>{const declared=Number(r.headers.get('content-length')||0);if(declared>MAX_JSON_BODY_BYTES)throw Object.assign(new Error('Request body too large'),{status:413});const raw=await r.text();if(new TextEncoder().encode(raw).byteLength>MAX_JSON_BODY_BYTES)throw Object.assign(new Error('Request body too large'),{status:413});if(!raw.trim())return {};try{return JSON.parse(raw)}catch{throw Object.assign(new Error('Invalid JSON'),{status:400})}};
@@ -230,6 +230,7 @@ async function hashToken(token){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(token||'')));
  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
+async function rateLimit(req,env,scope,limit){const ip=String(req.headers.get('CF-Connecting-IP')||'unknown').slice(0,128);const key=await hashToken(ip+'|'+scope);const window=Math.floor(Date.now()/60000);const row=await env.DB.prepare('INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count').bind(key,window).first();return Number(row?.count||0)<=limit}
 async function validHostToken(env,id,token){
  if(!token)return null;
  const row=await env.DB.prepare('SELECT id,name,host_email,host_name,event_type,first_date,end_date,day,time,end_time,cadence,format,description,neighborhood,place_type,address,public_location,latitude,longitude,timezone,language,status,creator_status FROM circles WHERE id=? AND host_token_hash=?').bind(id,await hashToken(token)).first();
@@ -238,6 +239,7 @@ async function validHostToken(env,id,token){
 
 async function admin(req,env){const configured=String(env.ADMIN_TOKEN||'').trim();const supplied=String(req.headers.get('authorization')||'').trim();if(!configured||!supplied.startsWith('Bearer '))return false;const expected=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(configured));const actual=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(supplied.slice(7)));const a=new Uint8Array(expected),b=new Uint8Array(actual);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0}
 export default {async fetch(req,env){const u=new URL(req.url);try{
+ let rateScope='',rateLimitCount=0;if(u.pathname.startsWith('/api/admin/')){rateScope='admin';rateLimitCount=30}else if(u.pathname.startsWith('/api/host/circles/')){rateScope='creator';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/location/intersections'){rateScope='intersection';rateLimitCount=12}else if(req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname)){rateScope=u.pathname.slice(5);rateLimitCount=6}if(rateScope&&!await rateLimit(req,env,rateScope,rateLimitCount))return json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
 if(u.pathname==='/api/calendar-export'&&req.method==='GET'){
  const {results:rows=[]}=await env.DB.prepare("SELECT id,name,day,time,end_time,cadence,event_type,end_date,first_date,latitude,longitude,timezone,format FROM circles WHERE status='open' AND creator_status='active' AND audience='Men' ORDER BY neighborhood,day,time").all();
  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
