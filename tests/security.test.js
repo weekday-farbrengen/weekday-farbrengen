@@ -11,7 +11,7 @@ test('API responses include baseline security headers',async()=>{
   const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json','content-length':'70000'},body:'{}'}),envWithRateCount());
   assert.equal(response.status,413);
   assert.equal(response.headers.get('x-content-type-options'),'nosniff');
-  assert.equal(response.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
+  assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'SAMEORIGIN');
 });
 
@@ -39,3 +39,5 @@ test('internal exception messages are not returned to clients',async()=>{
   assert.equal(response.status,500);
   assert.deepEqual(await response.json(),{error:'Server error.'});
 });
+
+test('JSON endpoints reject simple cross-origin content types',async()=>{\n  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'text/plain'},body:'{}'}),envWithRateCount());\n  assert.equal(response.status,415);\n});\n
