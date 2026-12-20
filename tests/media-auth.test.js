@@ -45,3 +45,14 @@ test("session cookie is host-only, Secure, HttpOnly, SameSite=Lax and clearable"
 test("one-time sign-in links expire after ten minutes", () => {
   assert.equal(MEDIA_AUTH_TOKEN_TTL_SECONDS, 600);
 });
+
+
+test("worker wires all media auth routes and applies route-specific limits", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const worker = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+  assert.match(worker, /handleMediaAuthRoute/);
+  assert.match(worker, /media-auth-request/);
+  assert.match(worker, /media-auth-complete/);
+  assert.match(worker, /media-session-read/);
+  assert.doesNotMatch(worker, /\/api\/media\/upload/);
+});
