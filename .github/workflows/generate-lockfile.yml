@@ -1,0 +1,33 @@
+name: Generate dependency lockfile
+
+on:
+  push:
+    branches: [security/generate-package-lock]
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Generate the npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Verify clean install, tests, and audit
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm audit --audit-level=high
+      - name: Commit the verified lockfile to this working branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore: add verified npm lockfile"
+          git push origin HEAD:security/generate-package-lock
