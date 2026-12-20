@@ -36,6 +36,14 @@ reserved = db.execute(
 ).fetchone()[0]
 assert reserved == 1024
 
+# A second uploading item lets the tests isolate idempotency and byte constraints.
+db.execute(
+    """INSERT INTO media_items
+       (id,account_id,object_key,display_name,content_type,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?)""",
+    ("item_b", "acct_a", "private/opaque-object-key-002", "recording-2.mp4", "video/mp4", now, now),
+)
+
 # A reservation cannot be attached to another account's item.
 try:
     db.execute(
@@ -53,17 +61,29 @@ for sql, args in [
     ("""INSERT INTO media_upload_reservations
         (id,account_id,media_item_id,idempotency_key,reserved_bytes,expires_at,created_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?)""",
-     ("res_dup", "acct_a", "item_a", "idempotency-key-0001", 10, "2026-12-20T12:15:00.000Z", now, now)),
+     ("res_dup", "acct_a", "item_b", "idempotency-key-0001", 10, "2026-12-20T12:15:00.000Z", now, now)),
     ("""INSERT INTO media_upload_reservations
         (id,account_id,media_item_id,idempotency_key,reserved_bytes,expires_at,created_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?)""",
-     ("res_bad", "acct_a", "item_a", "idempotency-key-0003", 0, "2026-12-20T12:15:00.000Z", now, now)),
+     ("res_bad", "acct_a", "item_b", "idempotency-key-0003", 0, "2026-12-20T12:15:00.000Z", now, now)),
 ]:
     try:
         db.execute(sql, args)
         raise AssertionError("invalid reservation unexpectedly succeeded")
     except sqlite3.IntegrityError:
         pass
+
+# Byte counters stay within JavaScript's exact-integer range.
+try:
+    db.execute(
+        """INSERT INTO media_upload_reservations
+           (id,account_id,media_item_id,idempotency_key,reserved_bytes,expires_at,created_at,updated_at)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        ("res_unsafe", "acct_a", "item_b", "idempotency-key-0004", 9007199254740992, "2026-12-20T12:15:00.000Z", now, now),
+    )
+    raise AssertionError("unsafe integer reservation unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
 
 # A file cannot become ready without verified size, checksum, and completion timestamp.
 try:
