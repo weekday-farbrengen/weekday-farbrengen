@@ -5,7 +5,7 @@ const secureResponse=response=>{const headers=new Headers(response.headers);for(
 const MAX_JSON_BODY_BYTES=64*1024;
 const body=async r=>{const contentType=String(r.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();if(contentType!=='application/json')throw Object.assign(new Error('JSON content type required'),{status:415});const declared=Number(r.headers.get('content-length')||0);if(declared>MAX_JSON_BODY_BYTES)throw Object.assign(new Error('Request body too large'),{status:413});if(!r.body)return {};const reader=r.body.getReader(),chunks=[];let total=0;try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_JSON_BODY_BYTES){await reader.cancel();throw Object.assign(new Error('Request body too large'),{status:413})}chunks.push(value)}}finally{reader.releaseLock()}const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}const raw=new TextDecoder().decode(bytes);if(!raw.trim())return {};try{return JSON.parse(raw)}catch{throw Object.assign(new Error('Invalid JSON'),{status:400})}};
 function streetPattern(value){
- const escaped=String(value||'').trim().replace(/([\\^$.*+?()[\]{}|])/g,'\\$1').replace(/\s+/g,'\s+');
+ const escaped=String(value||'').trim().replace(/([\\^$.*+?()[\]{}|])/g,'\\$1').replace(/\s+/g,'\\s+');
  const suffixes=[[/\bStreet$/i,'(?:Street|St)'],[/\bAvenue$/i,'(?:Avenue|Ave)'],[/\bBoulevard$/i,'(?:Boulevard|Blvd)'],[/\bRoad$/i,'(?:Road|Rd)'],[/\bDrive$/i,'(?:Drive|Dr)'],[/\bPlace$/i,'(?:Place|Pl)'],[/\bLane$/i,'(?:Lane|Ln)']];
  for(const [re,alt] of suffixes)if(re.test(escaped))return '^'+escaped.replace(re,alt)+'$';
  return '^'+escaped+'$';
@@ -325,7 +325,7 @@ export default {async scheduled(_event,env,ctx){
 if(u.pathname==='/api/calendar-export'&&req.method==='GET'){
  const {results:rows=[]}=await env.DB.prepare("SELECT id,name,day,time,end_time,cadence,event_type,end_date,first_date,latitude,longitude,timezone,format FROM circles WHERE status='open' AND creator_status='active' AND audience='Men' ORDER BY neighborhood,day,time").all();
  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
- const escapeIcs=v=>String(v||'').replaceAll('\\','\\\\').replaceAll(';','\\;').replaceAll(',','\\,').replaceAll('\n','\n');
+ const escapeIcs=v=>String(v||'').replaceAll('\\','\\\\').replaceAll(';','\\;').replaceAll(',','\\,').replaceAll('\n','\\n');
  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Weekday Farbrengen//EN','CALSCALE:GREGORIAN'];
  for(const c of rows){
   if(!c.first_date||!c.time||!c.timezone)continue;
