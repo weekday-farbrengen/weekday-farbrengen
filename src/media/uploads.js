@@ -56,20 +56,21 @@ function awsEncode(value) {
 
 export async function buildPresignedPutUrl({
   accountId, bucketName, objectKey, accessKeyId, secretAccessKey,
-  contentType, checksumSha256, now = new Date(), expiresIn = UPLOAD_URL_TTL_SECONDS
+  contentType, checksumSha256, sizeBytes, now = new Date(), expiresIn = UPLOAD_URL_TTL_SECONDS
 }) {
   if (![accountId, bucketName, objectKey, accessKeyId, secretAccessKey, contentType, checksumSha256].every(v => typeof v === "string" && v.length > 0)) {
     throw new TypeError("R2 signing configuration and upload metadata are required.");
   }
   if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 300) throw new RangeError("Upload URL lifetime must be at most five minutes.");
   if (!/^[a-f0-9]{64}$/.test(checksumSha256)) throw new TypeError("Invalid SHA-256 checksum.");
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_MEDIA_UPLOAD_BYTES) throw new RangeError("Invalid signed upload size.");
   const date = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const shortDate = date.slice(0, 8);
   const amzDate = date;
   const host = accountId + ".r2.cloudflarestorage.com";
   const path = "/" + awsEncode(bucketName) + "/" + objectKey.split("/").map(awsEncode).join("/");
   const scope = shortDate + "/auto/s3/aws4_request";
-  const signedHeaders = "content-type;host;if-none-match;x-amz-checksum-sha256";
+  const signedHeaders = "content-length;content-type;host;if-none-match;x-amz-checksum-sha256";
   const checksumBytes = new Uint8Array(checksumSha256.match(/../g).map(x => parseInt(x, 16)));
   const checksumBase64 = btoa(String.fromCharCode(...checksumBytes));
   const params = [
@@ -139,7 +140,7 @@ async function createUploadIntent({ request, env, json }) {
   const signed = await buildPresignedPutUrl({
     accountId: env.R2_ACCOUNT_ID, bucketName: env.R2_BUCKET_NAME, objectKey,
     accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY,
-    contentType: input.contentType, checksumSha256: input.sha256, now
+    contentType: input.contentType, checksumSha256: input.sha256, sizeBytes: input.sizeBytes, now
   });
 
   const insertItem = env.DB.prepare(
