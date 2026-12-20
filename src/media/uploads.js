@@ -62,6 +62,10 @@ export async function buildPresignedPutUrl({
     throw new TypeError("R2 signing configuration and upload metadata are required.");
   }
   if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 300) throw new RangeError("Upload URL lifetime must be at most five minutes.");
+  if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new TypeError("Invalid R2 account identifier.");
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucketName)) throw new TypeError("Invalid R2 bucket name.");
+  if (!/^accounts\/[a-f0-9-]{36}\/items\/[a-f0-9-]{36}$/i.test(objectKey)) throw new TypeError("Invalid private media object key.");
+  if (!ALLOWED_CONTENT_TYPES.has(contentType)) throw new TypeError("Unsupported media content type.");
   if (!/^[a-f0-9]{64}$/.test(checksumSha256)) throw new TypeError("Invalid SHA-256 checksum.");
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_MEDIA_UPLOAD_BYTES) throw new RangeError("Invalid signed upload size.");
   const date = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
