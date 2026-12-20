@@ -27,6 +27,8 @@ jobs:
         run: |
           node --check src/worker.js
           node --check public/admin.js
+          node --check public/app.js
+          node --check public/all-farbrengens.js
           node --check tests/security.test.js
       - name: Run security regression tests
         run: npm test
