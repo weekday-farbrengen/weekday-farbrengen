@@ -1,0 +1,128 @@
+(() => {
+  const warning=document.getElementById('record-warning');
+  const mode=document.getElementById('record-mode');
+  const facing=document.getElementById('camera-facing');
+  const facingWrap=document.getElementById('camera-facing-wrap');
+  const startButton=document.getElementById('record-start');
+  const stopButton=document.getElementById('record-stop');
+  const status=document.getElementById('record-status');
+  const previewWrap=document.getElementById('preview-wrap');
+  const preview=document.getElementById('record-preview');
+  const result=document.getElementById('record-result');
+  const resultDetail=document.getElementById('record-result-detail');
+  const download=document.getElementById('record-download');
+  const menu=document.getElementById('record-menu');
+  const nav=document.getElementById('record-nav');
+  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false,starting=false;
+
+  if(menu&&nav)menu.addEventListener('click',()=>nav.classList.toggle('open'));
+  const supported=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
+  const setStatus=message=>{status.textContent=message};
+  const setModeUi=()=>{facingWrap.hidden=mode.value!=='video'};
+  const setControls=()=>{
+    startButton.disabled=!supported||!warning.checked||recording||starting;
+    stopButton.disabled=!recording;
+    mode.disabled=recording;
+    facing.disabled=recording;
+  };
+  const stopTracks=()=>{
+    if(stream){for(const track of stream.getTracks())track.stop();stream=null}
+    preview.srcObject=null;
+    previewWrap.hidden=true;
+  };
+  const elapsed=()=>{
+    const seconds=Math.max(0,Math.floor((Date.now()-startedAt)/1000));
+    const h=String(Math.floor(seconds/3600)).padStart(2,'0');
+    const m=String(Math.floor(seconds%3600/60)).padStart(2,'0');
+    const s=String(seconds%60).padStart(2,'0');
+    return h+':'+m+':'+s;
+  };
+  const chooseMime=video=>{
+    const candidates=video
+      ?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4']
+      :['audio/webm;codecs=opus','audio/webm','audio/mp4'];
+    return candidates.find(type=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(type))||'';
+  };
+  const extension=mime=>mime.includes('mp4')?'mp4':mime.includes('ogg')?'ogg':'webm';
+  const saveBlob=()=>{
+    if(!chunks.length){setStatus('No recording data was produced. Please try again.');return}
+    const mime=recorder&&recorder.mimeType||chunks[0].type||'application/octet-stream';
+    const blob=new Blob(chunks,{type:mime});
+    if(!blob.size){setStatus('The recording file is empty. Please try again.');return}
+    if(objectUrl)URL.revokeObjectURL(objectUrl);
+    objectUrl=URL.createObjectURL(blob);
+    const stamp=new Date().toISOString().replace(/[:.]/g,'-');
+    const filename='weekday-farbrengen-'+stamp+'.'+extension(mime);
+    download.href=objectUrl;
+    download.download=filename;
+    resultDetail.textContent='File: '+filename+' · '+(blob.size/1024/1024).toFixed(1)+' MB · '+elapsed();
+    result.hidden=false;
+    // Browsers may block a programmatic download; the visible link remains as a manual fallback.
+    try{
+      const anchor=document.createElement('a');
+      anchor.href=objectUrl;anchor.download=filename;anchor.hidden=true;
+      document.body.appendChild(anchor);anchor.click();anchor.remove();
+      setStatus('Recording stopped. A download was requested. Use the Save recording link below if it did not download automatically.');
+    }catch(error){
+      setStatus('Recording stopped. Automatic download was unavailable; use the Save recording link below.');
+    }
+    chunks=[];
+  };
+  warning.addEventListener('change',setControls);
+  mode.addEventListener('change',setModeUi);
+  startButton.addEventListener('click',async()=>{
+    if(!warning.checked){setStatus('Please acknowledge the technical warning before recording.');return}
+    if(!supported){setStatus('This browser does not support local recording. Try a current browser on HTTPS.');return}
+    result.hidden=true;
+    if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}
+    starting=true;setControls();
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({
+        audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
+        video:mode.value==='video'?{facingMode:{ideal:facing.value},width:{ideal:1280},height:{ideal:720}}:false
+      });
+      if(mode.value==='video'){preview.srcObject=stream;previewWrap.hidden=false;await preview.play().catch(()=>{})}
+      const mime=chooseMime(mode.value==='video');
+      recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+      chunks=[];
+      recorder.addEventListener('dataavailable',event=>{if(event.data&&event.data.size)chunks.push(event.data)});
+      recorder.addEventListener('error',event=>{
+        setStatus('The browser reported a recording error. Stop the recording and save any data that was captured.');
+        console.error('Local recording error',event.error||event);
+      });
+      recorder.addEventListener('stop',()=>{
+        recording=false;
+        if(ticker){clearInterval(ticker);ticker=null}
+        stopTracks();
+        setControls();
+        saveBlob();
+      },{once:true});
+      recorder.start(1000);
+      startedAt=Date.now();
+      recording=true;starting=false;
+      ticker=setInterval(()=>setStatus('Recording locally · '+elapsed()+' · Keep this page open.'),1000);
+      setStatus('Recording locally · '+elapsed()+' · Nothing is being uploaded.');
+      setControls();
+    }catch(error){
+      stopTracks();recording=false;starting=false;setControls();
+      const name=error&&error.name;
+      const message=name==='NotAllowedError'?'Permission was denied. Allow microphone'+(mode.value==='video'?' and camera':'')+' access in your browser settings, then try again.':name==='NotFoundError'?'No compatible '+(mode.value==='video'?'camera or microphone':'microphone')+' was found.':'Could not start recording. Check browser permissions and make sure no other app is using the device.';
+      setStatus(message);
+    }
+  });
+  stopButton.addEventListener('click',()=>{
+    if(recorder&&recording){
+      setStatus('Stopping and preparing your local file…');
+      try{recorder.stop()}catch(error){recording=false;stopTracks();setControls();setStatus('The recording could not be finalized. Any captured data may not be recoverable.')}
+    }
+  });
+  window.addEventListener('beforeunload',event=>{
+    if(recording){event.preventDefault();event.returnValue='Your recording has not been saved yet.'}
+  });
+  window.addEventListener('pagehide',()=>{
+    if(recording&&recorder&&recorder.state!=='inactive'){try{recorder.stop()}catch{}}
+    stopTracks();
+  });
+  if(!supported)setStatus('Recording is not supported in this browser. Use an up-to-date browser on the secure Weekday Farbrengen website.');
+  setModeUi();setControls();
+})();

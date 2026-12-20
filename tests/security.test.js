@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import worker from '../src/worker.js';
 
 const nativeFetch=globalThis.fetch;
@@ -22,7 +23,7 @@ test('API responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report");
+  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; media-src 'self' blob:; worker-src 'self' blob:; report-uri /api/csp-report");
 });
 
 test('static asset responses include baseline security headers',async()=>{
@@ -32,7 +33,7 @@ test('static asset responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report");
+  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; media-src 'self' blob:; worker-src 'self' blob:; report-uri /api/csp-report");
 });
 
 test('public submission endpoints reject oversized request bodies',async()=>{
@@ -383,4 +384,27 @@ test('report-only CSP explicitly allows local scripts and the Chabad.org archive
   assert.match(policy,/script-src 'self'/);
   assert.ok(policy.includes('frame-src https://www.chabad.org'));
   assert.match(policy,/report-uri \/api\/csp-report/);
+});
+
+
+test('browser recording is permitted only for same-origin media capture and blob playback',async()=>{
+ const response=await worker.fetch(new Request('https://example.test/'),envWithRateCount());
+ const policy=response.headers.get('content-security-policy-report-only');
+ const permissions=response.headers.get('permissions-policy');
+ assert.match(permissions,/camera=\(self\)/);
+ assert.match(permissions,/microphone=\(self\)/);
+ assert.match(policy,/media-src 'self' blob:/);
+});
+
+
+test('browser recording is strictly local and requires explicit technical acknowledgement',()=>{
+ const page=readFileSync(new URL('../public/record.html',import.meta.url),'utf8');
+ const script=readFileSync(new URL('../public/recording.js',import.meta.url),'utf8');
+ assert.match(page,/id="record-warning" type="checkbox"/);
+ assert.match(page,/not uploaded to Weekday Farbrengen/);
+ assert.match(page,/Stop & save recording/);
+ assert.match(script,/navigator\.mediaDevices\.getUserMedia/);
+ assert.match(script,/new Blob\(chunks/);
+ assert.match(script,/URL\.createObjectURL/);
+ assert.doesNotMatch(script,/fetch\s*\(|XMLHttpRequest|sendBeacon|\/api\//i);
 });
