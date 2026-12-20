@@ -58,9 +58,20 @@ test("R2 presigned PUT is object-scoped, short-lived, and binds content type and
   assert.equal(url.searchParams.get("X-Amz-SignedHeaders"), "content-length;content-type;host;if-none-match;x-amz-checksum-sha256");
   assert.equal(url.searchParams.get("X-Amz-Date"), "20261220T123000Z");
   assert.match(signed.signedHeaders, /^content-length;/);
-  assert.equal(url.searchParams.get("X-Amz-SignedHeaders"), "content-type;host;if-none-match;x-amz-checksum-sha256");
   assert.match(url.searchParams.get("X-Amz-Signature"), /^[a-f0-9]{64}$/);
   assert.equal(signed.checksumBase64, btoa(String.fromCharCode(...new Uint8Array(valid.sha256.match(/../g).map(x => parseInt(x,16))))));
+  const differentSize = await buildPresignedPutUrl({
+    accountId: "0123456789abcdef0123456789abcdef",
+    bucketName: "weekday-farbrengen-media",
+    objectKey: "accounts/11111111-1111-4111-8111-111111111111/items/33333333-3333-4333-8333-333333333333",
+    accessKeyId: "TESTACCESSKEY",
+    secretAccessKey: "test-secret-key",
+    contentType: "video/mp4",
+    checksumSha256: valid.sha256,
+    sizeBytes: valid.sizeBytes + 1,
+    now: new Date("2026-12-20T12:30:00.000Z")
+  });
+  assert.notEqual(new URL(differentSize.url).searchParams.get("X-Amz-Signature"), url.searchParams.get("X-Amz-Signature"));
   await assert.rejects(() => buildPresignedPutUrl({
     accountId:"a",bucketName:"b",objectKey:"k",accessKeyId:"i",secretAccessKey:"s",
     contentType:"video/mp4",checksumSha256:valid.sha256,sizeBytes:valid.sizeBytes,expiresIn:301
