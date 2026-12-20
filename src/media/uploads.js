@@ -284,19 +284,41 @@ async function streamMediaItem({ request, env, json }) {
     "SELECT object_key,display_name,content_type,size_bytes FROM media_items WHERE id=? AND account_id=? AND status='ready'"
   ).bind(id, account.id).first();
   if (!item) return json({ error: "Media item not found." }, 404);
-  const object = await env.MEDIA_BUCKET.get(item.object_key);
+  // Let R2 parse a single byte range so browsers can seek without buffering the full recording.
+  // Per Cloudflare's R2 Workers API, If-Range means ignore Range and return the full object.
+  const rangeHeaders = request.headers.has("If-Range") ? undefined : request.headers;
+  let object;
+  try {
+    object = await env.MEDIA_BUCKET.get(item.object_key, { range: rangeHeaders });
+  } catch (error) {
+    if (error instanceof Error && error.message.endsWith("(10039)")) {
+      const head = await env.MEDIA_BUCKET.head(item.object_key);
+      if (!head) return json({ error: "The stored media file is unavailable." }, 404);
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": "bytes */" + head.size, "Accept-Ranges": "bytes", "Cache-Control": "private, no-store" }
+      });
+    }
+    throw error;
+  }
   if (!object) return json({ error: "The stored media file is unavailable." }, 404);
   const download = new URL(request.url).searchParams.get("download") === "1";
-  const safeName = item.display_name.replace(/[\r\n"\\]/g, "_").slice(0, 180) || "recording";
+  const safeName = item.display_name.replace(/[\\r\\n"\\\\]/g, "_").slice(0, 180) || "recording";
+  const range = object.range;
+  const isPartial = !!(range && typeof range.offset === "number" &&
+    typeof range.length === "number" && range.length > 0 && range.length < object.size);
   const headers = new Headers({
     "Content-Type": item.content_type,
-    "Content-Length": String(item.size_bytes),
+    "Content-Length": String(isPartial ? range.length : item.size_bytes),
     "Content-Disposition": (download ? "attachment" : "inline") + "; filename*=UTF-8''" + encodeURIComponent(safeName),
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
-    "Accept-Ranges": "none"
+    "Accept-Ranges": "bytes"
   });
-  return new Response(object.body, { status: 200, headers });
+  if (isPartial) {
+    headers.set("Content-Range", "bytes " + range.offset + "-" + (range.offset + range.length - 1) + "/" + object.size);
+  }
+  return new Response(object.body, { status: isPartial ? 206 : 200, headers });
 }
 
 export async function handleMediaUploadRoute(context) {
