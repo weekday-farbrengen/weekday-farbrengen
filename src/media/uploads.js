@@ -1,6 +1,6 @@
 import { SESSION_COOKIE_NAME, hashOpaqueToken } from "./foundation.js";
 
-export const MAX_MEDIA_UPLOAD_BYTES = 250 * 1024 * 1024;
+export const MAX_MEDIA_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const UPLOAD_URL_TTL_SECONDS = 5 * 60;
 export const UPLOAD_RESERVATION_TTL_SECONDS = 15 * 60;
 
