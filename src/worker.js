@@ -1,5 +1,5 @@
 import {HebrewCalendar, Location, Zmanim, flags, getSedra} from '@hebcal/core';
-const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'SAMEORIGIN','permissions-policy':'camera=(self), microphone=(self), geolocation=(self)'};
+const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(), microphone=(), geolocation=(self)'};
 const json=(data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store',...SECURITY_HEADERS,...extraHeaders}});
 const secureResponse=response=>{const headers=new Headers(response.headers);for(const [key,value] of Object.entries(SECURITY_HEADERS))headers.set(key,value);return new Response(response.body,{status:response.status,statusText:response.statusText,headers})};
 const MAX_JSON_BODY_BYTES=64*1024;
@@ -230,7 +230,7 @@ async function hashToken(token){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(token||'')));
  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
-async function rateLimit(req,env,scope,limit){const ip=String(req.headers.get('CF-Connecting-IP')||'unknown').slice(0,128);const key=await hashToken(ip+'|'+scope);const window=Math.floor(Date.now()/60000);const row=await env.DB.prepare('INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count').bind(key,window).first();return Number(row?.count||0)<=limit}
+async function rateLimit(req,env,scope,limit){const ip=String(req.headers.get('CF-Connecting-IP')||'unknown').slice(0,128);const key=await hashToken(ip+'|'+scope);const window=Math.floor(Date.now()/60000);await env.DB.prepare('DELETE FROM api_rate_limits WHERE window_start<?').bind(window-1).run();const row=await env.DB.prepare('INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count').bind(key,window).first();return Number(row?.count||0)<=limit}
 async function validHostToken(env,id,token){
  if(!token)return null;
  const row=await env.DB.prepare('SELECT id,name,host_email,host_name,event_type,first_date,end_date,day,time,end_time,cadence,format,description,neighborhood,place_type,address,public_location,latitude,longitude,timezone,language,status,creator_status FROM circles WHERE id=? AND host_token_hash=?').bind(id,await hashToken(token)).first();
