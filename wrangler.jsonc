@@ -76,7 +76,7 @@
   "previews": {
     "vars": {
       "R2_BUCKET_NAME": "weekday-farbrengen-media-test",
-      "MEDIA_UPLOADS_ENABLED": "false"
+      "MEDIA_UPLOADS_ENABLED": "true"
     },
     "d1_databases": [
       {
