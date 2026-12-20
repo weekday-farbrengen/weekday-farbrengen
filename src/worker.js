@@ -256,6 +256,41 @@ async function cloudflareApiRateLimit(req,env){
   return null;
  }
 }
+
+async function verifyTurnstile(req,env,hostname){
+ const secret=String(env.TURNSTILE_SECRET||'').trim();
+ if(!secret)return json({error:'Submission security is not configured. Please try again later.'},503);
+ const contentType=String(req.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+ if(contentType!=='application/json')return null;
+ let data;
+ try{
+  const raw=await req.clone().text();
+  if(new TextEncoder().encode(raw).byteLength>MAX_JSON_BODY_BYTES)return json({error:'Request body is too large.'},413);
+  data=JSON.parse(raw);
+ }catch{return json({error:'Invalid JSON request body.'},400)}
+ const token=String(data?.turnstileToken||'').trim();
+ if(!token||token.length>2048)return json({error:'Please complete the security check and try again.'},403);
+ try{
+  const form=new URLSearchParams({secret,response:token});
+  const ip=String(req.headers.get('CF-Connecting-IP')||'').trim();
+  if(ip)form.set('remoteip',ip);
+  const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{
+   method:'POST',
+   headers:{'content-type':'application/x-www-form-urlencoded'},
+   body:form.toString()
+  });
+  if(!response.ok)throw new Error('Siteverify returned HTTP '+response.status);
+  const result=await response.json();
+  if(result?.success!==true||result.hostname!==hostname||result.action!=='public_submit'){
+   return json({error:'The security check could not be verified. Please try again.'},403);
+  }
+  return null;
+ }catch(error){
+  console.error('Turnstile verification unavailable:',error);
+  return json({error:'The security check is temporarily unavailable. Please try again shortly.'},503);
+ }
+}
+
 async function validHostToken(env,id,token){
  if(!token)return null;
  const row=await env.DB.prepare('SELECT id,name,host_email,host_name,event_type,first_date,end_date,day,time,end_time,cadence,format,description,neighborhood,place_type,address,public_location,latitude,longitude,timezone,language,status,creator_status FROM circles WHERE id=? AND host_token_hash=?').bind(id,await hashToken(token)).first();
@@ -267,6 +302,9 @@ export default {async fetch(req,env){const u=new URL(req.url);try{
  if(u.pathname.startsWith('/api/')){const edgeLimited=await cloudflareApiRateLimit(req,env);if(edgeLimited)return edgeLimited;}
  if(req.method!=='GET'&&u.pathname.startsWith('/api/')){const origin=req.headers.get('origin'),fetchSite=req.headers.get('sec-fetch-site');if(origin){try{if(new URL(origin).origin!==u.origin)return json({error:'Cross-origin requests are not allowed.'},403)}catch{return json({error:'Invalid request origin.'},403)}}if(fetchSite==='cross-site')return json({error:'Cross-origin requests are not allowed.'},403)}
  let rateScope='',rateLimitCount=0;if(u.pathname.startsWith('/api/admin/')){rateScope='admin';rateLimitCount=30}else if(u.pathname.startsWith('/api/host/circles/')){rateScope='creator';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/location/intersections'){rateScope='intersection';rateLimitCount=12}else if(req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname)){rateScope=u.pathname.slice(5);rateLimitCount=6}else if(req.method==='GET'&&u.pathname==='/api/circles'){rateScope='public-circles-read';rateLimitCount=40}else if(req.method==='GET'&&u.pathname==='/api/calendar-export'){rateScope='calendar-export';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/calendar'){rateScope='calendar-preview';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/blog-posts'){rateScope='blog-read';rateLimitCount=40}if(rateScope&&!await rateLimit(req,env,rateScope,rateLimitCount))return json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
+ const turnstileProtected=req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname);
+ if(turnstileProtected){const rejected=await verifyTurnstile(req,env,u.hostname);if(rejected)return rejected;}
+
 if(u.pathname==='/api/calendar-export'&&req.method==='GET'){
  const {results:rows=[]}=await env.DB.prepare("SELECT id,name,day,time,end_time,cadence,event_type,end_date,first_date,latitude,longitude,timezone,format FROM circles WHERE status='open' AND creator_status='active' AND audience='Men' ORDER BY neighborhood,day,time").all();
  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
