@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import worker from '../src/worker.js';
 
+const nativeFetch=globalThis.fetch;
+globalThis.fetch=async(input,options)=>{
+  const url=typeof input==='string'?input:input?.url||String(input);
+  if(url.includes('/turnstile/v0/siteverify'))return new Response(JSON.stringify({success:true,hostname:'example.test',action:'public_submit'}),{status:200,headers:{'content-type':'application/json'}});
+  return nativeFetch(input,options);
+};
+
 function envWithRateCount(count=1){
   const db={prepare(sql){return {bind(){return this},async first(){return {count}},async run(){return {meta:{changes:1}}}}}};
-  return {DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+  return {DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},TURNSTILE_SECRET:'test-secret'};
 }
 
 test('API responses include baseline security headers',async()=>{
@@ -73,7 +80,7 @@ test('creator change requests reject invalid meeting weekdays before queuing',as
 });
 
 test('new circle submissions require bounded identity and contact fields',async()=>{
-  const response=await worker.fetch(new Request('https://example.test/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({event_type:'series'})}),envWithRateCount());
+  const response=await worker.fetch(new Request('https://example.test/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({event_type:'series',turnstileToken:'test-token'})}),envWithRateCount());
   assert.equal(response.status,400);
   assert.match((await response.json()).error,/Farbrengen name/);
 });
@@ -89,14 +96,14 @@ test('mutating API requests reject foreign origins',async()=>{
 });
 
 test('mutating API requests accept same-origin browser requests',async()=>{
-  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.test'},body:JSON.stringify({})}),envWithRateCount());
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.test'},body:JSON.stringify({turnstileToken:'test-token'})}),envWithRateCount());
   assert.equal(response.status,400);
 });
 
 test('valid circle creation returns a fragment-only creator link without exposing the token in JSON',async()=>{
   const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};return null},async run(){return {meta:{changes:1}}}}}};
-  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
-  const payload={name:'Test Circle',host_name:'Test Host',email:'host@example.com',neighborhood:'Brooklyn, NY',place_type:'Home',format:'Learning',public_location:'Church Avenue & Flatbush Avenue',latitude:40.65,longitude:-73.95,timezone:'America/New_York',first_date:'2026-12-21',day:'Monday',time:'19:00',event_type:'series',cadence:'Weekly',audience:'Men',description:'',language:'',mashpia:''};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},TURNSTILE_SECRET:'test-secret'};
+  const payload={turnstileToken:'test-token',name:'Test Circle',host_name:'Test Host',email:'host@example.com',neighborhood:'Brooklyn, NY',place_type:'Home',format:'Learning',public_location:'Church Avenue & Flatbush Avenue',latitude:40.65,longitude:-73.95,timezone:'America/New_York',first_date:'2026-12-21',day:'Monday',time:'19:00',event_type:'series',cadence:'Weekly',audience:'Men',description:'',language:'',mashpia:''};
   const response=await worker.fetch(new Request('https://example.test/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),env);
   assert.equal(response.status,201);
   const result=await response.json();
@@ -113,8 +120,8 @@ test('calendar preview rejects impossible Gregorian dates',async()=>{
 test('join requests accept ordinary valid email addresses containing s',async()=>{
   const circle={id:'circle-1',name:'Test Circle',host_name:'Host',host_email:'host@example.com'};
   const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;return null},async run(){return {meta:{changes:1}}}}}};
-  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
-  const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Host',email:'host@example.com',message:'Please let me join.'})}),env);
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},TURNSTILE_SECRET:'test-secret'};
+  const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Host',email:'host@example.com',message:'Please let me join.',turnstileToken:'test-token'})}),env);
   assert.equal(response.status,201);
 });
 
@@ -159,15 +166,16 @@ test('join requests notify the circle host and approved requests receive the pri
   const sent=[];
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async(_url,options)=>{
+    if(String(_url).includes('/turnstile/v0/siteverify'))return new Response(JSON.stringify({success:true,hostname:'example.test',action:'public_submit'}),{status:200,headers:{'content-type':'application/json'}});
     sent.push(JSON.parse(options.body));
     return new Response('{}',{status:200,headers:{'content-type':'application/json'}});
   };
   const circle={id:'circle-1',name:'Test Circle',host_name:'Host',host_email:'host@example.com',address:'12 Private Street',public_location:'Church Avenue & Flatbush Avenue',neighborhood:'Brooklyn, NY',place_type:'Home'};
   const request={name:'Applicant',email:'applicant@example.com',circle_name:'Test Circle',host_name:'Host',address:circle.address,public_location:circle.public_location,neighborhood:circle.neighborhood,place_type:'Home'};
   const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;if(sql.includes('SELECT j.name,j.email,c.name circle_name'))return request;return null},async run(){return {meta:{changes:1}}}}}};
-  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},RESEND_API_KEY:'test-key',NOTIFICATION_FROM:'Weekday Farbrengen <hello@example.com>',ADMIN_TOKEN:'test-admin'};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},RESEND_API_KEY:'test-key',NOTIFICATION_FROM:'Weekday Farbrengen <hello@example.com>',ADMIN_TOKEN:'test-admin',TURNSTILE_SECRET:'test-secret'};
   try{
-    const join=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Applicant',email:'applicant@example.com',message:'I would like to join.'})}),env);
+    const join=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Applicant',email:'applicant@example.com',message:'I would like to join.',turnstileToken:'test-token'})}),env);
     assert.equal(join.status,201);
     const hostEmail=sent.find(x=>x.to?.includes('host@example.com'));
     assert.ok(hostEmail,'the circle host should receive an email');
@@ -188,12 +196,12 @@ test('join requests notify the circle host and approved requests receive the pri
 test('failed email delivery creates an admin diagnostic alert and returns failure status',async()=>{
  const records=[];
  const originalFetch=globalThis.fetch;
- globalThis.fetch=async()=>new Response(JSON.stringify({name:'validation_error'}),{status:422,headers:{'content-type':'application/json'}});
+ globalThis.fetch=async(url)=>String(url).includes('/turnstile/v0/siteverify')?new Response(JSON.stringify({success:true,hostname:'example.test',action:'public_submit'}),{status:200,headers:{'content-type':'application/json'}}):new Response(JSON.stringify({name:'validation_error'}),{status:422,headers:{'content-type':'application/json'}});
  const circle={id:'circle-1',name:'Test Circle',host_name:'Host',host_email:'host@example.com'};
  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;return null},async run(){records.push({sql,args:this.args});return {meta:{changes:1}}}}}};
- const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},RESEND_API_KEY:'test-key',NOTIFICATION_FROM:'Weekday Farbrengen <hello@example.com>'};
+ const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},RESEND_API_KEY:'test-key',NOTIFICATION_FROM:'Weekday Farbrengen <hello@example.com>',TURNSTILE_SECRET:'test-secret'};
  try{
-  const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Applicant',email:'applicant@example.com',message:'Please let me join.'})}),env);
+  const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Applicant',email:'applicant@example.com',message:'Please let me join.',turnstileToken:'test-token'})}),env);
   assert.equal(response.status,201);
   const result=await response.json();
   assert.deepEqual(result.email_status,{applicant:'failed',host:'failed'});
@@ -222,4 +230,20 @@ test('Cloudflare Worker rate limiter failures fall back to existing application 
   env.API_RATE_LIMITER={async limit(){throw new Error('temporary platform issue')}};
   const response=await worker.fetch(new Request('https://example.test/api/circles'),env);
   assert.equal(response.status,429);
+});
+
+
+test('public submissions fail closed when the Turnstile secret is missing',async()=>{
+  const env=envWithRateCount();delete env.TURNSTILE_SECRET;
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({turnstileToken:'test-token'})}),env);
+  assert.equal(response.status,503);
+});
+
+test('public submissions reject invalid Turnstile verification',async()=>{
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({success:false}),{status:200,headers:{'content-type':'application/json'}});
+  try{
+    const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({turnstileToken:'bad-token'})}),envWithRateCount());
+    assert.equal(response.status,403);
+  }finally{globalThis.fetch=originalFetch}
 });
