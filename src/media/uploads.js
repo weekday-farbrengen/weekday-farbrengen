@@ -74,7 +74,9 @@ export async function buildPresignedPutUrl({
   const host = accountId + ".r2.cloudflarestorage.com";
   const path = "/" + awsEncode(bucketName) + "/" + objectKey.split("/").map(awsEncode).join("/");
   const scope = shortDate + "/auto/s3/aws4_request";
-  const signedHeaders = "content-length;content-type;host;if-none-match;x-amz-checksum-sha256";
+  // Content-Length is browser-controlled and cannot be set by website JavaScript.
+  // The signed SHA-256 checksum binds the exact body; completion verifies the actual byte count.
+  const signedHeaders = "content-type;host;if-none-match;x-amz-checksum-sha256";
   const checksumBytes = new Uint8Array(checksumSha256.match(/../g).map(x => parseInt(x, 16)));
   const checksumBase64 = btoa(String.fromCharCode(...checksumBytes));
   const params = [
@@ -86,8 +88,7 @@ export async function buildPresignedPutUrl({
     ["X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD"]
   ];
   const encodePairs = pairs => pairs.map(([k, v]) => [awsEncode(k), awsEncode(v)]).sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])).map(([k,v]) => k + "=" + v).join("&");
-  const canonicalHeaders = "content-length:" + sizeBytes + "\n" +
-    "content-type:" + contentType.trim() + "\n" +
+  const canonicalHeaders = "content-type:" + contentType.trim() + "\n" +
     "host:" + host + "\n" +
     "if-none-match:*\n" +
     "x-amz-checksum-sha256:" + checksumBase64 + "\n";
@@ -206,7 +207,7 @@ async function completeUpload({ request, env, json }) {
 
   const object = await env.MEDIA_BUCKET.head(row.object_key);
   if (!object) return json({ error: "The uploaded object was not found yet." }, 409);
-  if (object.size < 1 || object.size > row.reserved_bytes || object.httpMetadata?.contentType !== row.content_type) {
+  if (object.size !== row.reserved_bytes || object.httpMetadata?.contentType !== row.content_type) {
     await env.MEDIA_BUCKET.delete(row.object_key);
     await env.DB.batch([
       env.DB.prepare("UPDATE media_upload_reservations SET status='failed',updated_at=? WHERE id=? AND status='active'").bind(nowIso, row.reservation_id),
