@@ -64,7 +64,7 @@ test("R2 presigned PUT is object-scoped, short-lived, and binds content type and
   const differentSize = await buildPresignedPutUrl({
     accountId: "0123456789abcdef0123456789abcdef",
     bucketName: "weekday-farbrengen-media",
-    objectKey: "accounts/11111111-1111-4111-8111-111111111111/items/33333333-3333-4333-8333-333333333333",
+    objectKey: "accounts/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222",
     accessKeyId: "TESTACCESSKEY",
     secretAccessKey: "test-secret-key",
     contentType: "video/mp4",
