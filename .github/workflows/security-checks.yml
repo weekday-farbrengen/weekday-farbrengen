@@ -13,8 +13,8 @@ jobs:
   security-checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - name: Install dependencies
@@ -26,5 +26,16 @@ jobs:
           node --check tests/security.test.js
       - name: Run security regression tests
         run: npm test
+      - name: Validate rate-limit migration and atomic counter SQL
+        run: |
+          python - <<'PY'
+          import sqlite3
+          db = sqlite3.connect(':memory:')
+          db.executescript(open('migrations/0010_api_rate_limits.sql', encoding='utf-8').read())
+          sql = 'INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END,window_start=excluded.window_start RETURNING count'
+          assert db.execute(sql, ('test-key', 10)).fetchone()[0] == 1
+          assert db.execute(sql, ('test-key', 10)).fetchone()[0] == 2
+          assert db.execute(sql, ('test-key', 11)).fetchone()[0] == 1
+          PY
       - name: Validate Worker build
         run: npx wrangler deploy --dry-run
