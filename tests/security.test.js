@@ -66,5 +66,16 @@ test('creator change requests reject invalid meeting weekdays before queuing',as
   const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',first_date:'2026-12-21',day:'Monday',time:'19:00',end_time:null,event_type:'series',end_date:null,cadence:'Weekly',format:'Learning',neighborhood:'Brooklyn',place_type:'Home',address:'',public_location:'Main St & First Ave',latitude:40.65,longitude:-73.95,timezone:'America/New_York',description:'',language:'English'};
   const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer private-test-token'},body:JSON.stringify({changes:{day:'Funday'}})}),creatorEnv(circle));
   assert.equal(response.status,400);
-  assert.match((await response.json()).error,/selected meeting day/i);
+  assert.match((await response.json()).error,/permitted weekday/i);
+});
+
+test('new circle submissions require bounded identity and contact fields',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({event_type:'series'})}),envWithRateCount());
+  assert.equal(response.status,400);
+  assert.match((await response.json()).error,/Farbrengen name/);
+});
+
+test('calendar preview requests are rate limited',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/calendar?lat=40&lon=-73'),envWithRateCount(31));
+  assert.equal(response.status,429);
 });
