@@ -247,9 +247,62 @@ async function completeUpload({ request, env, json }) {
   return json({ ok: true, mediaItemId, sizeBytes: object.size, status: "ready" }, 200);
 }
 
+
+async function listMediaItems({ request, env, json }) {
+  const nowIso = new Date().toISOString();
+  const account = await authenticatedAccount(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
+    return json({ error: "Hosted uploads and the media library are not enabled yet." }, 503);
+  }
+  const { results = [] } = await env.DB.prepare(
+    "SELECT id,display_name,content_type,size_bytes,visibility,status,created_at,completed_at " +
+    "FROM media_items WHERE account_id=? AND status='ready' ORDER BY created_at DESC LIMIT 100"
+  ).bind(account.id).all();
+  const quota = await env.DB.prepare(
+    "SELECT 2147483648 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) AS quota_bytes, " +
+    "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes"
+  ).bind(account.id, nowIso, account.id).first();
+  return json({
+    ok: true,
+    items: results,
+    quota: { totalBytes: quota?.quota_bytes || 2147483648, usedBytes: quota?.used_bytes || 0 }
+  });
+}
+
+async function streamMediaItem({ request, env, json }) {
+  const nowIso = new Date().toISOString();
+  const account = await authenticatedAccount(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
+    return json({ error: "Hosted media is not enabled yet." }, 503);
+  }
+  const id = new URL(request.url).pathname.split("/").pop();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Invalid media item." }, 400);
+  const item = await env.DB.prepare(
+    "SELECT object_key,display_name,content_type,size_bytes FROM media_items WHERE id=? AND account_id=? AND status='ready'"
+  ).bind(id, account.id).first();
+  if (!item) return json({ error: "Media item not found." }, 404);
+  const object = await env.MEDIA_BUCKET.get(item.object_key);
+  if (!object) return json({ error: "The stored media file is unavailable." }, 404);
+  const download = new URL(request.url).searchParams.get("download") === "1";
+  const safeName = item.display_name.replace(/[\r\n"\\]/g, "_").slice(0, 180) || "recording";
+  const headers = new Headers({
+    "Content-Type": item.content_type,
+    "Content-Length": String(item.size_bytes),
+    "Content-Disposition": (download ? "attachment" : "inline") + "; filename*=UTF-8''" + encodeURIComponent(safeName),
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Accept-Ranges": "none"
+  });
+  return new Response(object.body, { status: 200, headers });
+}
+
 export async function handleMediaUploadRoute(context) {
   const { request } = context;
   const url = new URL(request.url);
+  if (url.pathname === "/api/media/items" && request.method === "GET") return listMediaItems(context);
+  if (/^\/api\/media\/items\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && request.method === "GET") return streamMediaItem(context);
   if (url.pathname === "/api/media/uploads/intents" && request.method === "POST") return createUploadIntent(context);
   if (url.pathname === "/api/media/uploads/complete" && request.method === "POST") return completeUpload(context);
   return null;
