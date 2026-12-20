@@ -300,7 +300,21 @@ async function validHostToken(env,id,token){
 }
 
 async function admin(req,env){const configured=String(env.ADMIN_TOKEN||'').trim();const supplied=String(req.headers.get('authorization')||'').trim();if(!configured||!supplied.startsWith('Bearer '))return false;const expected=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(configured));const actual=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(supplied.slice(7)));const a=new Uint8Array(expected),b=new Uint8Array(actual);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0}
-export default {async fetch(req,env){const u=new URL(req.url);try{
+async function purgeExpiredRecords(env){
+ const cutoff="strftime('%Y-%m-%dT%H:%M:%fZ','now','-12 months')";
+ const statements=[
+  env.DB.prepare("DELETE FROM join_requests WHERE status IN ('approved','rejected') AND created_at < "+cutoff),
+  env.DB.prepare("DELETE FROM blog_posts WHERE status='rejected' AND created_at < "+cutoff),
+  env.DB.prepare("DELETE FROM circle_change_requests WHERE status IN ('approved','rejected') AND created_at < "+cutoff),
+  env.DB.prepare("DELETE FROM contact_messages WHERE status='resolved' AND created_at < "+cutoff),
+  env.DB.prepare("DELETE FROM admin_notifications WHERE created_at < "+cutoff+" AND (read_at IS NOT NULL OR type='email_delivery_failed')")
+ ];
+ await env.DB.batch(statements);
+}
+export default {async scheduled(_event,env,ctx){
+ const task=purgeExpiredRecords(env);
+ if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
+},async fetch(req,env){const u=new URL(req.url);try{
  if(u.pathname.startsWith('/api/')){const edgeLimited=await cloudflareApiRateLimit(req,env);if(edgeLimited)return edgeLimited;}
  if(req.method!=='GET'&&u.pathname.startsWith('/api/')){const origin=req.headers.get('origin'),fetchSite=req.headers.get('sec-fetch-site');if(origin){try{if(new URL(origin).origin!==u.origin)return json({error:'Cross-origin requests are not allowed.'},403)}catch{return json({error:'Invalid request origin.'},403)}}if(fetchSite==='cross-site')return json({error:'Cross-origin requests are not allowed.'},403)}
  let rateScope='',rateLimitCount=0;if(u.pathname.startsWith('/api/admin/')){rateScope='admin';rateLimitCount=30}else if(u.pathname.startsWith('/api/host/circles/')){rateScope='creator';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/location/intersections'){rateScope='intersection';rateLimitCount=12}else if(req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname)){rateScope=u.pathname.slice(5);rateLimitCount=6}else if(req.method==='GET'&&u.pathname==='/api/circles'){rateScope='public-circles-read';rateLimitCount=40}else if(req.method==='GET'&&u.pathname==='/api/calendar-export'){rateScope='calendar-export';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/calendar'){rateScope='calendar-preview';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/blog-posts'){rateScope='blog-read';rateLimitCount=40}if(rateScope&&!await rateLimit(req,env,rateScope,rateLimitCount))return json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
