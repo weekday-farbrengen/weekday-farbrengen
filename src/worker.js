@@ -260,6 +260,8 @@ async function cloudflareApiRateLimit(req,env){
 async function verifyTurnstile(req,env,hostname){
  const secret=String(env.TURNSTILE_SECRET||'').trim();
  if(!secret)return json({error:'Submission security is not configured. Please try again later.'},503);
+ const declared=Number(req.headers.get('content-length')||0);
+ if(declared>MAX_JSON_BODY_BYTES)return json({error:'Request body is too large.'},413);
  const contentType=String(req.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
  if(contentType!=='application/json')return null;
  let data;
