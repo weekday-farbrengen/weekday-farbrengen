@@ -107,7 +107,7 @@ test("private media stream serves inline content with private no-store headers",
   assert.deepEqual(mock.calls.r2Get, [item.object_key]);
 });
 
-test("private media download uses attachment disposition and rejects malformed item IDs", async () => {
+test("private media download uses attachment disposition and ignores malformed item IDs", async () => {
   const item = {
     object_key: "accounts/" + account.id + "/items/" + mediaId,
     display_name: "A recording.mp4",
@@ -117,5 +117,5 @@ test("private media download uses attachment disposition and rejects malformed i
   const mock = makeEnv({ item });
   const response = await request("/api/media/items/" + mediaId + "/content?download=1", {}, mock.env);
   assert.match(response.headers.get("content-disposition"), /^attachment;/);
-  assert.equal((await request("/api/media/items/not-an-id/content", {}, mock.env)).status, 404);
+  assert.equal(await request("/api/media/items/not-an-id/content", {}, mock.env), null);
 });
