@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { SESSION_COOKIE_NAME } from "../src/media/foundation.js";
+import { handleMediaUploadRoute } from "../src/media/uploads.js";
+
+const account = { id: "11111111-1111-4111-8111-111111111111", email_normalized: "tester@example.com" };
+const mediaId = "22222222-2222-4222-8222-222222222222";
+const session = "a".repeat(64);
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+}
+
+function makeEnv({ enabled = true, accountSignedIn = true, item = null, items = [] } = {}) {
+  const calls = { sql: [], r2Get: [] };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          calls.sql.push({ sql, values });
+          return {
+            first: async () => {
+              if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return accountSignedIn ? account : null;
+              if (sql.includes("SELECT 2147483648")) return { quota_bytes: 2147483648, used_bytes: 512 };
+              if (sql.includes("FROM media_items WHERE id=? AND account_id=?")) return item;
+              return null;
+            },
+            all: async () => ({ results: items })
+          };
+        }
+      };
+    }
+  };
+  const MEDIA_BUCKET = {
+    get: async key => {
+      calls.r2Get.push(key);
+      return { body: new Response("test recording").body };
+    }
+  };
+  return {
+    calls,
+    env: { DB, MEDIA_BUCKET, MEDIA_UPLOADS_ENABLED: enabled ? "true" : "false" }
+  };
+}
+
+async function request(path, { authenticated = true, headers = {} } = {}, env) {
+  const requestHeaders = new Headers(headers);
+  if (authenticated) requestHeaders.set("cookie", SESSION_COOKIE_NAME + "=" + session);
+  return handleMediaUploadRoute({
+    request: new Request("https://weekday-farbrengen.example" + path, { method: "GET", headers: requestHeaders }),
+    env,
+    json
+  });
+}
+
+test("media library and streaming routes reject anonymous callers", async () => {
+  const mock = makeEnv();
+  assert.equal((await request("/api/media/items", { authenticated: false }, mock.env)).status, 401);
+  assert.equal((await request("/api/media/items/" + mediaId + "/content", { authenticated: false }, mock.env)).status, 401);
+  assert.equal(mock.calls.r2Get.length, 0);
+});
+
+test("media library and streaming routes fail closed while hosted uploads are disabled", async () => {
+  const mock = makeEnv({ enabled: false });
+  assert.equal((await request("/api/media/items", {}, mock.env)).status, 503);
+  assert.equal((await request("/api/media/items/" + mediaId + "/content", {}, mock.env)).status, 503);
+  assert.equal(mock.calls.r2Get.length, 0);
+});
+
+test("media library lists only the signed-in account's ready items and reports its quota", async () => {
+  const items = [{ id: mediaId, display_name: "Recording.mp4", content_type: "video/mp4", size_bytes: 512, status: "ready" }];
+  const mock = makeEnv({ items });
+  const response = await request("/api/media/items", {}, mock.env);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.items, items);
+  assert.deepEqual(result.quota, { totalBytes: 2147483648, usedBytes: 512 });
+  const listQuery = mock.calls.sql.find(call => call.sql.includes("FROM media_items WHERE account_id=?"));
+  assert.ok(listQuery);
+  assert.deepEqual(listQuery.values, [account.id]);
+});
+
+test("private media stream verifies account ownership before reading R2", async () => {
+  const mock = makeEnv({ item: null });
+  const response = await request("/api/media/items/" + mediaId + "/content", {}, mock.env);
+  assert.equal(response.status, 404);
+  assert.equal(mock.calls.r2Get.length, 0);
+  const itemQuery = mock.calls.sql.find(call => call.sql.includes("FROM media_items WHERE id=? AND account_id=?"));
+  assert.deepEqual(itemQuery.values, [mediaId, account.id]);
+});
+
+test("private media stream serves inline content with private no-store headers", async () => {
+  const item = {
+    object_key: "accounts/" + account.id + "/items/" + mediaId,
+    display_name: "Recording.mp4",
+    content_type: "video/mp4",
+    size_bytes: 14
+  };
+  const mock = makeEnv({ item });
+  const response = await request("/api/media/items/" + mediaId + "/content", {}, mock.env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "video/mp4");
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("content-disposition"), "inline; filename*=UTF-8''Recording.mp4");
+  assert.equal(await response.text(), "test recording");
+  assert.deepEqual(mock.calls.r2Get, [item.object_key]);
+});
+
+test("private media download uses attachment disposition and rejects malformed item IDs", async () => {
+  const item = {
+    object_key: "accounts/" + account.id + "/items/" + mediaId,
+    display_name: "A recording.mp4",
+    content_type: "video/mp4",
+    size_bytes: 14
+  };
+  const mock = makeEnv({ item });
+  const response = await request("/api/media/items/" + mediaId + "/content?download=1", {}, mock.env);
+  assert.match(response.headers.get("content-disposition"), /^attachment;/);
+  assert.equal((await request("/api/media/items/not-an-id/content", {}, mock.env)).status, 404);
+});
