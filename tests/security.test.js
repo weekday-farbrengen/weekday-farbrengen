@@ -183,3 +183,22 @@ test('join requests notify the circle host and approved requests receive the pri
     globalThis.fetch=originalFetch;
   }
 });
+
+ 
+test('failed email delivery creates an admin diagnostic alert and returns failure status',async()=>{
+ const records=[];
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(JSON.stringify({name:'validation_error'}),{status:422,headers:{'content-type':'application/json'}});
+ const circle={id:'circle-1',name:'Test Circle',host_name:'Host',host_email:'host@example.com'};
+ const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;return null},async run(){records.push({sql,args:this.args});return {meta:{changes:1}}}}}};
+ const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},RESEND_API_KEY:'test-key',NOTIFICATION_FROM:'Weekday Farbrengen <hello@example.com>'};
+ try{
+  const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Applicant',email:'applicant@example.com',message:'Please let me join.'})}),env);
+  assert.equal(response.status,201);
+  const result=await response.json();
+  assert.deepEqual(result.email_status,{applicant:'failed',host:'failed'});
+  const failures=records.filter(x=>x.sql.includes('INSERT INTO admin_notifications')&&x.args?.[1]==='email_delivery_failed');
+  assert.equal(failures.length,2);
+  assert.ok(failures.every(x=>x.args[3].includes('HTTP 422')));
+ }finally{globalThis.fetch=originalFetch}
+});
