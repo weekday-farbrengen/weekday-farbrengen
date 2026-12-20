@@ -32,10 +32,7 @@ async function loadAdminPanel(){
    if(!valid)throw Error('Use real calendar dates in YYYY-MM-DD format, one per line.');
    await api('/api/admin/settings',{method:'POST',headers,body:JSON.stringify({excluded_dates:dates,allow_motzaei:$('#allow-motzaei').checked})});
   },'Settings saved.');
- }catch(e){
-  try{const check=await api('/api/admin-diagnostic',{headers:{authorization:'Bearer '+token}});panel.textContent=e.message+' Diagnostic: '+JSON.stringify(check)}
-  catch(checkError){panel.textContent=e.message+' Diagnostic request also failed: '+checkError.message}
- }
+ }catch(e){panel.textContent=e.message+' Check the token and try again.'}
 }
 $('#admin-load').onclick=loadAdminPanel;
 $('#admin-logout').onclick=()=>{ $('#admin-token').value=''; $('#admin-panel').textContent=''; $('#admin-login').hidden=false; $('#admin-dashboard').hidden=true; };

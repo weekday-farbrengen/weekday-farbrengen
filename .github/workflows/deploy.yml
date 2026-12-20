@@ -17,15 +17,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --ignore-scripts
+
+      - name: Verify application before production changes
+        run: |
+          node --check src/worker.js
+          node --check public/admin.js
+          npm test
+          npm audit --audit-level=high
 
       - name: Apply remote D1 migrations
         run: npx wrangler d1 migrations apply weekday-farbrengen-db --remote

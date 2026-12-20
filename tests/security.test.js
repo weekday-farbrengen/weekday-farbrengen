@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import worker from '../src/worker.js';
+
+function envWithRateCount(count=1){
+  const db={prepare(sql){return {bind(){return this},async first(){return {count}},async run(){return {meta:{changes:1}}}}}};
+  return {DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+}
+
+test('API responses include baseline security headers',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json','content-length':'70000'},body:'{}'}),envWithRateCount());
+  assert.equal(response.status,413);
+  assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+  assert.equal(response.headers.get('x-frame-options'),'DENY');
+  assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
+});
+
+test('public submission endpoints reject oversized request bodies',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json','content-length':'70000'},body:'{}'}),envWithRateCount());
+  assert.equal(response.status,413);
+  assert.deepEqual(await response.json(),{error:'Request body is too large.'});
+});
+
+test('streamed request bodies are capped even without Content-Length',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({message:'x'.repeat(70000)})}),envWithRateCount());
+  assert.equal(response.status,413);
+});
+
+test('public submission endpoints are rate limited',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({})}),envWithRateCount(7));
+  assert.equal(response.status,429);
+  assert.equal(response.headers.get('retry-after'),'60');
+});
+
+test('JSON endpoints reject simple cross-origin content types',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'text/plain'},body:'{}'}),envWithRateCount());
+  assert.equal(response.status,415);
+});
+
+test('admin diagnostic endpoint is no longer exposed',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/admin-diagnostic'),envWithRateCount());
+  assert.equal(response.status,404);
+});
+
+test('internal exception messages are not returned to clients',async()=>{
+  const env=envWithRateCount();
+  env.DB.prepare=()=>{throw new Error('sensitive internal database detail')};
+  const response=await worker.fetch(new Request('https://example.test/api/calendar-export'),env);
+  assert.equal(response.status,500);
+  assert.deepEqual(await response.json(),{error:'Server error.'});
+});
+
+function creatorEnv(circle,expectedToken){
+  const expectedHash=createHash('sha256').update(expectedToken).digest('hex');
+  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=? AND host_token_hash=?'))return this.args[0]===circle.id&&this.args[1]===expectedHash?circle:null;return null},async run(){return {meta:{changes:1}}}}}};
+  return {DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+}
+
+test('creator management token can be sent in Authorization header without URL query token',async()=>{
+  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'pending'};
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{headers:{authorization:'Bearer private-test-token'}}),creatorEnv(circle,'private-test-token'));
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).circle.id,'circle-1');
+});
+
+test('creator change requests reject invalid meeting weekdays before queuing',async()=>{
+  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',first_date:'2026-12-21',day:'Monday',time:'19:00',end_time:null,event_type:'series',end_date:null,cadence:'Weekly',format:'Learning',neighborhood:'Brooklyn',place_type:'Home',address:'',public_location:'Main St & First Ave',latitude:40.65,longitude:-73.95,timezone:'America/New_York',description:'',language:'English'};
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer private-test-token'},body:JSON.stringify({changes:{day:'Funday'}})}),creatorEnv(circle,'private-test-token'));
+  assert.equal(response.status,400);
+  assert.match((await response.json()).error,/permitted weekday/i);
+});
+
+test('new circle submissions require bounded identity and contact fields',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({event_type:'series'})}),envWithRateCount());
+  assert.equal(response.status,400);
+  assert.match((await response.json()).error,/Farbrengen name/);
+});
+
+test('calendar preview requests are rate limited',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/calendar?lat=40&lon=-73'),envWithRateCount(31));
+  assert.equal(response.status,429);
+});
+
+test('mutating API requests reject foreign origins',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json',origin:'https://attacker.example'},body:JSON.stringify({})}),envWithRateCount());
+  assert.equal(response.status,403);
+});
+
+test('mutating API requests accept same-origin browser requests',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.test'},body:JSON.stringify({})}),envWithRateCount());
+  assert.equal(response.status,400);
+});
+
+test('valid circle creation returns a fragment-only creator link without exposing the token in JSON',async()=>{
+  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};return null},async run(){return {meta:{changes:1}}}}}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+  const payload={name:'Test Circle',host_name:'Test Host',email:'host@example.com',neighborhood:'Brooklyn, NY',place_type:'Home',format:'Learning',public_location:'Church Avenue & Flatbush Avenue',latitude:40.65,longitude:-73.95,timezone:'America/New_York',first_date:'2026-12-21',day:'Monday',time:'19:00',event_type:'series',cadence:'Weekly',audience:'Men',description:'',language:'',mashpia:''};
+  const response=await worker.fetch(new Request('https://example.test/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),env);
+  assert.equal(response.status,201);
+  const result=await response.json();
+  assert.match(result.manage_url,/#token=/);
+  assert.doesNotMatch(result.manage_url,/\?[^#]*token=/);
+  assert.equal(Object.hasOwn(result,'management_token'),false);
+});
+
+test('calendar preview rejects impossible Gregorian dates',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/calendar?lat=40&lon=-73&date=2026-02-30'),envWithRateCount());
+  assert.equal(response.status,400);
+});
+
+test('join requests accept ordinary valid email addresses containing s',async()=>{
+  const circle={id:'circle-1',name:'Test Circle',host_name:'Host',host_email:'host@example.com'};
+  const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;return null},async run(){return {meta:{changes:1}}}}}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+  const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Host',email:'host@example.com',message:'Please let me join.'})}),env);
+  assert.equal(response.status,201);
+});
+
+test('malformed JSON is rejected with a client error',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:'{bad json'}),envWithRateCount());
+  assert.equal(response.status,400);
+  assert.deepEqual(await response.json(),{error:'Invalid JSON request body.'});
+});
+
+test('admin overview requires bearer authentication',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/admin/overview'),envWithRateCount());
+  assert.equal(response.status,401);
+});
+
+
+test('legacy creator management links with query-string tokens remain valid',async()=>{
+  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'pending'};
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1?token=legacy-private-token'),creatorEnv(circle,'legacy-private-token'));
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).circle.id,'circle-1');
+});
+
+test('legacy creator POST bodies with tokens remain valid during link transition',async()=>{
+  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'pending'};
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{
+    method:'POST',
+    headers:{'content-type':'application/json'},
+    body:JSON.stringify({token:'legacy-private-token',changes:{}})
+  }),creatorEnv(circle,'legacy-private-token'));
+  assert.equal(response.status,400);
+  assert.match((await response.json()).error,/No changes were entered/);
+});
+
+test('creator management rejects a token that does not match the stored hash',async()=>{
+  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'pending'};
+  const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{headers:{authorization:'Bearer wrong-token'}}),creatorEnv(circle,'correct-token'));
+  assert.equal(response.status,403);
+});
