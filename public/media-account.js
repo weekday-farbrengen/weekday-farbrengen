@@ -118,7 +118,7 @@ uploadForm?.addEventListener("submit",async event=>{
   event.preventDefault();
   const file=document.getElementById("media-file").files[0];
   if(!file)return;
-  if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 250 MB.";return}
+  if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 100 MB.";return}
   const type=file.type.toLowerCase();
   if(!["audio/mpeg","audio/mp4","audio/webm","audio/wav","audio/x-wav","video/mp4","video/webm","video/quicktime"].includes(type)){uploadStatus.textContent="This audio or video format is not supported.";return}
   uploadButton.disabled=true;
