@@ -423,3 +423,19 @@ Operational interpretation:
 - Combined Preview test results now user-confirmed: browser upload completes to the isolated test R2 bucket; the recording appears in the private library; playback works; and download works.
 - This is an end-to-end functional verification of the tested hosted-media upload/library/playback/download path in the Preview environment for a small disposable recording. It does not establish production readiness, behavior for large files, quota enforcement, payment/billing, archive lifecycle, or cross-account privacy isolation.
 - Keep Production untouched. PR #35 remains unmerged unless the user separately authorizes a review/merge.
+
+
+### 2026-12-21 — Two-account hosted-media privacy test added; live isolation still pending
+
+- User confirmed that sign-in emails to the Resend account's own email address arrive, while a different recipient fails with Resend HTTP 403. The current default Resend sender is therefore usable for the account owner's development testing but is not yet configured for arbitrary recipients. No custom sending domain is owned/configured at this time; do not purchase one solely for this test without a separate decision.
+- Source review of `src/media/uploads.js` found account scoping in the library query (`WHERE account_id=?`) and in playback/download lookup (`WHERE id=? AND account_id=? AND status='ready'`). The media object key is also namespaced by account ID. Existing unit tests covered ownership query constraints but did not exercise two distinct authenticated accounts in one route-level scenario.
+- Added a two-account route test to `tests/media-library.test.js` on `feature/hosted-media-library`, commit `32bf6e9455719a128c81919f87f69dbc3d3c2ea4`:
+  - Account A sees its own recording.
+  - Account B, using a separate valid session, receives an empty library.
+  - Account B receives 404 when attempting playback or download using Account A's media ID.
+  - The denied Account B requests do not trigger an R2 object read.
+  - Account A retains playback access after the denied attempts.
+- The test uses a two-account D1/R2 test double and the real route handlers; it does not add a test-only authentication bypass or modify production authentication.
+- **Validation limitation:** GitHub reported no workflow runs or commit status checks for this test commit, and the test suite has not yet been executed in a local checkout. Treat this as test coverage added, not as a passing test result.
+- **Live verification still required:** authenticate a genuinely separate second account in the Preview Worker and repeat library/playback/download checks. Until Resend is configured with a verified sender domain (or another legitimate second-account authentication method is provided), this live two-account test remains blocked. Do not bypass email verification, expose session tokens, or weaken authorization.
+- Scope: only `tests/media-library.test.js` on `feature/hosted-media-library` was changed by the test commit. No application route, authentication behavior, R2 bucket, D1 database, Production setting/deployment, PR merge, or Production data was changed.
