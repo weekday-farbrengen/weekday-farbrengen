@@ -512,3 +512,21 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - Relay requires a separate always-available VPS (not a Cloudflare Worker), public WebRTC connectivity, FFmpeg, monitoring, and potentially TURN. At 3.5 Mbps, one 2-hour relay-to-Mux stream transfers approximately 3.15 GB; four broadcasts approximately 12.6 GB before overhead/TURN.
 - Recommendation: credible proof-of-concept candidate, but not proven cheaper overall until VPS/TURN costs and codec/CPU behavior are measured. No provider selected. No Mux account/credentials, VPS, DNS, Worker secret, application code, D1 migration, R2 setting, Production/Staging resource, or deployment was created/changed.
 - Updated docs/hosted-recording-architecture.md on feature/hosted-media-library with Section 14 detailing the alternative, security, codec, pricing, operational risks, and proof-of-concept gates.
+
+
+### 2026-12-21 — Preferred live-streaming candidate: RealtimeKit → Mux → R2
+
+- Researched Cloudflare RealtimeKit as a browser-native host layer, Mux as the viewer delivery layer, and R2 as the permanent recording destination. This avoids Cloudflare Stream and its per-viewer-minute delivery charges; it also removes the separate VPS/MediaMTX/FFmpeg relay from the earlier Section 14 proposal.
+- Documented as the preferred proof-of-concept candidate in `docs/hosted-recording-architecture.md` Section 15 on `feature/hosted-media-library`.
+- Technical basis: RealtimeKit's meeting recording configuration exposes both an RTMP live-stream target and external `storage_config`; Cloudflare's recording guide lists R2 as a supported destination. Mux accepts RTMP/RTMPS and serves HLS playback. The combined RTMP+R2 workflow has not yet been end-to-end tested.
+- Pricing model for four 2-hour 720p broadcasts/month (480 minutes), one host, 100 viewers watching each event in full:
+  - RealtimeKit host participant minutes: within 10,000 monthly included minutes.
+  - RealtimeKit export: 100 minutes included, then $0.010/min; estimated $3.80 if combined recording+RTMP counts once, budget $7.60 if metered as two separate outputs pending confirmation.
+  - Mux live input: approximately $12 at $0.025/min.
+  - Mux delivery: 48,000 viewer-minutes, within 100,000 monthly free minutes.
+  - Mux storage: up to $1.15 for a full month if the 480-minute asset remains stored; plan to delete after R2 verification.
+  - Mux pay-as-you-go includes a $20 monthly usage credit; at this usage it may offset the estimated Mux charges if not consumed by other usage.
+  - R2: approximately 12.6 GB for four 2-hour files at 3.5 Mbps; approximately $0.19/month gross at $0.015/GB-month before the 10 GB-month free allowance.
+- Complexity: Worker lifecycle/auth 3/5; host SDK/mobile experience 4/5; RTMP export 3/5; R2 direct recording/import and quota integration 4/5; Mux playback/access 3/5; monitoring/cleanup 3/5.
+- Key unverified items: combined RealtimeKit recording-to-R2 plus RTMP output behavior; whether billing counts one or two export minutes; R2 S3-compatible endpoint/credential/path and recording completion webhook; actual Mux temporary asset deletion/prorated storage; mobile browser stability; quota-safe import into the existing hosted library.
+- No RealtimeKit app, Mux account, API keys, R2 bucket, Worker secret, D1 migration, application code, deployment, Production setting, or paid service was created or changed. No Production rollout authorized.
