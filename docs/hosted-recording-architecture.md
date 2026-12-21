@@ -167,3 +167,48 @@ Hosted mode must not launch until all of the following pass: account isolation t
 5. Do not mark the hosted recording ready until the R2 object is verified and the library metadata is committed.
 6. Test real host and viewer devices, host disconnect/reconnect behavior, browser tab/background/screen-lock behavior, upload interruption/retry, quota exhaustion, and account isolation in Preview.
 7. Confirm current Cloudflare WebRTC billing and R2 rates before launch. No production live input or deployment without explicit approval.
+
+## 14. Alternative live delivery research — MediaMTX relay + Mux
+
+**Status:** Feasibility research only. No MediaMTX server, Mux account, API key, Worker secret, DNS record, or live-stream integration has been created. This is an alternative to the Cloudflare Stream WebRTC delivery design in Section 13; the two are not deployed together.
+
+### Proposed data path
+
+- The host remains on the Weekday Farbrengen page. The browser captures camera/microphone and publishes using WebRTC to a dedicated MediaMTX relay server.
+- MediaMTX exposes the incoming stream locally over RTSP. A server-side FFmpeg process reads that stream and pushes RTMP/RTMPS to Mux's ingest endpoint.
+- Mux delivers adaptive HLS playback to viewers embedded on the Weekday Farbrengen viewer page.
+- In parallel, the host browser records locally using MediaRecorder and uploads the finished recording to the existing private R2 hosted-media library. Mux must not be treated as the permanent library of record.
+- The Weekday Farbrengen Worker remains responsible for account/session authorization, broadcast lifecycle, short-lived relay publish authorization, signed Mux viewer playback tokens, and R2 upload authorization. It does not carry media packets.
+
+MediaMTX documents browser WebRTC publishing and RTSP reading; FFmpeg documents RTSP input and RTMP output. Mux documents RTMP/RTMPS ingest and HLS playback. Mux does not accept direct WebRTC ingest. This makes the relay chain technically feasible using supported protocols, but a complete browser-to-Mux end-to-end test has not been performed.
+
+### Relay requirements and risks
+
+- MediaMTX + FFmpeg require a continuously available server process with public WebRTC connectivity. This is a separate VPS/compute service, not a Cloudflare Worker. Cloudflare Worker routes should not be used as the media relay.
+- The browser publisher should negotiate H.264 video where supported. MediaMTX WebRTC supports H.264 and Opus; Mux's recommended RTMP input is H.264 video + AAC audio. FFmpeg will likely need to transcode Opus audio to AAC. If the browser negotiates VP8 instead of H.264, FFmpeg must also transcode video to H.264, increasing CPU requirements and risk.
+- Target initial output: 720p, 30 fps, H.264 Main, AAC audio, 2-second keyframes, around 3.5 Mbps video bitrate. Validate actual Android Chrome codec negotiation, audio synchronization, CPU use, reconnects, and stream stability before adopting this profile.
+- A TURN relay may be needed for restrictive mobile/carrier/firewall networks. Its traffic and availability are additional costs/operational responsibilities.
+- Use MediaMTX external HTTP/JWT authentication for publish authorization. The Worker should issue a short-lived, broadcast-specific credential; never expose the Mux RTMP stream key to the browser. The relay should only publish a stream after an authenticated host session and should stop FFmpeg when that broadcast ends.
+- Mux viewer playback should use signed playback policy and short-lived JWTs minted server-side after Weekday Farbrengen viewer authorization. Do not use a public playback ID for private broadcasts.
+- Mux standard live latency is typically 25–30 seconds; reduced latency is around 12–20 seconds; low-latency mode can be around 5 seconds but varies. This is less suitable for interactive back-and-forth than Cloudflare WebRTC.
+- The host browser still must remain active for local recording and the R2 upload. Screen lock, app switching, browser suspension, and connection loss remain risks. Preserve local recovery until R2 checksum/size verification succeeds.
+
+### Mux charges and R2-only library concern
+
+At the currently published pay-as-you-go rates for 720p Plus live video:
+
+- Input starts at $0.025 per broadcast minute.
+- Storage starts at $0.0024 per stored minute per month.
+- The first 100,000 delivered minutes each month are free.
+- Pay-as-you-go includes a $20 monthly usage credit.
+- Mux automatically creates an on-demand asset when a live stream starts; each broadcast session can create another asset. Therefore, this design can create a second recording at Mux even though R2 is intended to be the permanent library.
+
+Illustrative estimate: four 2-hour broadcasts per month = 480 input minutes, about $12.00 in 720p Plus input, and about $1.15/month of storage for 480 minutes retained for a full month, before delivery (assuming delivery remains within the 100,000-minute free allowance). The $20 monthly usage credit may offset these Mux charges, subject to the account's actual billing terms and any other usage. If Mux assets are deleted after the R2 copy is verified, storage should be prorated; deletion timing and actual billing behavior must be tested. Do not assume that Mux recording can be disabled until the API behavior is confirmed.
+
+Relay hosting, bandwidth, backups, monitoring, and any TURN service are separate from Mux charges. As a rough traffic illustration, one 3.5 Mbps 2-hour broadcast sent from the relay to Mux transfers about 3.15 GB; four such broadcasts transfer about 12.6 GB, excluding protocol overhead and any TURN relay traffic. A real VPS quote and measured codec/CPU test are required before estimating monthly relay cost.
+
+### Recommendation and decision gate
+
+This is a credible alternative if the goal is to keep the host browser-based while using Mux's 100,000 free monthly delivery minutes. It is not yet proven to be cheaper overall: the fixed relay/VPS cost, input, duplicate Mux recording storage, TURN, and engineering/maintenance must be included. Mux's free delivery allowance does not mean free live input or free relay infrastructure.
+
+Before selecting it, build a disposable proof of concept outside Production and verify: browser WebRTC publish → MediaMTX → FFmpeg → Mux RTMP ingest → signed embedded playback; 720p H.264/AAC output; Android Chrome; restrictive-network/TURN behavior; reconnect and stop lifecycle; signed viewer access; Mux asset cleanup after R2 verification; and measured relay CPU/bandwidth. Do not provision paid infrastructure or create Mux credentials without an explicit separate approval. No Production or Staging deployment, D1 migration, or R2 configuration change is authorized by this research.
