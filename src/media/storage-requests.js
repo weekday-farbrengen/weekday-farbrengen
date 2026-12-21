@@ -113,16 +113,16 @@ export async function handleMediaStorageAdminRoute({ request, env, json, body, s
       "WHERE id=? AND status='approved' AND reviewed_by=?"
     ).bind(crypto.randomUUID(), STORAGE_INCREMENT_BYTES, nowIso, id, reviewMarker));
   }
-  statements.push(env.DB.prepare(
-    "INSERT INTO media_audit_log(id,account_id,actor_type,actor_id,action,target_type,target_id,outcome,metadata_json,created_at) " +
-    "VALUES(?,?,'admin','admin',?,'storage_request',?,'success','{}',?)"
-  ).bind(crypto.randomUUID(), pending.account_id, "storage.request." + data.status, id, nowIso));
-
   const results = await env.DB.batch(statements);
   if (!results[0]?.meta?.changes) return json({ error: "Pending storage request not found or already reviewed." }, 404);
   if (data.status === "approved" && !results[1]?.meta?.changes) {
     return json({ error: "The request was reviewed, but the storage grant could not be confirmed. Contact the administrator." }, 500);
   }
+
+  await env.DB.prepare(
+    "INSERT INTO media_audit_log(id,account_id,actor_type,actor_id,action,target_type,target_id,outcome,metadata_json,created_at) " +
+    "VALUES(?,?,'admin','admin',?,'storage_request',?,'success','{}',?)"
+  ).bind(crypto.randomUUID(), pending.account_id, "storage.request." + data.status, id, nowIso).run();
 
   let emailSent = false;
   if (typeof sendEmail === "function") {
