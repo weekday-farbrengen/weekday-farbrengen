@@ -448,3 +448,13 @@ Operational interpretation:
 - The passing `npm test` step executed the newly added two-account route-level test in `tests/media-library.test.js`. This confirms the automated test assertions pass for Account A/Account B library isolation, 404 denial of cross-account playback/download, no R2 read on denied requests, and continued Account A playback.
 - This is automated route-level evidence using test doubles, not a live two-browser/two-real-account verification. The latter remains pending because Resend's default sandbox sender rejects recipients other than the Resend account email with HTTP 403; a verified sending domain or another legitimate authentication path is still needed.
 - No application code, Worker configuration, R2/D1 resource, Production setting, deployment, or PR merge was changed to obtain this CI result. PR #35 remains open and unmerged; Production remains untouched.
+
+
+### 2026-12-21 — Section 1 security controls and dependency lockfile rechecked
+
+- Re-reviewed the current organization repository `main` source after confirming Security Section 1 was merged in PR #3.
+- Confirmed `package-lock.json` exists on `main`; the Security Checks workflow installs with `npm ci --ignore-scripts` and runs `npm audit --audit-level=high`. This resolves the earlier PR #3 note that no lockfile was committed at that time.
+- Current Worker source includes the Cloudflare API rate-limiter binding (when configured), D1 per-IP/per-route rate limits, Turnstile verification for public submissions, a streamed 64 KB JSON body cap, JSON content-type enforcement, cross-origin mutation rejection, and baseline security headers.
+- Content Security Policy remains **report-only**. Do not switch it to enforcement until actual violation reports have been reviewed against the site's required scripts, styles, embeds, maps, and media behavior.
+- Latest verified Security Checks run for PR #35 head commit `32bf6e9` passed dependency installation, high-severity dependency audit, syntax checks, test suite, migration/schema validation, and Wrangler dry-run. This is CI evidence, not a live Production security test.
+- No application code, Worker configuration, Cloudflare resources/secrets, Production settings, migrations, or deployments were changed during this review. PR #35 remains open and unmerged.
