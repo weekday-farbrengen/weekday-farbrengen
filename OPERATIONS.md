@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-21 (updated after hosted-media Preview upload test)
+**Last reviewed:** 2026-12-21 (updated after two-account privacy test passed in GitHub Actions)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -439,3 +439,12 @@ Operational interpretation:
 - **Validation limitation:** GitHub reported no workflow runs or commit status checks for this test commit, and the test suite has not yet been executed in a local checkout. Treat this as test coverage added, not as a passing test result.
 - **Live verification still required:** authenticate a genuinely separate second account in the Preview Worker and repeat library/playback/download checks. Until Resend is configured with a verified sender domain (or another legitimate second-account authentication method is provided), this live two-account test remains blocked. Do not bypass email verification, expose session tokens, or weaken authorization.
 - Scope: only `tests/media-library.test.js` on `feature/hosted-media-library` was changed by the test commit. No application route, authentication behavior, R2 bucket, D1 database, Production setting/deployment, PR merge, or Production data was changed.
+
+
+### 2026-12-21 — Two-account hosted-media privacy test passed in CI
+
+- GitHub Actions run for commit `32bf6e9455719a128c81919f87f69dbc3d3c2ea4` completed successfully: [Security checks run 50797344570](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/50797344570).
+- The workflow's single `security-checks` job completed with conclusion `success`. Its steps all passed: dependency installation, `npm audit --audit-level=high`, JavaScript syntax checks, `npm test`, rate-limit/hosted-media migration validation, hosted-media schema validation, and Wrangler dry-run build.
+- The passing `npm test` step executed the newly added two-account route-level test in `tests/media-library.test.js`. This confirms the automated test assertions pass for Account A/Account B library isolation, 404 denial of cross-account playback/download, no R2 read on denied requests, and continued Account A playback.
+- This is automated route-level evidence using test doubles, not a live two-browser/two-real-account verification. The latter remains pending because Resend's default sandbox sender rejects recipients other than the Resend account email with HTTP 403; a verified sending domain or another legitimate authentication path is still needed.
+- No application code, Worker configuration, R2/D1 resource, Production setting, deployment, or PR merge was changed to obtain this CI result. PR #35 remains open and unmerged; Production remains untouched.
