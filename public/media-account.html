@@ -48,6 +48,16 @@
   <p id="media-upload-status" role="status" aria-live="polite"></p>
   <h3>Your media library</h3>
   <p id="media-quota"></p>
+  <section id="media-storage-request-panel" class="record-result">
+    <h4>Need more storage?</h4>
+    <p>You can ask an administrator to approve an additional 2 GiB. Requests are reviewed manually; submitting one does not automatically increase your limit.</p>
+    <form id="media-storage-request-form">
+      <label for="media-storage-reason">What do you need the additional space for?</label>
+      <textarea id="media-storage-reason" rows="3" minlength="10" maxlength="500" required></textarea>
+      <button id="media-storage-request-button" class="btn outline" type="submit">Request an additional 2 GiB</button>
+    </form>
+    <p id="media-storage-request-status" role="status" aria-live="polite"></p>
+  </section>
   <div id="media-library-list" aria-live="polite"></div>
 </div>
 <button id="media-logout" class="btn outline" type="button">Sign out</button>
