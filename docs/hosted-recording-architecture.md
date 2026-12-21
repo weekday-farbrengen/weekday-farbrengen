@@ -212,3 +212,109 @@ Relay hosting, bandwidth, backups, monitoring, and any TURN service are separate
 This is a credible alternative if the goal is to keep the host browser-based while using Mux's 100,000 free monthly delivery minutes. It is not yet proven to be cheaper overall: the fixed relay/VPS cost, input, duplicate Mux recording storage, TURN, and engineering/maintenance must be included. Mux's free delivery allowance does not mean free live input or free relay infrastructure.
 
 Before selecting it, build a disposable proof of concept outside Production and verify: browser WebRTC publish → MediaMTX → FFmpeg → Mux RTMP ingest → signed embedded playback; 720p H.264/AAC output; Android Chrome; restrictive-network/TURN behavior; reconnect and stop lifecycle; signed viewer access; Mux asset cleanup after R2 verification; and measured relay CPU/bandwidth. Do not provision paid infrastructure or create Mux credentials without an explicit separate approval. No Production or Staging deployment, D1 migration, or R2 configuration change is authorized by this research.
+
+
+## 15. Preferred live-streaming candidate — RealtimeKit browser host → Mux playback → R2 archive
+
+**Status:** Preferred architecture candidate for a proof of concept; not implemented, provisioned, or deployed. This section supersedes Sections 13 and 14 as the current preferred direction for evaluation. Those sections remain useful records of alternatives. No Cloudflare Stream product is required in this design.
+
+### Decision and media path
+
+1. The host opens a Weekday Farbrengen host page and grants camera/microphone access.
+2. The Weekday Farbrengen Worker authenticates the host, creates a RealtimeKit meeting, and adds the host with a publisher role. The browser receives only a short-lived RealtimeKit participant token.
+3. RealtimeKit routes the host's browser media. The meeting recording configuration directs:
+   - a live RTMP output to a Mux Live Stream; and
+   - the recording file to the private R2 bucket using RealtimeKit's supported external storage configuration.
+4. Mux transcodes and delivers adaptive HLS playback. Viewers stay on Weekday Farbrengen; they do not join the RealtimeKit meeting.
+5. Mux's live playback ID is exposed only through the site's authorized viewer API. Use signed playback policy/tokens for private events; never expose the Mux stream key.
+6. When the event ends, RealtimeKit's recording-completed event and Mux's live-stream/asset webhooks notify the Worker. The Worker verifies the R2 object (expected path, size, media type, checksum where available), associates it with the correct account and broadcast in D1, and marks it ready only after verification.
+7. Once R2 is verified and playback/asset lifecycle is complete, delete the temporary Mux VOD asset if it is not intended to remain in Mux. R2 remains the permanent Weekday Farbrengen library of record.
+
+The Cloudflare RealtimeKit meeting API exposes both `live_streaming_config.rtmp_url` and `storage_config` in its recording configuration. Its recording guide explicitly supports R2 as an external storage destination. Mux accepts RTMP/RTMPS ingest and provides HLS playback. These documented components make the path plausible without a separate VPS/MediaMTX/FFmpeg relay, but the combined RTMP-plus-R2 recording workflow still needs an end-to-end test.
+
+### Why this is preferred over the earlier alternatives
+
+- No Cloudflare Stream live-delivery minutes and no Stream simulcast-delivery charge.
+- No separate always-on VPS, MediaMTX service, or FFmpeg relay to maintain.
+- Host broadcasts from the Weekday Farbrengen page rather than requiring OBS or a separate phone app.
+- Mux handles one-to-many viewer delivery; viewers do not consume RealtimeKit participant minutes.
+- RealtimeKit can send the recording to the R2 bucket directly, avoiding a large browser upload and avoiding a long-lived duplicate Mux archive after verification.
+- The architecture keeps the existing Worker/D1/R2 account, quota, access, audit, and library rules.
+
+### Important qualifications and launch gates
+
+- RealtimeKit's documented export price groups recording, RTMP, and HLS export at $0.010/min after 100 included export minutes/month. It is not yet verified whether simultaneous recording-to-R2 plus RTMP output is metered once per meeting minute or as separate exports. Budget a range until the first real billable test confirms the meter.
+- RealtimeKit recording configuration supports an external storage destination, including R2, but the exact R2 endpoint, credentials, path, filename, permissions, completion callback, and checksum workflow must be tested. Use a dedicated R2 API token restricted to the test/target bucket; never place its credentials in browser code or logs.
+- A bucket-scoped R2 token does not itself provide per-account object-prefix isolation. The Worker must generate unpredictable per-broadcast paths, validate webhook-to-broadcast association, and keep the bucket private. RealtimeKit's write credential is a service credential and should be rotated if exposed.
+- The Worker must not return the Mux stream key or RealtimeKit management token to the browser. Create the Mux Live Stream server-side; use a server-held RTMP URL/key in the RealtimeKit meeting configuration. The browser gets only its RealtimeKit participant token and the public/authorized viewer state.
+- Test Mux signed playback and ensure a private broadcast cannot be watched using an unauthenticated/public playback policy.
+- Mux creates an on-demand asset for a live stream when broadcasting begins. Confirm the asset is complete, confirm R2 is verified, then delete the Mux asset if R2 is the only intended permanent copy. Verify deletion and actual prorated storage billing.
+- Mux standard HLS latency is typically 20+ seconds; low-latency LL-HLS can be about 4–7 seconds, varying by network and location. This is suitable for a one-to-many talk, not a real-time two-way conversation with viewers.
+- Confirm RealtimeKit's current service availability, limits, supported browser/device matrix, recording duration, and support posture before production use.
+- The current hosted-media upload implementation in PR #35 is limited to 100 MiB per file. This direct RealtimeKit-to-R2 path may avoid the browser upload limit for live recordings, but the resulting R2 object still needs to fit the account's quota and library metadata rules. Do not silently bypass quota reservations or account ownership checks.
+- RealtimeKit's direct recording-to-R2 flow is not yet integrated with the hosted library. Implement a safe import/verification path or use a dedicated ingestion bucket/prefix and an idempotent Worker job before users can rely on it.
+- Keep a local/independent fallback recording plan for failed recording export or R2 upload; a live stream being viewable does not prove the archive was saved.
+
+### Cost model — illustrative monthly usage
+
+Assumptions: four broadcasts/month, each two hours (480 total broadcast minutes); one host per event; 720p Mux Plus; 100 viewers watching each event for the full two hours (48,000 Mux viewer-minutes total); recording bitrate around 3.5 Mbps; R2 Standard storage; no existing Mux usage consuming the monthly credit.
+
+| Component | Published rate / allowance | Estimate for this scenario |
+|---|---|---:|
+| RealtimeKit host participant | 10,000 audio/video participant-minutes included; then $0.002/min | $0.00 (480 host-minutes) |
+| RealtimeKit export | 100 export minutes included; then $0.010/min | $3.80 if the combined recording+RTMP export is counted once; budget up to $7.60 if the two outputs are metered separately |
+| Mux live input | 720p Plus starts at $0.025/min | $12.00 |
+| Mux viewer delivery | First 100,000 delivery minutes/month free; then starts at $0.0008/min at 720p | $0.00 (48,000 minutes) |
+| Mux temporary VOD storage | $0.0024/min-month at 720p Plus; no minimum storage charge for Plus | Up to $1.15 if all 480 minutes remain stored for a full month; much less if deleted promptly after R2 verification |
+| R2 permanent storage | $0.015/GB-month; first 10 GB-month included; internet egress free | Four 2-hour files at ~3.5 Mbps are ~12.6 GB total, about $0.19/month gross before the 10 GB allowance (about $0.04/month beyond it if the allowance is otherwise unused) |
+| Weekday Farbrengen Worker/D1 | Existing infrastructure; incremental usage depends on current plan and request volume | No separate live-video bandwidth charge; allow for ordinary Worker/D1 usage and monitoring |
+
+**Estimated incremental monthly cost at 100 full-session viewers:** approximately **$3.80–$7.60** for RealtimeKit export, plus negligible R2 storage; Mux's estimated $12 input and up to $1.15 temporary storage are within its published $20/month pay-as-you-go usage credit if that credit is available and not consumed by other Mux usage. Without the Mux credit, add approximately $13.15. This estimate excludes taxes, existing account usage, and any optional services.
+
+Viewer-scale sensitivity at the same 480 total live minutes, 720p delivery, and assuming the Mux $20 credit is available:
+
+| Average concurrent viewers across all events | Mux viewer-minutes | Mux delivery before credit | Approx. Mux usage (input + max one-month storage + delivery) | Approx. total including RealtimeKit export after Mux credit |
+|---:|---:|---:|---:|---:|
+| 100 | 48,000 | $0 | $13.15 | $3.80–$7.60 |
+| 250 | 120,000 | $16 | $29.15 | $12.95–$16.75 |
+| 500 | 240,000 | $112 | $125.15 | $108.95–$112.75 |
+| 1,000 | 480,000 | $304 | $317.15 | $300.95–$304.75 |
+
+The sensitivity table assumes Plus 720p delivery at the first published paid tier ($0.0008/min), full-month Mux storage, and the $20 credit offsetting Mux usage only. Actual invoices vary with actual watch minutes, resolution mix, storage duration, other account usage, and the credit balance.
+
+### Complexity by component
+
+Scale: 1 = straightforward; 5 = difficult/high-risk.
+
+| Component | Complexity | Main work |
+|---|---:|---|
+| Worker authorization and broadcast lifecycle | 3/5 | Create/stop meetings, validate host ownership, issue short-lived participant tokens, store IDs/status in D1, rate-limit and audit |
+| Host page and RealtimeKit browser SDK | 4/5 | Mobile camera/mic permissions, preflight, reconnects, host controls, SDK lifecycle, Android Chrome/iOS Safari testing |
+| RealtimeKit-to-Mux RTMP export | 3/5 | Server-side Mux stream creation, secure RTMP target configuration, live status and webhook handling |
+| RealtimeKit recording directly to R2 | 4/5 | S3-compatible credentials, private bucket path, object verification, retry/failure recovery, R2-to-library metadata import |
+| Mux viewer page and access control | 3/5 | HLS player, signed playback tokens, private/public policy, offline/reconnecting state, event status |
+| Quota, billing, and hosted library integration | 4/5 | Apply existing 2 GiB grants, reserve quota, verify actual object size, avoid double counting, keep account isolation |
+| Monitoring, cleanup, and support | 3/5 | Alerts, webhook retries, delete temporary Mux assets after verified archive, reconcile missing/failed recordings |
+
+### Proof-of-concept sequence
+
+1. Create a non-production RealtimeKit app and a dedicated test R2 bucket/prefix; do not alter Production.
+2. Create one Mux test Live Stream using signed playback; keep its stream key server-side.
+3. From a test Worker endpoint, create a RealtimeKit meeting with one host participant and configure both RTMP output to Mux and recording storage to R2.
+4. Broadcast from Android Chrome and desktop Chrome; watch the Mux player from a separate device/network.
+5. End the broadcast. Confirm the R2 object exists, is private, has the expected size and playable media, and can be imported into the hosted library without violating quota/account ownership.
+6. Confirm Mux's live asset completes, R2 is verified, then delete the Mux asset and verify it no longer incurs ongoing storage.
+7. Review RealtimeKit and Mux usage dashboards/invoices to establish whether combined recording+RTMP is one export meter or two.
+8. Test network interruption, host reconnect, phone screen lock/app switch, R2 failure, webhook retry, duplicate webhook, and a failed archive. Never mark a recording ready until R2 verification succeeds.
+9. Only after Preview tests and security review, propose a separate Production rollout for explicit approval.
+
+### Sources reviewed
+
+- Cloudflare RealtimeKit overview and browser SDK model: https://developers.cloudflare.com/realtime/realtimekit/
+- Cloudflare RealtimeKit pricing: https://developers.cloudflare.com/realtime/realtimekit/platform/pricing/
+- Cloudflare RealtimeKit custom cloud storage / R2 support: https://developers.cloudflare.com/realtime/realtimekit/recording-guide/custom-cloud-storage/
+- Cloudflare RealtimeKit meeting API recording and RTMP configuration: https://developers.cloudflare.com/api/resources/realtime_kit/subresources/meetings/methods/create/
+- Mux live streaming setup, RTMP ingest, playback, and automatic live asset lifecycle: https://www.mux.com/docs/guides/start-live-streaming
+- Mux pricing: https://www.mux.com/docs/pricing/overview
+- Mux live streaming latency and lack of direct WebRTC ingest: https://www.mux.com/docs/guides/live-streaming-faqs
+- R2 pricing: https://developers.cloudflare.com/r2/pricing/
