@@ -58,7 +58,7 @@ This organization repository is distinct from the personal-account repository an
 
 Branch existence does not establish that a change is merged, deployed, or production-ready. Check pull request status and deployment history before making that claim.
 
-**Live pull-request status checked 2026-12-20:** PR #35 is the only open pull request returned by the connector. It is open, not draft, targets `main`, and has 23 commits. Do not merge it without explicit approval.
+**Live pull-request status checked 2026-12-20:** PR #35 is the only open pull request returned by the connector. It is open, not draft, targets `main`, and has 39 commits. Do not merge it without explicit approval.
 
 ## 2A. Pull request and implementation status — checked 2026-12-20
 
@@ -69,7 +69,7 @@ Branch existence does not establish that a change is merged, deployed, or produc
 - State: open, ready for review (not draft), targets `main`
 - The PR describes account-scoped library access, private streaming/downloads, browser-to-private-R2 upload, and server-side checksum/size verification.
 - It states that `MEDIA_UPLOADS_ENABLED` remains off and no environment is enabled by this PR.
-- This PR has 23 commits. It is not merged or deployed by virtue of being open.
+- This PR has 39 commits. It is not merged or deployed by virtue of being open.
 
 ### Recently merged media prerequisites
 
@@ -458,3 +458,17 @@ Operational interpretation:
 - Content Security Policy remains **report-only**. Do not switch it to enforcement until actual violation reports have been reviewed against the site's required scripts, styles, embeds, maps, and media behavior.
 - Latest verified Security Checks run for PR #35 head commit `32bf6e9` passed dependency installation, high-severity dependency audit, syntax checks, test suite, migration/schema validation, and Wrangler dry-run. This is CI evidence, not a live Production security test.
 - No application code, Worker configuration, Cloudflare resources/secrets, Production settings, migrations, or deployments were changed during this review. PR #35 remains open and unmerged.
+
+
+### 2026-12-21 — Admin-reviewed hosted-media storage requests added to PR #35
+
+- Added migration `0015_media_storage_requests.sql` on `feature/hosted-media-library`. It creates an account-scoped request queue with one pending request per account and a fixed 2 GiB increment. The migration has **not** been applied to any D1 database.
+- Added `src/media/storage-requests.js` with authenticated user request/status routes and admin review routes. Approval atomically changes the pending request and inserts an additional 2 GiB row into `media_storage_grants`; rejection does not grant capacity. The review is recorded in `media_audit_log`.
+- Added a request form/status display to `public/media-account.html` and `public/media-account.js`, and an approval/rejection queue to the admin dashboard in `public/admin.js`. Admin decisions attempt to email the account owner; the admin queue remains the durable review surface if email delivery is unavailable.
+- Added route tests for authentication, disabled-feature fail-closed behavior, fixed 2 GiB request size, duplicate pending requests, reason validation, approval, rejection, and repeat-review denial. Extended the hosted-media schema validator to apply migration 0015 and check the one-pending-request and fixed-increment constraints.
+- Updated `docs/hosted-media-upload-schema.md` to document the new workflow and correct the implemented per-file upload limit to **100 MiB**. Multipart/larger uploads are not implemented.
+- Added syntax checks for the new storage-request module and tests to `.github/workflows/security-checks.yml`.
+- Latest PR #35 head at this update: `9c31f126c7d69dfb64bd9477de53ed419b50e32a`. PR #35 remains open, unmerged, and targets `main`.
+- GitHub Actions Security Checks run [50802075485](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/50802075485) completed successfully for this head. Dependency audit, JavaScript syntax checks, `npm test`, rate-limit/hosted-media migration validation, hosted-media schema validation (including migration 0015), and Wrangler dry-run build all passed. CodeQL run [50802075614](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/50802075614) was still in progress when this note was written.
+- **Not yet verified:** browser behavior of the new request form and admin queue in Preview; successful live D1 migration application in a non-production environment; email delivery of approval/rejection notices. The existing small-file upload/library/playback/download test remains user-confirmed in Preview.
+- No D1 migration was applied, no Worker was deployed, no R2/D1/Cloudflare setting was changed, no Production setting was changed, and no PR was merged as part of this implementation.
