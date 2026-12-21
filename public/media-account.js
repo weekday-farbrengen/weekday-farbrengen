@@ -78,6 +78,9 @@ const uploadButton=document.getElementById("media-upload-button");
 const uploadStatus=document.getElementById("media-upload-status");
 const libraryList=document.getElementById("media-library-list");
 const quotaLabel=document.getElementById("media-quota");
+const storageRequestForm=document.getElementById("media-storage-request-form");
+const storageRequestButton=document.getElementById("media-storage-request-button");
+const storageRequestStatus=document.getElementById("media-storage-request-status");
 const MAX_UPLOAD_BYTES=100*1024*1024;
 const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";return (value/(1024*1024)).toFixed(1)+" MB"};
 function mediaApi(path,options={}){return api(path,options)}
@@ -101,6 +104,7 @@ async function loadLibrary(){
     libraryPanel.hidden=false;
     const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2147483648;
     quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+".";
+    await loadStorageRequest();
     libraryList.replaceChildren();
     if(!result.items.length){const empty=document.createElement("p");empty.textContent="Your library is empty. Upload a recording to get started.";libraryList.append(empty)}
     for(const item of result.items)libraryList.append(mediaElement(item));
@@ -109,6 +113,7 @@ async function loadLibrary(){
     else{uploadStatus.textContent=error.message}
   }
 }
+async function loadStorageRequest(){if(!storageRequestStatus)return;try{const r=await mediaApi("/api/media/storage-requests",{method:"GET",headers:{}});const q=r.request;if(q?.status==="pending"){storageRequestStatus.textContent="Your request for an additional 2 GiB is awaiting administrator review.";storageRequestButton.disabled=true}else if(q?.status==="approved"){storageRequestStatus.textContent="Your most recent 2 GiB storage request was approved.";storageRequestButton.disabled=false}else if(q?.status==="rejected"){storageRequestStatus.textContent="Your most recent storage request was not approved. You may submit a new request if your needs change.";storageRequestButton.disabled=false}else{storageRequestStatus.textContent="";storageRequestButton.disabled=false}}catch(e){storageRequestStatus.textContent=e.message}}storageRequestForm?.addEventListener("submit",async e=>{e.preventDefault();if(!storageRequestForm.reportValidity())return;storageRequestButton.disabled=true;storageRequestStatus.textContent="Sending your request...";try{const reason=document.getElementById("media-storage-reason").value;await mediaApi("/api/media/storage-requests",{method:"POST",body:JSON.stringify({reason})});storageRequestForm.reset();storageRequestStatus.textContent="Your request for an additional 2 GiB was sent for administrator review."}catch(e){storageRequestStatus.textContent=e.message||"Could not submit your request.";storageRequestButton.disabled=false}});
 async function digestFile(file){
   const bytes=await file.arrayBuffer();
   const digest=await crypto.subtle.digest("SHA-256",bytes);
