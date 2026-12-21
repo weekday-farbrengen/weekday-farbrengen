@@ -301,3 +301,18 @@ The README describes `ADMIN_EMAIL` and `NOTIFICATION_FROM` as Worker variables, 
 - User reported no Upload button in Production. Current PR #35 is still open and explicitly leaves uploads disabled; upload functionality remains unverified.
 - Dashboard Recent Previews showed branch previews for `docs/operations-inventory`, `feature/hosted-media-library`, `security/multi-admin-foundation`, and `finish-platform-core`; exact preview URLs/projects and cleanup status remain unknown.
 - No environment, branch, deployment, binding, database, bucket, or secret was changed or deleted during these checks.
+
+
+### 2026-12-21 — Preview hosted-media authentication fixed; upload gate diagnosed
+
+- **Correct repository:** All current application and hosted-media work is in the organization repository `weekday-farbrengen/weekday-farbrengen`. Do not use the separate personal repository `ysero28/weekday-farbrengen` as the source of truth. The disaster-recovery repository `ysero28/weekday-farbrengen-backup` is separate.
+- **Preview URL now tested:** `https://029ec32b-weekday-farbrengen.farbrengen.workers.dev`
+- **Preview deployment version:** `029ec32b-7f75-4bbf-a077-611f084361a0`; branch preview `feature/hosted-media-library`; preview ID `d26512afcf324d529ef08e60a97dc905`.
+- **Passwordless hosted-media sign-in on this Preview:** user received the email, clicked the sign-in link, and successfully opened the media account/library. This is user-confirmed working.
+- **Preview email configuration history:** the prior Preview URL/version was stale after the secret change; testing the new version URL resolved the sign-in email/authentication issue. Do not treat the older `ac7f1c47` Preview URL as current.
+- **Preview upload feature flag and storage binding:** user confirmed `MEDIA_UPLOADS_ENABLED=true`, `R2_BUCKET_NAME=weekday-farbrengen-media-test`, and `MEDIA_BUCKET` bound to the existing `weekday-farbrengen-media-test` R2 bucket. These were checked in the Preview dashboard by the user.
+- **Upload remains failing:** `POST /api/media/uploads/intents` to the Preview URL returns HTTP 503. The user-provided Observability event has `outcome=ok`, indicating the Worker completed and returned a response; it did not report an uncaught Worker exception.
+- **Root cause identified in source, not yet fixed:** organization repo file `src/media/uploads.js`, branch `feature/hosted-media-library`, function `createUploadIntent`, returns the exact generic 503 message when ANY of these are missing: `MEDIA_UPLOADS_ENABLED` must equal `"true"`; `MEDIA_BUCKET`; `R2_ACCOUNT_ID`; `R2_BUCKET_NAME`; `R2_ACCESS_KEY_ID`; `R2_SECRET_ACCESS_KEY`. Since the user has already verified the feature flag, bucket name, and bucket binding, the remaining likely missing Preview configuration is one or more of `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, or `R2_SECRET_ACCESS_KEY`. Their live presence in the exact Preview version has **not** yet been verified. Do not ask for or record secret values.
+- **Next verification:** inspect Variables and Secrets for the exact Preview deployment/environment and confirm the three R2 secret names exist there: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Confirm names only; never expose values. If absent, add them to Preview only, then test again. Do not change Production.
+- **Security note:** the source intentionally fails closed until private R2 storage and narrowly scoped S3 credentials are configured. Do not bypass or remove this guard.
+- No PR was merged, no Production deployment occurred, and no Production settings were changed during this troubleshooting.
