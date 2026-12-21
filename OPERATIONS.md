@@ -58,7 +58,39 @@ This organization repository is distinct from the personal-account repository an
 
 Branch existence does not establish that a change is merged, deployed, or production-ready. Check pull request status and deployment history before making that claim.
 
-**Previously reported by user/project history:** PR #35 concerns the hosted-media-library work and must not be merged without explicit approval. Its current state has not been rechecked in this inventory update.
+**Live pull-request status checked 2026-12-20:** PR #35 is the only open pull request returned by the connector. It is open, not draft, targets `main`, and has 23 commits. Do not merge it without explicit approval.
+
+## 2A. Pull request and implementation status — checked 2026-12-20
+
+### Open pull request
+
+- **PR #35 — Add private hosted media library, playback, and downloads**
+- Branch: `feature/hosted-media-library`
+- State: open, ready for review (not draft), targets `main`
+- The PR describes account-scoped library access, private streaming/downloads, browser-to-private-R2 upload, and server-side checksum/size verification.
+- It states that `MEDIA_UPLOADS_ENABLED` remains off and no environment is enabled by this PR.
+- This PR has 23 commits. It is not merged or deployed by virtue of being open.
+
+### Recently merged media prerequisites
+
+- PR #34: isolated staging Worker, staging D1, and test R2 bucket.
+- PR #33: isolated upload-route integration tests.
+- PR #32: browser-compatible private R2 presigning.
+- PR #31: private R2 bucket binding.
+- PR #30: R2 bucket-name configuration.
+- PR #29: private upload schema, reservations, verification, quota safeguards, and upload routes.
+- PR #27: passwordless hosted-media authentication.
+- PR #26: hosted-media account/session schema.
+- PR #25: hosted-media foundation primitives and 2 GiB allowance accounting.
+
+These PRs were reported as merged in the GitHub pull-request listing. Their merge status does not establish that every feature is enabled in production or fully validated end-to-end.
+
+### Multi-admin status — important distinction
+
+- PR #2, titled “Harden admin authentication diagnostics,” is closed and **not merged**.
+- Its branch was `security/multi-admin-foundation`, but the PR body says it only addressed diagnostic endpoint removal and explicitly left multi-admin identity, roles, invitations, sessions, and audit attribution for later.
+- The broader security hardening PR #3 was merged. Its description explicitly says the shared `ADMIN_TOKEN` model remains and multi-admin identity/roles are outside its scope.
+- Therefore, **true multi-admin application access is not verified as implemented on `main`**. The organization repository supports shared GitHub ownership, but that is not the same as multiple people having separate admin accounts inside the website.
 
 ## 3. Application stack — verified in organization repository `main`
 
@@ -195,3 +227,11 @@ Previously observed in project troubleshooting:
 - Confirmed organization repository `weekday-farbrengen/weekday-farbrengen`, public visibility, default branch `main`, and connected admin/maintain/push/pull/triage permissions.
 - Read `README.md`, `wrangler.jsonc`, `package.json`, and `.github/workflows/deploy.yml` from organization repository `main`.
 - Created this inventory on a documentation-only branch. No Production deployment, branch merge, secret change, or infrastructure mutation was performed.
+
+### 2026-12-20 — Pull-request status review
+
+- Checked current pull requests in the organization repository.
+- Confirmed PR #35 is open and is the only open PR returned by the connector.
+- Confirmed PRs #25–#27 and #29–#34 are merged.
+- Confirmed PR #2 is closed without merge and PR #3 is merged; the shared `ADMIN_TOKEN` model remains. Multi-admin website accounts are therefore still outstanding.
+- No pull request was merged and no deployment or infrastructure setting was changed during this review.
