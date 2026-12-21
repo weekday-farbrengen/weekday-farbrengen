@@ -393,3 +393,17 @@ Operational interpretation:
 - Source review of `src/media/uploads.js` shows the browser upload flow necessarily involves the Worker endpoint `POST /api/media/uploads/intents`, a direct PUT to the presigned R2 URL returned by that endpoint, and `POST /api/media/uploads/complete`. A browser “Failed to fetch” alone does not identify which stage failed. A direct R2 PUT may fail at the browser CORS layer and would not appear as a request to the Worker.
 - Next diagnostic: inspect Cloudflare Worker Observability/Logs for the Preview deployment around the failed attempt and check whether requests to `POST /api/media/uploads/intents` and `POST /api/media/uploads/complete` appear, along with their HTTP status/outcome and any non-secret error text. Do not copy signed URLs, request/response bodies containing credentials, or secret values. If the intent request succeeded but no completion request appears, investigate the browser-to-R2 PUT/CORS path; if intent itself failed, inspect its Worker response/log.
 - No Production settings, credentials, deployments, or PR state were changed. PR #35 remains unmerged.
+
+
+### 2026-12-21 — Hosted-media Preview upload succeeds after R2 CORS origin correction (user-reported)
+
+- User inspected the CORS policy on the isolated R2 test bucket `weekday-farbrengen-media-test`. The policy's `AllowedOrigins` initially contained:
+  - `https://weekday-farbrengen-staging.farbrengen.workers.dev`
+  - `https://ac7f1c47-weekday-farbrengen.farbrengen.workers.dev`
+- The policy allowed `PUT` and headers `Content-Type`, `If-None-Match`, and `x-amz-checksum-sha256`, with `MaxAgeSeconds=3600`.
+- The current Preview Visit URL being tested was `https://4e8ae347-weekday-farbrengen.farbrengen.workers.dev/`, so its origin was absent from `AllowedOrigins`.
+- User added the exact origin `https://4e8ae347-weekday-farbrengen.farbrengen.workers.dev` to `AllowedOrigins`, preserving the existing origins and all other CORS settings.
+- Immediately after this change, user reported: **“Upload complete. Your recording is now in your private library.”** This is user-confirmed successful end-to-end upload for a test recording in the isolated Preview environment. It strongly confirms the missing current Preview origin in the test bucket's CORS allowlist caused the prior browser upload failure.
+- The earlier Observability CSP event had `disposition=report`; it was a Content-Security-Policy-Report-Only report and did not itself block the request. The CORS allowlist mismatch was the relevant browser-to-R2 issue.
+- **Next validation:** verify the uploaded test item appears in the private library and can be played and downloaded; then test a second small disposable file if needed. Do not upload important recordings until playback/download checks pass.
+- Scope: this correction was to the CORS policy for the isolated test bucket and the Preview origin only, as user-reported. No Production bucket CORS, Production credentials/settings, Production deployment, PR merge, or infrastructure deletion was performed.
