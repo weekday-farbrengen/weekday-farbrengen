@@ -158,3 +158,118 @@ test("private media playback returns 416 for an unsatisfiable byte range", async
   assert.equal(response.status, 416);
   assert.equal(response.headers.get("content-range"), "bytes */14");
 });
+
+
+// This integration-style route test uses two distinct authenticated sessions and
+// an account-scoped D1/R2 test double. It exercises the same route handlers used
+// by the Worker without creating a test-only authentication bypass.
+import { createHash } from "node:crypto";
+
+const accountA = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email_normalized: "account-a@example.test" };
+const accountB = { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", email_normalized: "account-b@example.test" };
+const sessionA = "c".repeat(64);
+const sessionB = "d".repeat(64);
+const privateMediaId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+function tokenHash(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function makeTwoAccountEnv() {
+  const calls = { sql: [], r2Get: [] };
+  const sessions = new Map([[tokenHash(sessionA), accountA], [tokenHash(sessionB), accountB]]);
+  const ownedItem = {
+    id: privateMediaId,
+    account_id: accountA.id,
+    object_key: "accounts/" + accountA.id + "/items/" + privateMediaId,
+    display_name: "Account A private recording.mp4",
+    content_type: "video/mp4",
+    size_bytes: 14,
+    visibility: "private",
+    status: "ready"
+  };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          calls.sql.push({ sql, values });
+          return {
+            first: async () => {
+              if (sql.includes("FROM media_sessions s JOIN media_accounts a")) {
+                return sessions.get(values[0]) || null;
+              }
+              if (sql.includes("SELECT 2147483648")) {
+                const ownerId = values[2];
+                return { quota_bytes: 2147483648, used_bytes: ownerId === accountA.id ? 14 : 0 };
+              }
+              if (sql.includes("FROM media_items WHERE id=? AND account_id=?")) {
+                return values[0] === ownedItem.id && values[1] === ownedItem.account_id ? ownedItem : null;
+              }
+              return null;
+            },
+            all: async () => {
+              if (sql.includes("FROM media_items WHERE account_id=?")) {
+                return { results: values[0] === accountA.id ? [ownedItem] : [] };
+              }
+              return { results: [] };
+            }
+          };
+        }
+      };
+    }
+  };
+  const MEDIA_BUCKET = {
+    get: async key => {
+      calls.r2Get.push(key);
+      return { size: 14, body: new Response("private bytes").body };
+    }
+  };
+  return {
+    calls,
+    env: { DB, MEDIA_BUCKET, MEDIA_UPLOADS_ENABLED: "true" }
+  };
+}
+
+async function requestAsAccount(path, token, env) {
+  return handleMediaUploadRoute({
+    request: new Request("https://weekday-farbrengen.example" + path, {
+      method: "GET",
+      headers: { cookie: SESSION_COOKIE_NAME + "=" + token }
+    }),
+    env,
+    json
+  });
+}
+
+test("two-account privacy isolation: Account B cannot list, play, or download Account A media", async () => {
+  const mock = makeTwoAccountEnv();
+
+  // Account A sees its own recording.
+  const ownerLibrary = await requestAsAccount("/api/media/items", sessionA, mock.env);
+  assert.equal(ownerLibrary.status, 200);
+  assert.deepEqual((await ownerLibrary.json()).items.map(item => item.id), [privateMediaId]);
+
+  // Account B has a valid, separate session but receives an empty library.
+  const otherLibrary = await requestAsAccount("/api/media/items", sessionB, mock.env);
+  assert.equal(otherLibrary.status, 200);
+  assert.deepEqual((await otherLibrary.json()).items, []);
+
+  // Knowing or guessing the media ID does not grant access to playback or download.
+  const otherPlayback = await requestAsAccount("/api/media/items/" + privateMediaId + "/content", sessionB, mock.env);
+  assert.equal(otherPlayback.status, 404);
+  const otherDownload = await requestAsAccount("/api/media/items/" + privateMediaId + "/content?download=1", sessionB, mock.env);
+  assert.equal(otherDownload.status, 404);
+
+  // The denied requests must not cause a read from the private R2 object.
+  assert.deepEqual(mock.calls.r2Get, []);
+
+  // Account A retains access after Account B's denied attempts.
+  const ownerPlayback = await requestAsAccount("/api/media/items/" + privateMediaId + "/content", sessionA, mock.env);
+  assert.equal(ownerPlayback.status, 200);
+  assert.equal(await ownerPlayback.text(), "private bytes");
+  assert.deepEqual(mock.calls.r2Get, [ownedObjectKey(accountA.id, privateMediaId)]);
+});
+
+function ownedObjectKey(ownerId, itemId) {
+  return "accounts/" + ownerId + "/items/" + itemId;
+}
