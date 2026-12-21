@@ -28,7 +28,10 @@ jobs:
           node --check src/worker.js
           node --check src/media/auth.js
           node --check src/media/uploads.js
+          node --check src/media/storage-requests.js
           node --check tests/media-uploads.test.js
+          node --check tests/media-storage-requests.test.js
+          node --check tests/media-storage-admin.test.js
           node --check public/media-account.js
           node --check public/admin.js
           node --check public/app.js
