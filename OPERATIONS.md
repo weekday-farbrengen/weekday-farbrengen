@@ -530,3 +530,16 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - Complexity: Worker lifecycle/auth 3/5; host SDK/mobile experience 4/5; RTMP export 3/5; R2 direct recording/import and quota integration 4/5; Mux playback/access 3/5; monitoring/cleanup 3/5.
 - Key unverified items: combined RealtimeKit recording-to-R2 plus RTMP output behavior; whether billing counts one or two export minutes; R2 S3-compatible endpoint/credential/path and recording completion webhook; actual Mux temporary asset deletion/prorated storage; mobile browser stability; quota-safe import into the existing hosted library.
 - No RealtimeKit app, Mux account, API keys, R2 bucket, Worker secret, D1 migration, application code, deployment, Production setting, or paid service was created or changed. No Production rollout authorized.
+
+
+### 2026-12-21 — In-website livestream implementation started
+
+- User approved starting implementation of browser-hosted livestreaming: host stays on Weekday Farbrengen; Cloudflare RealtimeKit handles browser media; Mux delivers playback; R2 remains the permanent recording library.
+- User-approved product rules: one Weekday Farbrengen account; public streams listed on the main Livestream page and linked circle; private streams by private link only; recording choice (public/private/no recording) selected before broadcast; $2.50 upfront minimum; final bill rounded up to each half-hour at $2.50, with upfront payment credited; no interruption at billing boundaries; default six-hour maximum with affirmative acknowledgment; longer maximum selected before starting; countdown and paid extensions; refund to original payment method rather than credit.
+- Created feature branch `feature/in-website-livestream` based on `feature/hosted-media-library`; this keeps the existing unmerged PR #35 hosted-media work as the base and does not merge it.
+- Added `src/livestream/billing.js` with deterministic price, duration-validation, countdown, and extension calculations; added `tests/livestream-billing.test.js`.
+- Added migration `migrations/0016_live_broadcasts.sql` for account-bound broadcast sessions, visibility, circle association, preselected recording choice, duration ceiling, hashed private-link tokens, billing consent/payment references, and idempotent payment-event metadata; added `tests/livestream-schema.test.js`.
+- Added `docs/livestream-billing-and-host-flow.md` documenting approved behavior, payment authorization requirements, server-side invariants, and implementation sequence.
+- These are initial implementation foundations only. No RealtimeKit/Mux/payment provider integration, API credentials, paid service provisioning, D1 migration application, R2 changes, Worker route integration, browser UI, deployment, or Production changes have occurred.
+- Automated tests have been authored but not executed in this environment; migration has not been applied to any database. Payment provider remains unselected. The current schema and billing model require review/validation before integration.
+- Next work: validate migration against existing D1 schema, implement authenticated Worker lifecycle endpoints and server-side deadline enforcement, then build host setup/countdown/extension UI. Select a payment provider before any payment API integration.
