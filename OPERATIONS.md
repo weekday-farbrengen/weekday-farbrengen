@@ -231,6 +231,23 @@ The README describes `ADMIN_EMAIL` and `NOTIFICATION_FROM` as Worker variables, 
 - Preview R2 reported: `weekday-farbrengen-media-test`
 - Preview settings and current values must be rechecked in Cloudflare before relying on them. Never paste secret values into this document or chat.
 
+### R2 API tokens — user-reported Cloudflare dashboard inventory (2026-12-21)
+
+The user supplied the following active R2 API token entries from the Cloudflare dashboard. These are **user-reported**, not independently inspected by the assistant. Record token names and scopes only; never record Access Key IDs, Secret Access Keys, or token values.
+
+| R2 API token name | Bucket scope | Permission | Created | Status |
+|---|---|---|---|---|
+| `weekday-farbrengen-staging` | `weekday-farbrengen-media-test` | Object Read & Write | 2026-12-20 | Active |
+| `weekday-farbrengen-worker-test` | `weekday-farbrengen-media-test` | Object Read & Write | 2026-12-20 | Active |
+| `weekday-farbrengen-worker` | `weekday-farbrengen-media` | Object Read & Write | 2026-12-20 | Active |
+
+Operational interpretation:
+- Two separate active tokens are reported as scoped to the test bucket: `weekday-farbrengen-staging` and `weekday-farbrengen-worker-test`.
+- One separate active token is reported as scoped to the Production media bucket: `weekday-farbrengen-worker`.
+- The token names alone do not prove which Worker environment currently has each token's Access Key ID and Secret Access Key configured. The exact credential-to-Worker assignment and presence of `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` in the active hosted-media Preview remain to be verified.
+- For the current upload troubleshooting, use only a test-bucket-scoped token in the isolated test/staging environment. Do not use the Production-bucket token, and do not change Production credentials.
+- Do not create another token unnecessarily; first identify whether the existing `weekday-farbrengen-staging` or `weekday-farbrengen-worker-test` credentials are already available to the user and which one is intended for the Preview Worker.
+
 ## 6. Hosted-media email and upload testing — updated 2026-12-20
 
 ### Passwordless sign-in — verified in both environments
@@ -316,3 +333,12 @@ The README describes `ADMIN_EMAIL` and `NOTIFICATION_FROM` as Worker variables, 
 - **Next verification:** inspect Variables and Secrets for the exact Preview deployment/environment and confirm the three R2 secret names exist there: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Confirm names only; never expose values. If absent, add them to Preview only, then test again. Do not change Production.
 - **Security note:** the source intentionally fails closed until private R2 storage and narrowly scoped S3 credentials are configured. Do not bypass or remove this guard.
 - No PR was merged, no Production deployment occurred, and no Production settings were changed during this troubleshooting.
+
+
+### 2026-12-21 — R2 API token inventory recorded
+
+- User supplied the live Cloudflare R2 API token list: `weekday-farbrengen-staging` and `weekday-farbrengen-worker-test` are Active with Object Read & Write on `weekday-farbrengen-media-test`; `weekday-farbrengen-worker` is Active with Object Read & Write on `weekday-farbrengen-media`. All three show creation date 2026-12-20.
+- Recorded names, bucket scopes, permission, creation date, and status only. No credential values were requested or stored.
+- The first two tokens are scoped to the test bucket; the third is scoped to the Production media bucket. Do not use the Production-scoped token for Preview testing.
+- Still unverified: which token's Access Key ID/Secret Access Key are configured on the hosted-media Preview Worker, and whether the three required R2 environment names are present in that exact Preview environment.
+- No token was created, revoked, or modified. No Worker settings, Production settings, deployment, or PR state was changed by this documentation update.
