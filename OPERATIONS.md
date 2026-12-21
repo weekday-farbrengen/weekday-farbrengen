@@ -415,3 +415,11 @@ Operational interpretation:
 - User then opened the recording and confirmed it plays successfully.
 - This verifies Preview test upload, private-library listing, and playback for the disposable test recording. Download behavior remains untested.
 - Next validation: test downloading this same disposable recording. Keep all testing within the isolated Preview/test bucket; no Production changes.
+
+
+### 2026-12-21 — Private-library download verified (user-reported)
+
+- User confirmed the disposable Preview test recording downloaded successfully from the private library to their phone.
+- Combined Preview test results now user-confirmed: browser upload completes to the isolated test R2 bucket; the recording appears in the private library; playback works; and download works.
+- This is an end-to-end functional verification of the tested hosted-media upload/library/playback/download path in the Preview environment for a small disposable recording. It does not establish production readiness, behavior for large files, quota enforcement, payment/billing, archive lifecycle, or cross-account privacy isolation.
+- Keep Production untouched. PR #35 remains unmerged unless the user separately authorizes a review/merge.
