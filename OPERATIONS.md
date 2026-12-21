@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-20 (updated after live Cloudflare Production checks)
+**Last reviewed:** 2026-12-21 (updated after hosted-media Preview configuration checks)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -283,7 +283,7 @@ Operational interpretation:
 - [ ] Confirm whether personal and organization repositories are mirrors, forks, or independent copies.
 - [x] Inspect live Cloudflare Production Worker, bindings, D1/R2 targets, and email secret *names* (2026-12-20); Production sign-in tested.
 - [ ] Inspect live Cloudflare Staging Worker, bindings, D1/R2 targets, and secret *names*.
-- [ ] Identify the Cloudflare Pages/Workers project that owns branch previews; record exact preview URLs, project name, expiry, and cleanup options.
+- [ ] Identify the Cloudflare Pages/Workers project that owns branch previews; record exact preview URLs, project name, expiry, and cleanup options. The current hosted-media Preview Visit URL is now user-confirmed below.
 - [ ] Confirm GitHub Actions deployment history and current production deployment commit.
 - [ ] Confirm disaster-recovery workflow's latest successful run and restore-test status.
 - [x] Test hosted-media passwordless email sign-in on Staging and Production (2026-12-20).
@@ -373,3 +373,13 @@ Operational interpretation:
 - Therefore the latest test does **not** yet prove the new credentials are being read by the URL the user tested. Possible causes include a stale/different Preview URL/version or another missing/mismatched variable/binding. Do not weaken or bypass the fail-closed guard.
 - Next diagnostic: inspect the exact Preview environment used by the tested URL and verify configuration **names and non-secret values only**: upload flag exactly `true`, bucket name exactly `weekday-farbrengen-media-test`, and R2 binding `MEDIA_BUCKET` targets that same test bucket; verify the three R2 secret names are attached to that same Preview environment/version. Never reveal secret values.
 - No Production setting, Production credential, deployment, or PR state was changed as part of this failed test.
+
+
+### 2026-12-21 — Exact hosted-media Preview configuration and URL confirmed by user
+
+- User confirmed in the same Cloudflare Preview settings that `MEDIA_UPLOADS_ENABLED=true`, `R2_BUCKET_NAME=weekday-farbrengen-media-test`, and the `MEDIA_BUCKET` R2 binding targets `weekday-farbrengen-media-test`.
+- User supplied the Visit URL for the latest Ready deployment `4e8ae347`: `https://4e8ae347-weekday-farbrengen.farbrengen.workers.dev/`. This supersedes the previously tested `029ec32b` URL for the next test; the old URL should be treated as stale unless Cloudflare explicitly maps it to the same version.
+- The three correctly named R2 secrets (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) were previously confirmed visible in Preview by the user. Secret values remain undisclosed.
+- All six fail-closed configuration prerequisites have now been confirmed by the user at the Preview-settings level. The next test must use the latest deployment URL above, specifically its `/media-account` page and upload-intent flow. A successful settings check does not itself prove runtime access; report the actual response.
+- Next action: open `https://4e8ae347-weekday-farbrengen.farbrengen.workers.dev/media-account`, sign in if prompted, and retry only with a tiny disposable test file if an Upload control is available. Do not upload a real recording yet. If the same 503 appears, capture the exact response and inspect runtime diagnostics/logs for missing configuration **names only**; do not expose secret values or weaken the guard.
+- No Production configuration, credentials, deployment, PR status, or infrastructure was changed during these checks.
