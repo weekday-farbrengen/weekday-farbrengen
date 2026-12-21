@@ -352,3 +352,15 @@ Operational interpretation:
 - This is a user-reported configuration change, not independently verified in the live dashboard. Confirm all three names appear under Preview Variables and Secrets before relying on the configuration.
 - Next: verify the Preview environment and resulting deployment/version, then retry the upload-intent request and confirm successful private R2 upload. If it still fails, capture the new response and relevant non-secret logs.
 - No Production settings or credentials were intentionally changed; no Production deployment, PR merge, token creation/revocation, or infrastructure deletion was performed as part of this step.
+
+
+### 2026-12-21 — Preview secret deployments confirmed Ready (user-reported)
+
+- User inspected the Cloudflare deployment history for the hosted-media Preview Worker and reported these correctly named secret additions, each with status **Ready**:
+  - `R2_ACCOUNT_ID` — version `90cfb064`
+  - `R2_ACCESS_KEY_ID` — version `33f698df`
+  - `R2_SECRET_ACCESS_KEY` — latest version `4e8ae347`
+- User also reported two temporary incorrectly named secret bindings, `Access_key_id` and `Secret_access_id`, were deleted; their deletion deployments showed **Ready** (versions `6e6b179f` and `815e7db0`).
+- Latest reported deployment is `4e8ae347`, status **Ready**, source Dashboard, triggered by the user, created 2026-12-21 05:48:13 UTC. This indicates Cloudflare created a Ready version after the final correctly named secret was added; the exact live Preview URL/version association and secret values have not been independently inspected.
+- Next: open the latest Ready deployment's Preview URL (or use its deployment action) and retry the hosted-media upload flow. Do not test against the older `029ec32b` URL unless Cloudflare confirms it resolves to the latest version.
+- No Production deployment or Production secret change was reported.
