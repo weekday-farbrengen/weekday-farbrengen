@@ -407,3 +407,11 @@ Operational interpretation:
 - The earlier Observability CSP event had `disposition=report`; it was a Content-Security-Policy-Report-Only report and did not itself block the request. The CORS allowlist mismatch was the relevant browser-to-R2 issue.
 - **Next validation:** verify the uploaded test item appears in the private library and can be played and downloaded; then test a second small disposable file if needed. Do not upload important recordings until playback/download checks pass.
 - Scope: this correction was to the CORS policy for the isolated test bucket and the Preview origin only, as user-reported. No Production bucket CORS, Production credentials/settings, Production deployment, PR merge, or infrastructure deletion was performed.
+
+
+### 2026-12-21 — Private-library visibility and playback verified (user-reported)
+
+- After the successful Preview test upload, user confirmed the test recording appears in the private library.
+- User then opened the recording and confirmed it plays successfully.
+- This verifies Preview test upload, private-library listing, and playback for the disposable test recording. Download behavior remains untested.
+- Next validation: test downloading this same disposable recording. Keep all testing within the isolated Preview/test bucket; no Production changes.
