@@ -124,3 +124,46 @@ Add foreign keys and indexes for account/status/expiry lookups. Use migrations o
 ## 12. Explicit launch blockers
 
 Hosted mode must not launch until all of the following pass: account isolation tests; signed URL expiry/scope tests; over-quota and parallel upload tests; incomplete multipart cleanup; private/public access tests; upload type/size validation; payment webhook replay tests; cancellation and failed-payment tests; Day 88–90 archive/restore drills; data export/deletion tests; and a security review of admin access and privacy copy.
+
+## 13. Live streaming — Cloudflare Stream WebRTC + R2 recording (research-confirmed design)
+
+**Status:** Recommended architecture, not implemented or deployed. No Cloudflare live input, API token, Worker secret, or live-stream configuration has been created.
+
+### Live delivery
+
+- Use Cloudflare Stream Live WebRTC, not the RTMP/SRT live-input mode.
+- Create one Cloudflare Stream Live Input for each broadcast (or a securely managed reusable input if later justified).
+- The host broadcasts directly from the Weekday Farbrengen page using browser camera/microphone capture and WHIP.
+- Viewers watch from the Weekday Farbrengen page using WHEP.
+- Keep the WHIP publish URL secret. It is a broadcast credential and must be issued only to the authorized host; never place it in public HTML, logs, or viewer-facing API responses.
+- The Worker should authorize host access, create/manage the live input through a narrowly scoped Cloudflare API token, and provide only the authorized host's publish credential and the viewer playback endpoint.
+- Cloudflare Stream WebRTC currently supports browser-native broadcasting and playback, sub-second latency, and thousands of concurrent viewers.
+
+### Recording and permanent storage
+
+- Cloudflare Stream WebRTC does not currently support recording. This is intentional for this architecture and means it consumes no Cloudflare Stream stored-video minutes.
+- The host's browser must capture the same camera/microphone stream with the browser MediaRecorder API while simultaneously publishing its tracks to Cloudflare using WHIP.
+- The recording must be explicitly identified as a hosted recording before capture begins; it is not the browser-only/no-upload mode.
+- After the host ends the broadcast, the browser uploads the recording to the existing private R2 hosted-media flow. The R2 object remains private and account-scoped.
+- The current hosted-media upload implementation on this branch is limited to 100 MiB per file. A practical farbrengen recording can exceed that. Do not enable live recording until multipart/large-file R2 upload is implemented and tested, including interrupted-upload recovery, checksum verification, quota reservations, cleanup of abandoned multipart uploads, and mobile-browser behavior.
+- A browser-based recording is dependent on the host's browser/device remaining alive and the page remaining active. The UI must warn the host not to close the page, switch apps, lock the device, or allow the browser to be suspended until recording/upload completes. A final recording must not be marked saved until R2 verification succeeds.
+- Keep a recoverable local copy or offer an explicit download if the R2 upload fails. Never silently discard the local recording after a failed upload.
+
+### Billing and known WebRTC limitations
+
+- Cloudflare Stream WebRTC delivery is billed at $1 per 1,000 viewer-minutes. Ingest is free.
+- WebRTC live broadcasts are not recorded by Stream and therefore consume zero Stream stored-video minutes.
+- R2 is the permanent recording store; R2 storage and operation pricing applies separately. R2 internet egress is free.
+- Current Stream WebRTC limitations documented by Cloudflare: no live HLS/DASH playback or fallback, no recording, no simulcasting, no broadcast/player experience metrics, and no built-in live viewer counts.
+- Because there is no HLS/DASH fallback, test supported browsers and networks (especially Android Chrome and iOS Safari) before release. Plan for a clear offline/reconnecting state.
+- If public live viewer counts are required, implement independent application-level presence/counting with privacy and abuse safeguards, or omit the count for the first release.
+
+### Implementation and verification gates
+
+1. Add the live-broadcast data model and authenticated host/admin lifecycle endpoints; store Cloudflare input identifiers and safe metadata only, never publish credentials in D1 logs or client bundles.
+2. Add a host page that captures media once, publishes via WHIP, and records simultaneously with MediaRecorder.
+3. Add a viewer page using WHEP, with connection/offline/reconnect states and no exposed host publish URL.
+4. Implement R2 multipart upload for large recordings with bounded parts, short-lived scoped credentials, server-side completion verification, checksum/size validation, quota reservation, abort/expiry cleanup, and resumability.
+5. Do not mark the hosted recording ready until the R2 object is verified and the library metadata is committed.
+6. Test real host and viewer devices, host disconnect/reconnect behavior, browser tab/background/screen-lock behavior, upload interruption/retry, quota exhaustion, and account isolation in Preview.
+7. Confirm current Cloudflare WebRTC billing and R2 rates before launch. No production live input or deployment without explicit approval.
