@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-21 (updated after hosted-media Preview configuration checks)
+**Last reviewed:** 2026-12-21 (updated after hosted-media Preview upload test)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -383,3 +383,13 @@ Operational interpretation:
 - All six fail-closed configuration prerequisites have now been confirmed by the user at the Preview-settings level. The next test must use the latest deployment URL above, specifically its `/media-account` page and upload-intent flow. A successful settings check does not itself prove runtime access; report the actual response.
 - Next action: open `https://4e8ae347-weekday-farbrengen.farbrengen.workers.dev/media-account`, sign in if prompted, and retry only with a tiny disposable test file if an Upload control is available. Do not upload a real recording yet. If the same 503 appears, capture the exact response and inspect runtime diagnostics/logs for missing configuration **names only**; do not expose secret values or weaken the guard.
 - No Production configuration, credentials, deployment, PR status, or infrastructure was changed during these checks.
+
+
+### 2026-12-21 — Latest Preview upload attempt fails in browser (user-reported)
+
+- User opened the latest Ready Preview Visit URL `https://4e8ae347-weekday-farbrengen.farbrengen.workers.dev/`; the homepage loaded.
+- User opened `/media-account`, successfully signed in, and confirmed the Upload control is visible.
+- Uploading a tiny disposable test file resulted in the browser message **“Failed to fetch.”** The test did not establish whether the failure occurred on the Worker upload-intent request, the direct presigned PUT to R2, or the upload-completion request.
+- Source review of `src/media/uploads.js` shows the browser upload flow necessarily involves the Worker endpoint `POST /api/media/uploads/intents`, a direct PUT to the presigned R2 URL returned by that endpoint, and `POST /api/media/uploads/complete`. A browser “Failed to fetch” alone does not identify which stage failed. A direct R2 PUT may fail at the browser CORS layer and would not appear as a request to the Worker.
+- Next diagnostic: inspect Cloudflare Worker Observability/Logs for the Preview deployment around the failed attempt and check whether requests to `POST /api/media/uploads/intents` and `POST /api/media/uploads/complete` appear, along with their HTTP status/outcome and any non-secret error text. Do not copy signed URLs, request/response bodies containing credentials, or secret values. If the intent request succeeded but no completion request appears, investigate the browser-to-R2 PUT/CORS path; if intent itself failed, inspect its Worker response/log.
+- No Production settings, credentials, deployments, or PR state were changed. PR #35 remains unmerged.
