@@ -88,7 +88,7 @@ test("a second pending storage request is rejected without creating another row"
 test("storage request reasons must be between 10 and 500 characters", async () => {
   const mock = makeEnv();
   const response = await handleMediaStorageRequestRoute({
-    request: makeRequest("POST", { reason: "Need space" }),
+    request: makeRequest("POST", { reason: "Need" }),
     env: mock.env, json
   });
   assert.equal(response.status, 400);
