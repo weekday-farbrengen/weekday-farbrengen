@@ -342,3 +342,13 @@ Operational interpretation:
 - The first two tokens are scoped to the test bucket; the third is scoped to the Production media bucket. Do not use the Production-scoped token for Preview testing.
 - Still unverified: which token's Access Key ID/Secret Access Key are configured on the hosted-media Preview Worker, and whether the three required R2 environment names are present in that exact Preview environment.
 - No token was created, revoked, or modified. No Worker settings, Production settings, deployment, or PR state was changed by this documentation update.
+
+
+### 2026-12-21 — R2 credentials added to hosted-media Preview (user-reported)
+
+- User reports adding the following three values as **Secrets** in the **Preview** environment of Worker `weekday-farbrengen`: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`.
+- The user reports using the existing Bitwarden entry `Weekday Farbrengen – Staging R2` for the R2 Access Key ID and Secret Access Key, corresponding to the existing test-bucket-scoped token `weekday-farbrengen-staging`. Secret values are not recorded.
+- The R2 account ID was retrieved from the Cloudflare dashboard by the user; its value is not recorded.
+- This is a user-reported configuration change, not independently verified in the live dashboard. Confirm all three names appear under Preview Variables and Secrets before relying on the configuration.
+- Next: verify the Preview environment and resulting deployment/version, then retry the upload-intent request and confirm successful private R2 upload. If it still fails, capture the new response and relevant non-secret logs.
+- No Production settings or credentials were intentionally changed; no Production deployment, PR merge, token creation/revocation, or infrastructure deletion was performed as part of this step.
