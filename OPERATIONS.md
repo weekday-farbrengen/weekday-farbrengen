@@ -364,3 +364,12 @@ Operational interpretation:
 - Latest reported deployment is `4e8ae347`, status **Ready**, source Dashboard, triggered by the user, created 2026-12-21 05:48:13 UTC. This indicates Cloudflare created a Ready version after the final correctly named secret was added; the exact live Preview URL/version association and secret values have not been independently inspected.
 - Next: open the latest Ready deployment's Preview URL (or use its deployment action) and retry the hosted-media upload flow. Do not test against the older `029ec32b` URL unless Cloudflare confirms it resolves to the latest version.
 - No Production deployment or Production secret change was reported.
+
+
+### 2026-12-21 — Upload still returns the fail-closed 503 after Preview secrets (user-reported)
+
+- After the latest reported Ready secret deployment `4e8ae347`, the user opened the media account page at the previously known Preview URL and still received: `Hosted uploads are not enabled yet. Your account and browser-only recording remain available.`
+- Source review of `src/media/uploads.js` on `feature/hosted-media-library` confirms the upload-intent route returns this exact 503 if any of the following is false/missing at runtime: `MEDIA_UPLOADS_ENABLED === "true"`, `MEDIA_BUCKET`, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, or `R2_SECRET_ACCESS_KEY`.
+- Therefore the latest test does **not** yet prove the new credentials are being read by the URL the user tested. Possible causes include a stale/different Preview URL/version or another missing/mismatched variable/binding. Do not weaken or bypass the fail-closed guard.
+- Next diagnostic: inspect the exact Preview environment used by the tested URL and verify configuration **names and non-secret values only**: upload flag exactly `true`, bucket name exactly `weekday-farbrengen-media-test`, and R2 binding `MEDIA_BUCKET` targets that same test bucket; verify the three R2 secret names are attached to that same Preview environment/version. Never reveal secret values.
+- No Production setting, Production credential, deployment, or PR state was changed as part of this failed test.
