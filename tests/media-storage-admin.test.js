@@ -16,6 +16,7 @@ function makeEnv(status = "pending") {
         bind(...values) {
           calls.sql.push({ sql, values });
           return {
+            sql,
             first: async () => sql.includes("FROM media_storage_requests r") && status === "pending"
               ? { id: requestId, account_id: accountId, reason: "Long recordings need more room.", email_normalized: "tester@example.com" }
               : null,
