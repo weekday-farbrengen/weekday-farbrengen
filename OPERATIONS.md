@@ -264,10 +264,13 @@ The README describes `ADMIN_EMAIL` and `NOTIFICATION_FROM` as Worker variables, 
 - [ ] Review organization members, teams, and admin roles; record names/roles only as appropriate.
 - [ ] Inspect organization repository pull requests and identify which feature/security branches are open, merged, or stale.
 - [ ] Confirm whether personal and organization repositories are mirrors, forks, or independent copies.
-- [ ] Inspect live Cloudflare Production and Staging Workers, bindings, D1 databases, R2 buckets, variables, and secret *names*.
+- [x] Inspect live Cloudflare Production Worker, bindings, D1/R2 targets, and email secret *names* (2026-12-20); Production sign-in tested.
+- [ ] Inspect live Cloudflare Staging Worker, bindings, D1/R2 targets, and secret *names*.
+- [ ] Identify the Cloudflare Pages/Workers project that owns branch previews; record exact preview URLs, project name, expiry, and cleanup options.
 - [ ] Confirm GitHub Actions deployment history and current production deployment commit.
 - [ ] Confirm disaster-recovery workflow's latest successful run and restore-test status.
-- [ ] Trace and test hosted-media `sendEmail` implementation.
+- [x] Test hosted-media passwordless email sign-in on Staging and Production (2026-12-20).
+- [ ] Verify non-auth email notifications separately.
 - [ ] Resolve README versus workflow mismatch for email configuration names/types.
 - [ ] Record current D1 migration status and table inventory for each environment.
 
