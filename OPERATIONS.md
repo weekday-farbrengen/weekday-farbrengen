@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-20  
+**Last reviewed:** 2026-12-20 (updated after live Cloudflare Production checks)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -130,6 +130,54 @@ These PRs were reported as merged in the GitHub pull-request listing. Their merg
 
 These are repository configuration values, not a live confirmation that the Cloudflare dashboard currently matches them.
 
+## 3A. Cloudflare environments and URLs — current known inventory
+
+This section deliberately separates live dashboard observations from repository configuration and unknowns. Blank/unknown details are not guesses.
+
+### Production Worker — live dashboard checked 2026-12-20
+
+- Cloudflare Worker display name: **Weekday Farbrengen**
+- Worker/config name: `weekday-farbrengen`
+- Public workers.dev URL: https://weekday-farbrengen.farbrengen.workers.dev
+- Media account page: https://weekday-farbrengen.farbrengen.workers.dev/media-account
+- Purpose: live public Weekday Farbrengen application.
+- Latest dashboard deployment observed: version `c3354ae6`, status **Ready**, manually deployed with Wrangler, created 2026-12-20 19:46:08 UTC. The dashboard showed 461 invocations and 0 errors for the displayed last-24-hours window at the time checked.
+- Live bindings observed: `ASSETS` (Assets), `DB` (D1), `MEDIA_BUCKET` (R2), `API_RATE_LIMITER` (rate limiter).
+- Live `DB` target observed: `weekday-farbrengen-db`.
+- Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
+- Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
+- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.
+- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.
+- Custom domain: none observed; dashboard listed only the workers.dev domain.
+
+### Staging Worker — URL and test verified by user
+
+- Worker/config name: `weekday-farbrengen-staging`
+- Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev
+- Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account
+- Purpose: isolated staging/testing environment for hosted-media work; PR #34 introduced isolated staging Worker, staging D1, and test R2 resources.
+- User successfully received a passwordless sign-in email and signed in using this URL on 2026-12-20.
+- Repository `wrangler.jsonc` configuration lists D1 `weekday-farbrengen-staging-db`, R2 `weekday-farbrengen-media-test`, and `MEDIA_UPLOADS_ENABLED=false`. These are source-config facts; current live dashboard values have not been independently rechecked in this pass.
+- Staging Worker deployment version, current dashboard bindings/secrets, and exact preview relationship: **not yet checked live**.
+
+### Cloudflare branch previews / Preview builds — partial inventory only
+
+- Cloudflare dashboard's Recent Previews list showed these branch previews at the time of the user's check: `docs/operations-inventory`, `feature/hosted-media-library`, `security/multi-admin-foundation`, and `finish-platform-core`.
+- These are branch-associated preview entries, not evidence of separate named long-lived Workers. Their exact preview URLs, associated Pages project (if any), expiry/retention, and cleanup controls: **unknown / not yet recorded**.
+- A build log supplied by the user showed `npx wrangler preview` failing with `Your Wrangler configuration is missing a previews block.` The user could not identify whether the log came from Cloudflare Pages Builds & deployments or Workers Deployments. Treat this as a failed Preview build/configuration attempt, not a Production deployment failure. The Production Worker separately showed a Ready deployment.
+- Do not delete previews or branches until their owners, URLs, and usage are identified.
+
+### Local development
+
+- Repository package scripts include `npm run dev`; this confirms a local-development command exists in source.
+- Actual local environment, URL, credentials, and whether the user currently uses it: **unknown**.
+
+### Cleanup status
+
+- No Cloudflare Worker, Pages project, branch preview, D1 database, R2 bucket, or GitHub branch was deleted or changed during this inventory update.
+- Cleanup candidates cannot yet be safely identified beyond reviewing old branch previews after recording each preview's URL, project, last use, and whether it is tied to an open PR.
+- Never remove the Staging Worker, staging D1, or test R2 bucket until hosted-media testing is complete and the user explicitly approves cleanup.
+
 ## 4. Deployment and CI/CD — verified in organization repository `main`
 
 ### GitHub Actions workflow
@@ -183,18 +231,22 @@ The README describes `ADMIN_EMAIL` and `NOTIFICATION_FROM` as Worker variables, 
 - Preview R2 reported: `weekday-farbrengen-media-test`
 - Preview settings and current values must be rechecked in Cloudflare before relying on them. Never paste secret values into this document or chat.
 
-## 6. Hosted-media email troubleshooting — outstanding
+## 6. Hosted-media email and upload testing — updated 2026-12-20
 
-Previously observed in project troubleshooting:
+### Passwordless sign-in — verified in both environments
 
-- Passwordless sign-in request was tested on the hosted-media feature Preview.
-- Worker request returned HTTP 200 with a generic response; this alone does not prove that an email was sent.
-- User reported no corresponding email in Resend Logs during the test window.
-- The media auth route calls an injected `sendEmail(env, ...)` function. The pasted `src/media/auth.js` did not contain the implementation of `sendEmail`; locate and inspect the actual implementation and its wiring.
-- User reported that `RESEND_API_KEY` was present in Preview and later in Production; current dashboard state has not been rechecked.
-- User reported that `NOTIFICATION_FROM` appeared as an empty variable at one point.
+- Staging URL tested: `https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account`. User received the email and successfully signed in.
+- Production URL tested: `https://weekday-farbrengen.farbrengen.workers.dev/media-account`. User received the email and successfully signed in.
+- Production Worker logs showed requests to `GET /media-account`, `GET /media-account.js`, `GET /api/media/session`, and `POST /api/media/auth/request`. The user confirmed clicking the email link completed sign-in. The pasted log excerpt did not include `POST /api/media/auth/complete`, but the user confirmed successful completion.
+- Conclusion: passwordless hosted-media sign-in email delivery and login flow are working in both tested environments as of this test. This does not validate other notification types.
 
-**Next diagnostic:** trace the `sendEmail` definition and dependency injection from the Worker entry point; verify the exact Preview environment configuration and sender identity; then run one controlled test and inspect Worker logs and Resend Logs. Do not infer success from the endpoint's generic 200 response.
+### Upload / library — not yet available or verified in Production
+
+- User checked the Production media account page and reported there is no Upload button.
+- Live PR #35 (`feature/hosted-media-library`) remains open, not draft, not merged, and targets `main`. Its current body says the hosted-media library/upload interface is part of the PR, `MEDIA_UPLOADS_ENABLED` remains off, and the PR does not enable uploads in any environment.
+- Therefore do not treat absence of the Upload button as an email/login failure. Upload UI and end-to-end browser-to-R2 upload are not verified as deployed/enabled in Production.
+- Do not merge PR #35, enable uploads, or deploy Production without explicit user approval.
+
 
 ## 7. Important operational cautions
 
@@ -235,3 +287,14 @@ Previously observed in project troubleshooting:
 - Confirmed PRs #25–#27 and #29–#34 are merged.
 - Confirmed PR #2 is closed without merge and PR #3 is merged; the shared `ADMIN_TOKEN` model remains. Multi-admin website accounts are therefore still outstanding.
 - No pull request was merged and no deployment or infrastructure setting was changed during this review.
+
+### 2026-12-20 — Cloudflare environment inventory and sign-in verification
+
+- User navigated the live Cloudflare dashboard for the main Worker and confirmed the Worker display name Weekday Farbrengen and URL `weekday-farbrengen.farbrengen.workers.dev`.
+- User confirmed Production secret names `RESEND_API_KEY`, `NOTIFICATION_FROM`, and `ADMIN_EMAIL` exist; all three are stored as Secrets. No values were viewed or recorded.
+- User confirmed live Production bindings: `API_RATE_LIMITER`, `DB` targeting `weekday-farbrengen-db`, and `MEDIA_BUCKET` targeting `weekday-farbrengen-media`. Dashboard also showed `ASSETS`.
+- Dashboard showed Production deployment `c3354ae6` Ready, 461 invocations, and 0 errors in the displayed last-24-hours window.
+- User completed passwordless sign-in successfully on both Staging and Production. Production Worker logs showed account page, session, and auth-request requests.
+- User reported no Upload button in Production. Current PR #35 is still open and explicitly leaves uploads disabled; upload functionality remains unverified.
+- Dashboard Recent Previews showed branch previews for `docs/operations-inventory`, `feature/hosted-media-library`, `security/multi-admin-foundation`, and `finish-platform-core`; exact preview URLs/projects and cleanup status remain unknown.
+- No environment, branch, deployment, binding, database, bucket, or secret was changed or deleted during these checks.
