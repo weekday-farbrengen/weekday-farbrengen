@@ -147,8 +147,7 @@ This section deliberately separates live dashboard observations from repository 
 - Live `DB` target observed: `weekday-farbrengen-db`.
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
-- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user- Worker/config name: `weekday-farbrengen-staging`- Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev- Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account
-- Purpose: isolated staging/testing environment for hosted-media work; PR #34 introduced isolated staging Worker, staging D1, and test R2 resources.
+- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user- Worker/config name: `weekday-farbrengen-staging`- Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev- Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account- Purpose: isolated staging/testing environment for hosted-media work; PR #34 introduced isolated staging Worker, staging D1, and test R2 resources.
 - User successfully received a passwordless sign-in email and signed in using this URL on 2026-12-20.
 - Repository `wrangler.jsonc` configuration lists D1 `weekday-farbrengen-staging-db`, R2 `weekday-farbrengen-media-test`, and `MEDIA_UPLOADS_ENABLED=false`. These are source-config facts; current live dashboard values have not been independently rechecked in this pass.
 - Staging Worker deployment version, current dashboard bindings/secrets, and exact preview relationship: **not yet checked live**.
@@ -297,8 +296,7 @@ Operational interpretation:
 - No pull request was merged and no deployment or infrastructure setting was changed during this review.
 ### 2026-12-20 — Cloudflare environment inventory and sign-in verification
 - User navigated the live Cloudflare dashboard for the main Worker and confirmed the Worker display name Weekday Farbrengen and URL `weekday-farbrengen.farbrengen.workers.dev`.- User confirmed Production secret names `RESEND_API_KEY`, `NOTIFICATION_FROM`, and `ADMIN_EMAIL` exist; all three are stored as Secrets. No values were viewed or recorded.
-- User confirmed live Production bindings: `API_RATE_LIMITER`, `DB` targeting `weekday-farbrengen-db`, and `MEDIA_BUCKET` targeting `weekday-farbrengen-media`. Dashboard also showed `ASSETS`.
-- Dashboard showed Production deployment `c3354ae6` Ready, 461 invocations, and 0 errors in the displayed last-24-hours window.
+- User confirmed live Production bindings: `API_RATE_LIMITER`, `DB` targeting `weekday-farbrengen-db`, and `MEDIA_BUCKET` targeting `weekday-farbrengen-media`. Dashboard also showed `ASSETS`.- Dashboard showed Production deployment `c3354ae6` Ready, 461 invocations, and 0 errors in the displayed last-24-hours window.
 - User completed passwordless sign-in successfully on both Staging and Production. Production Worker logs showed account page, session, and auth-request requests.
 - User reported no Upload button in Production. Current PR #35 is still open and explicitly leaves uploads disabled; upload functionality remains unverified.
 - Dashboard Recent Previews showed branch previews for `docs/operations-inventory`, `feature/hosted-media-library`, `security/multi-admin-foundation`, and `finish-platform-core`; exact preview URLs/projects and cleanup status remain unknown.
@@ -447,8 +445,7 @@ Operational interpretation:
 - Updated `docs/hosted-media-upload-schema.md` to document the new workflow and correct the implemented per-file upload limit to **100 MiB**. Multipart/larger uploads are not implemented.
 - Added syntax checks for the new storage-request module and tests to `.github/workflows/security-checks.yml`.- Latest PR #35 head at this update: `9c31f126c7d69dfb64bd9477de53ed419b50e32a`. PR #35 remains open, unmerged, and targets `main`.
 - GitHub Actions Security Checks run [50802075485](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/50802075485) completed successfully for this head. Dependency audit, JavaScript syntax checks, `npm test`, rate-limit/hosted-media migration validation, hosted-media schema validation (including migration 0015), and Wrangler dry-run build all passed. CodeQL run [50802075614](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/50802075614) was still in progress when this note was written.
-- **Not yet verified:** browser behavior of the new request form and admin queue in Preview; successful live D1 migration application in a non-production environment; email delivery of approval/rejection notices. The existing small-file upload/library/playback/download test remains user-confirmed in Preview.
-- No D1 migration was applied, no Worker was deployed, no R2/D1/Cloudflare setting was changed, no Production setting was changed, and no PR was merged as part of this implementation.
+- **Not yet verified:** browser behavior of the new request form and admin queue in Preview; successful live D1 migration application in a non-production environment; email delivery of approval/rejection notices. The existing small-file upload/library/playback/download test remains user-confirmed in Preview.- No D1 migration was applied, no Worker was deployed, no R2/D1/Cloudflare setting was changed, no Production setting was changed, and no PR was merged as part of this implementation.
 
 
 ### 2026-12-21 — Live-stream provider research (no vendor selected)
@@ -620,3 +617,19 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - The host setup/preflight now checks current media quota (included 2 GiB + admin grants - ready files - active upload reservations) and blocks saving when no space remains. It does not reserve space; atomic reservation is still required in the future start flow.
 - Payment provider is not selected. Stripe is documented as the current candidate, including the fee impact of $2.50-sized charges; no Stripe integration or account was created.
 - Latest feature docs commit: `8612a412339fa753e674a0a9a0dea796de15dd81`. PR #35 and PR #36 remain open/unmerged. No deployment or D1 migration apply.
+
+### 2026-12-22 — Provider adapter scaffolding and host account entry point
+
+- Source repo: `weekday-farbrengen/weekday-farbrengen`.
+- Branch: `feature/in-website-livestream`; PR #36 remains open, draft, unmerged, based on PR #35's `feature/hosted-media-library` branch.
+- Added/verified server-side adapters:
+  - `src/livestream/providers/mux.js`: creates Mux live inputs with public/signed playback policy, broadcast passthrough, max continuous duration, server-only RTMP ingest URL, and live input/asset disable/delete helpers.
+  - `src/livestream/providers/realtimekit.js`: creates RealtimeKit meetings, configures RTMP output/recording, creates deadline-limited host participant tokens, and ends meetings.
+- RealtimeKit adapter fails closed unless `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true`; recording-enabled broadcasts additionally require `REALTIMEKIT_CUSTOM_STORAGE_CONFIGURED=true`. Neither verification flag is set/confirmed, and no live RealtimeKit app has been tested. These gates must not be bypassed without a real staging proof.
+- Mux creates a video asset for each live input. The no-recording choice therefore still requires a verified post-broadcast cleanup flow to delete the transient Mux asset; this cleanup is not yet integrated. R2 recording import/verification is also not implemented.
+- Signed-in media account page now links to `/livestream-host.html`. That host page is explicitly setup/drafts only; it does not yet take payment or start a stream.
+- Mocked provider adapter tests are part of the branch. No Mux or RealtimeKit accounts/resources were provisioned, no credentials were added, and no provider API was called.
+- GitHub Actions run 110 (`50951417087`) passed: 147/147 Node tests, dependency audit, syntax checks, actual hosted-media + livestream SQLite migration validator, and staging Wrangler dry-run. No deployment occurred.
+- A duplicate provider module/test briefly created during continuation was removed; canonical split provider files remain. Deletion commit: `2dd8de89dcbb782ea32b7b596f530da7973ab6dd`.
+- Latest feature docs commit: `ca92f09f1c02bb0b51ca350f32d3aca166327bad`.
+- No PR merge, D1 migration application, Worker deployment, R2 change, paid provider provisioning, secret change, or Production modification.
