@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-21 (updated after livestream viewer foundation work)
+**Last reviewed:** 2026-12-22 (updated after successful livestream CI and Worker dry-run)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -147,8 +147,7 @@ This section deliberately separates live dashboard observations from repository 
 - Live `DB` target observed: `weekday-farbrengen-db`.
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
-- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user
-- Worker/config name: `weekday-farbrengen-staging`
+- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user- Worker/config name: `weekday-farbrengen-staging`
 - Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev
 - Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account
 - Purpose: isolated staging/testing environment for hosted-media work; PR #34 introduced isolated staging Worker, staging D1, and test R2 resources.
@@ -298,7 +297,6 @@ Operational interpretation:
 - Checked current pull requests in the organization repository.- Confirmed PR #35 is open and is the only open PR returned by the connector.
 - Confirmed PRs #25–#27 and #29–#34 are merged.- Confirmed PR #2 is closed without merge and PR #3 is merged; the shared `ADMIN_TOKEN` model remains. Multi-admin website accounts are therefore still outstanding.
 - No pull request was merged and no deployment or infrastructure setting was changed during this review.
-
 ### 2026-12-20 — Cloudflare environment inventory and sign-in verification
 
 - User navigated the live Cloudflare dashboard for the main Worker and confirmed the Worker display name Weekday Farbrengen and URL `weekday-farbrengen.farbrengen.workers.dev`.
@@ -447,7 +445,6 @@ Operational interpretation:
 - No application code, Worker configuration, Cloudflare resources/secrets, Production settings, migrations, or deployments were changed during this review. PR #35 remains open and unmerged.
 
 ### 2026-12-21 — Admin-reviewed hosted-media storage requests added to PR #35
-
 - Added migration `0015_media_storage_requests.sql` on `feature/hosted-media-library`. It creates an account-scoped request queue with one pending request per account and a fixed 2 GiB increment. The migration has **not** been applied to any D1 database.
 - Added `src/media/storage-requests.js` with authenticated user request/status routes and admin review routes. Approval atomically changes the pending request and inserts an additional 2 GiB row into `media_storage_grants`; rejection does not grant capacity. The review is recorded in `media_audit_log`.
 - Added a request form/status display to `public/media-account.html` and `public/media-account.js`, and an approval/rejection queue to the admin dashboard in `public/admin.js`. Admin decisions attempt to email the account owner; the admin queue remains the durable review surface if email delivery is unavailable.
@@ -593,3 +590,14 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - A local SQLite exercise of the updated DDL against minimal parent-table fixtures passed core schema constraints. The committed migration validator against actual migrations 0013–0015 remains unrun.
 - These are viewer/playback foundations only. No Mux live stream or RealtimeKit meeting is provisioned; no stream can start; no private link is issued yet. Payment provider and streaming credentials are not present. No payment, paid service provisioning, D1 migration application, R2 change, deployment, Staging/Production change, or PR merge occurred.
 - Latest feature-branch docs commit: `385828039e1a217a4a87c1838eaf842908698af1`.
+
+### 2026-12-22 — Livestream CI and build validation passed
+
+- GitHub Actions run 78 (`50949987127`) completed successfully on feature branch commit `4b02243c3dd888bad80fd5c300ea31d81fe4174a`.
+- `npm audit --audit-level=high`: passed.
+- JavaScript syntax checks: passed.
+- Full automated suite: **131 passed, 0 failed**.
+- `tests/validate_livestream_schema.py`: passed against the actual hosted-media migrations 0013–0015 plus livestream migration 0016. A too-short fixture idempotency key was corrected before this successful run.
+- `npx wrangler deploy --dry-run`: passed. This did not deploy.
+- Latest feature-branch docs commit after recording the successful CI result: `486ea4d19be03e8747ded4baa40962c8ddbb5e4f`.
+- PR #35 and PR #36 remain open/unmerged. No Staging or Production deployment, live D1 migration, R2 change, payment or streaming provider provisioning, secret change, or paid service setup occurred.
