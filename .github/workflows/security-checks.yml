@@ -25,60 +25,11 @@ jobs:
         run: npm audit --audit-level=high
       - name: Check JavaScript syntax
         run: |
-          while IFS= read -r file; do
+          for file in src/*.js src/media/*.js src/livestream/*.js src/livestream/providers/*.js public/*.js tests/*.test.js; do
             if [ -f "$file" ]; then
               node --check "$file"
             fi
-          done <<'FILES'
-src/worker.js
-src/media/auth.js
-src/media/uploads.js
-src/media/storage-requests.js
-tests/media-uploads.test.js
-tests/media-storage-requests.test.js
-tests/media-storage-admin.test.js
-public/media-account.js
-public/admin.js
-public/app.js
-public/all-farbrengens.js
-public/recording.js
-tests/security.test.js
-src/livestream/billing.js
-src/livestream/security.js
-src/livestream/routes.js
-src/livestream/mux-playback.js
-src/livestream/providers/mux.js
-src/livestream/providers/stripe.js
-src/livestream/providers/realtimekit.js
-src/livestream/mux-webhook.js
-src/livestream/stripe-webhook.js
-src/livestream/notifications.js
-src/livestream/scheduler.js
-src/livestream/recording-import.js
-src/livestream/storage.js
-src/media/sha256-stream.js
-tests/livestream-billing.test.js
-tests/livestream-security.test.js
-tests/livestream-routes.test.js
-tests/livestream-mux-provider.test.js
-tests/livestream-mux-webhook.test.js
-tests/livestream-realtimekit-provider.test.js
-tests/livestream-stripe.test.js
-tests/livestream-stripe-webhook.test.js
-tests/livestream-email-outbox.test.js
-tests/livestream-stripe-routes.test.js
-tests/livestream-start.test.js
-tests/livestream-scheduler.test.js
-tests/livestream-shutdown-reconciliation.test.js
-tests/livestream-storage.test.js
-tests/recording-import.test.js
-tests/public-media.test.js
-tests/sha256-stream.test.js
-public/livestream-host.js
-public/livestream-studio.js
-public/livestream.js
-public/livestream-watch.js
-          FILES
+          done
       - name: Run security regression tests
         run: npm test
       - name: Validate rate-limit and hosted-media migrations
