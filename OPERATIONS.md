@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-22 (updated after successful livestream CI and Worker dry-run)
+**Last reviewed:** 2026-12-22 (updated after 135-test CI and clean staging dry-run)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -147,8 +147,7 @@ This section deliberately separates live dashboard observations from repository 
 - Live `DB` target observed: `weekday-farbrengen-db`.
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
-- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user- Worker/config name: `weekday-farbrengen-staging`
-- Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev
+- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user- Worker/config name: `weekday-farbrengen-staging`- Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev
 - Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account
 - Purpose: isolated staging/testing environment for hosted-media work; PR #34 introduced isolated staging Worker, staging D1, and test R2 resources.
 - User successfully received a passwordless sign-in email and signed in using this URL on 2026-12-20.
@@ -298,7 +297,6 @@ Operational interpretation:
 - Confirmed PRs #25–#27 and #29–#34 are merged.- Confirmed PR #2 is closed without merge and PR #3 is merged; the shared `ADMIN_TOKEN` model remains. Multi-admin website accounts are therefore still outstanding.
 - No pull request was merged and no deployment or infrastructure setting was changed during this review.
 ### 2026-12-20 — Cloudflare environment inventory and sign-in verification
-
 - User navigated the live Cloudflare dashboard for the main Worker and confirmed the Worker display name Weekday Farbrengen and URL `weekday-farbrengen.farbrengen.workers.dev`.
 - User confirmed Production secret names `RESEND_API_KEY`, `NOTIFICATION_FROM`, and `ADMIN_EMAIL` exist; all three are stored as Secrets. No values were viewed or recorded.
 - User confirmed live Production bindings: `API_RATE_LIMITER`, `DB` targeting `weekday-farbrengen-db`, and `MEDIA_BUCKET` targeting `weekday-farbrengen-media`. Dashboard also showed `ASSETS`.
@@ -447,8 +445,7 @@ Operational interpretation:
 ### 2026-12-21 — Admin-reviewed hosted-media storage requests added to PR #35
 - Added migration `0015_media_storage_requests.sql` on `feature/hosted-media-library`. It creates an account-scoped request queue with one pending request per account and a fixed 2 GiB increment. The migration has **not** been applied to any D1 database.
 - Added `src/media/storage-requests.js` with authenticated user request/status routes and admin review routes. Approval atomically changes the pending request and inserts an additional 2 GiB row into `media_storage_grants`; rejection does not grant capacity. The review is recorded in `media_audit_log`.
-- Added a request form/status display to `public/media-account.html` and `public/media-account.js`, and an approval/rejection queue to the admin dashboard in `public/admin.js`. Admin decisions attempt to email the account owner; the admin queue remains the durable review surface if email delivery is unavailable.
-- Added route tests for authentication, disabled-feature fail-closed behavior, fixed 2 GiB request size, duplicate pending requests, reason validation, approval, rejection, and repeat-review denial. Extended the hosted-media schema validator to apply migration 0015 and check the one-pending-request and fixed-increment constraints.
+- Added a request form/status display to `public/media-account.html` and `public/media-account.js`, and an approval/rejection queue to the admin dashboard in `public/admin.js`. Admin decisions attempt to email the account owner; the admin queue remains the durable review surface if email delivery is unavailable.- Added route tests for authentication, disabled-feature fail-closed behavior, fixed 2 GiB request size, duplicate pending requests, reason validation, approval, rejection, and repeat-review denial. Extended the hosted-media schema validator to apply migration 0015 and check the one-pending-request and fixed-increment constraints.
 - Updated `docs/hosted-media-upload-schema.md` to document the new workflow and correct the implemented per-file upload limit to **100 MiB**. Multipart/larger uploads are not implemented.
 - Added syntax checks for the new storage-request module and tests to `.github/workflows/security-checks.yml`.
 - Latest PR #35 head at this update: `9c31f126c7d69dfb64bd9477de53ed419b50e32a`. PR #35 remains open, unmerged, and targets `main`.
@@ -601,3 +598,15 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - `npx wrangler deploy --dry-run`: passed. This did not deploy.
 - Latest feature-branch docs commit after recording the successful CI result: `486ea4d19be03e8747ded4baa40962c8ddbb5e4f`.
 - PR #35 and PR #36 remain open/unmerged. No Staging or Production deployment, live D1 migration, R2 change, payment or streaming provider provisioning, secret change, or paid service setup occurred.
+
+### 2026-12-22 — Media quota awareness and clean staging build validation
+
+- Livestream preflight and draft creation now query the existing media quota: included 2 GiB plus unexpired admin storage grants, minus ready media bytes and active upload reservations. If the host chooses public/private recording and has zero remaining capacity, the request is rejected; “do not record” does not require storage. The host page displays available capacity and links to `/media-account.html`.
+- Important limitation: this is a current-capacity check, not a reservation and not a guarantee that the complete recording fits. The eventual start route must calculate expected recording size using the selected encoding profile and atomically reserve capacity before charging/starting. No recording reservation table or start-time reservation flow is implemented yet.
+- Added tests for available quota, full-storage blocking, no-recording behavior, and rejection of recording drafts when storage is full.
+- Wrangler dry-run exposed that `env.staging` did not inherit the top-level rate-limit binding. Added a dedicated staging `API_RATE_LIMITER` namespace (`2612192028`) in `wrangler.jsonc`, preserving production namespace `2612192026` and preview namespace `2612192027`.
+- GitHub Actions run 89 (`50950625621`) passed on commit `eecc2499d27a80df3dcd00a219c37e71bd52cd1b`: dependency audit passed; syntax checks passed; **135 tests passed, 0 failed**; SQLite migration validator against actual migrations 0013–0015 plus 0016 passed; staging-specific Wrangler dry-run passed with no rate-limit binding warning.
+- The staging dry-run was build-only. No Worker was deployed, no D1 migration was applied, and no R2 object/bucket was changed.
+- Payment-provider research identifies Stripe as the leading candidate, but it is not approved or integrated. Its current domestic card fee is 2.9% + $0.30 per successful charge; off-session payments are supported but may require authentication. See `docs/livestream-billing-and-host-flow.md` for the detailed comparison and links.
+- Latest feature-branch documentation commit after the successful CI record: `f68c8166d4b11ca1f8054b6317f47600f3830e09`. The code commit validated by run 89 is `eecc2499d27a80df3dcd00a219c37e71bd52cd1b`.
+- PR #35 and PR #36 remain open/unmerged. No payment/streaming provider accounts, secrets, or paid services were provisioned. No Staging or Production deploy occurred.
