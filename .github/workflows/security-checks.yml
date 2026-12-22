@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, feature/hosted-media-library]
   push:
-    branches: [main, security/section-1-hardening, feature/hosted-media-library]
+    branches: [main, security/section-1-hardening]
 
 permissions:
   contents: read
