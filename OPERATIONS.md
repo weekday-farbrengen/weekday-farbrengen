@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-22 (updated after 157-test provider-adapter CI)
+**Last reviewed:** 2026-12-22 (updated after 154-test Mux lifecycle webhook CI)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -147,8 +147,7 @@ This section deliberately separates live dashboard observations from repository 
 - Live `DB` target observed: `weekday-farbrengen-db`.
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
-- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user- Worker/config name: `weekday-farbrengen-staging`- Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev- Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account- Purpose: isolated staging/testing environment for hosted-media work; PR #34 introduced isolated staging Worker, staging D1, and test R2 resources.- User successfully received a passwordless sign-in email and signed in using this URL on 2026-12-20.
-- Repository `wrangler.jsonc` configuration lists D1 `weekday-farbrengen-staging-db`, R2 `weekday-farbrengen-media-test`, and `MEDIA_UPLOADS_ENABLED=false`. These are source-config facts; current live dashboard values have not been independently rechecked in this pass.
+- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user- Worker/config name: `weekday-farbrengen-staging`- Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev- Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account- Purpose: isolated staging/testing environment for hosted-media work; PR #34 introduced isolated staging Worker, staging D1, and test R2 resources.- User successfully received a passwordless sign-in email and signed in using this URL on 2026-12-20.- Repository `wrangler.jsonc` configuration lists D1 `weekday-farbrengen-staging-db`, R2 `weekday-farbrengen-media-test`, and `MEDIA_UPLOADS_ENABLED=false`. These are source-config facts; current live dashboard values have not been independently rechecked in this pass.
 - Staging Worker deployment version, current dashboard bindings/secrets, and exact preview relationship: **not yet checked live**.
 
 ### Cloudflare branch previews / Preview builds — partial inventory only
@@ -297,8 +296,7 @@ Operational interpretation:
 - User navigated the live Cloudflare dashboard for the main Worker and confirmed the Worker display name Weekday Farbrengen and URL `weekday-farbrengen.farbrengen.workers.dev`.- User confirmed Production secret names `RESEND_API_KEY`, `NOTIFICATION_FROM`, and `ADMIN_EMAIL` exist; all three are stored as Secrets. No values were viewed or recorded.
 - User confirmed live Production bindings: `API_RATE_LIMITER`, `DB` targeting `weekday-farbrengen-db`, and `MEDIA_BUCKET` targeting `weekday-farbrengen-media`. Dashboard also showed `ASSETS`.- Dashboard showed Production deployment `c3354ae6` Ready, 461 invocations, and 0 errors in the displayed last-24-hours window.
 - User completed passwordless sign-in successfully on both Staging and Production. Production Worker logs showed account page, session, and auth-request requests.- User reported no Upload button in Production. Current PR #35 is still open and explicitly leaves uploads disabled; upload functionality remains unverified.
-- Dashboard Recent Previews showed branch previews for `docs/operations-inventory`, `feature/hosted-media-library`, `security/multi-admin-foundation`, and `finish-platform-core`; exact preview URLs/projects and cleanup status remain unknown.
-- No environment, branch, deployment, binding, database, bucket, or secret was changed or deleted during these checks.
+- Dashboard Recent Previews showed branch previews for `docs/operations-inventory`, `feature/hosted-media-library`, `security/multi-admin-foundation`, and `finish-platform-core`; exact preview URLs/projects and cleanup status remain unknown.- No environment, branch, deployment, binding, database, bucket, or secret was changed or deleted during these checks.
 
 
 ### 2026-12-21 — Preview hosted-media authentication fixed; upload gate diagnosed
@@ -448,7 +446,6 @@ Operational interpretation:
 ### 2026-12-21 — Live-stream provider research (no vendor selected)
 
 Official vendor pricing and capability pages reviewed. This is research only; no account, API key, subscription, or integration has been created.
-
 | Provider | Best fit | Current public pricing / limitations |
 |---|---|---|
 | Cloudflare Stream Live (RTMP/SRT → HLS) | Simplest one-to-many broadcast with automatic recording; fits existing Cloudflare environment | $5 per 1,000 stored video minutes and $1 per 1,000 delivered minutes; ingest/encoding and bandwidth are included. A 2-hour stream with 100 viewers watching the full 2 hours is approximately $5 for the first 1,000-minute monthly storage-capacity increment plus $12 for 12,000 viewer-minutes delivered = **$17**. Requires an RTMP/SRT encoder such as OBS or Larix; not a native browser-publish workflow. Sources: https://developers.cloudflare.com/stream/pricing/ and https://developers.cloudflare.com/stream/stream-live/ |
@@ -642,3 +639,13 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - The duplicate exploratory webhook route, verifier, tests, and migration were removed. The canonical existing webhook handler remains.
 - Latest feature docs commit: `160424011ae92dd5f4288877ba7c6f07f01a4172`.
 - No PR merge, D1 migration apply, Worker deploy, R2 change, payment, paid provider setup, or Production modification.
+
+### 2026-12-22 — Mux webhook lifecycle and cleanup validated
+
+- Canonical webhook route: `POST /api/webhooks/mux`, wired once into `src/worker.js` and protected by the `MUX_WEBHOOK_SECRET` HMAC signature check (raw-body signature, five-minute timestamp tolerance, 1 MiB body limit). Rate-limited by the Worker.
+- Handles Mux `video.live_stream.connected`, `video.live_stream.active`, `video.live_stream.idle`, `video.live_stream.disabled`, and `video.asset.live_stream_completed` events. Reconciles live/idle/disabled state against the Mux API; if the active event was missed, it retrieves the asset creation time to reconstruct the true start and hard deadline.
+- Lifecycle rule: no-record broadcasts may transition to ended and their transient Mux VOD asset is deleted after the completed-asset event. Recording-enabled broadcasts stay in `ending` until the R2 recording is verified and attached to the host's media account; only then should the R2 import flow mark them ended and delete the temporary Mux asset.
+- Migration 0016 tracks `mux_asset_id` and `mux_asset_cleanup_status` so Mux asset deletion is retry-safe. If deletion fails, the signed webhook returns an error so Mux can retry. The handler is mock-tested only; no real Mux webhook has been received and `MUX_WEBHOOK_SECRET` is not configured.
+- GitHub Actions run 149 (`50952206521`) passed on feature commit `4d31db32064f876a7e28eeaa87f6da01a31c52a0`: dependency audit passed; syntax checks passed; **154 tests passed, 0 failed**; SQLite validator passed against hosted-media migrations 0013–0015 plus migration 0016; staging-only Wrangler dry-run passed without warnings.
+- The previous CI run on commit `8d96afc8386f0b17576534c9e148d9d404f30545` exposed one test-fixture omission (asset creation timestamp when the active webhook was missed). The fixture was corrected in commit `4d31db32064f876a7e28eeaa87f6da01a31c52a0`, and the subsequent full CI run passed.
+- Latest feature docs commit after reconciling Mux cleanup notes: `50f71aadc73eb35597385434b366927d46dd9220`. PR #35 and PR #36 remain open/unmerged. No provider accounts, secrets, paid services, D1 migration apply, or deploy occurred.
