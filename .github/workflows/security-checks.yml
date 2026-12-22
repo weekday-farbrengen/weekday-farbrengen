@@ -2,9 +2,9 @@ name: Security checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/hosted-media-library]
   push:
-    branches: [main, security/section-1-hardening]
+    branches: [main, security/section-1-hardening, feature/hosted-media-library]
 
 permissions:
   contents: read
@@ -38,6 +38,41 @@ jobs:
           node --check public/all-farbrengens.js
           node --check public/recording.js
           node --check tests/security.test.js
+          node --check src/livestream/billing.js
+          node --check src/livestream/security.js
+          node --check src/livestream/routes.js
+          node --check src/livestream/mux-playback.js
+          node --check src/livestream/providers/mux.js
+          node --check src/livestream/providers/stripe.js
+          node --check src/livestream/providers/realtimekit.js
+          node --check src/livestream/mux-webhook.js
+          node --check src/livestream/stripe-webhook.js
+          node --check src/livestream/notifications.js
+          node --check src/livestream/scheduler.js
+          node --check src/livestream/recording-import.js
+          node --check src/livestream/storage.js
+          node --check src/media/sha256-stream.js
+          node --check tests/livestream-billing.test.js
+          node --check tests/livestream-security.test.js
+          node --check tests/livestream-routes.test.js
+          node --check tests/livestream-mux-provider.test.js
+          node --check tests/livestream-mux-webhook.test.js
+          node --check tests/livestream-realtimekit-provider.test.js
+          node --check tests/livestream-stripe.test.js
+          node --check tests/livestream-stripe-webhook.test.js
+          node --check tests/livestream-email-outbox.test.js
+          node --check tests/livestream-stripe-routes.test.js
+          node --check tests/livestream-start.test.js
+          node --check tests/livestream-scheduler.test.js
+          node --check tests/livestream-shutdown-reconciliation.test.js
+          node --check tests/livestream-storage.test.js
+          node --check tests/recording-import.test.js
+          node --check tests/public-media.test.js
+          node --check tests/sha256-stream.test.js
+          node --check public/livestream-host.js
+          node --check public/livestream-studio.js
+          node --check public/livestream.js
+          node --check public/livestream-watch.js
       - name: Run security regression tests
         run: npm test
       - name: Validate rate-limit and hosted-media migrations
@@ -82,5 +117,7 @@ jobs:
           PY
       - name: Validate hosted media upload schema
         run: python tests/validate_hosted_media_schema.py
+      - name: Validate livestream schema and migrations
+        run: python tests/validate_livestream_schema.py
       - name: Validate Worker build
-        run: npx wrangler deploy --dry-run
+        run: npx wrangler deploy --env staging --dry-run
