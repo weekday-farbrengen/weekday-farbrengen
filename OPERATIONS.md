@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-21 (updated after authenticated livestream draft lifecycle work)
+**Last reviewed:** 2026-12-21 (updated after livestream viewer foundation work)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -148,7 +148,6 @@ This section deliberately separates live dashboard observations from repository 
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
 - Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user
-
 - Worker/config name: `weekday-farbrengen-staging`
 - Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev
 - Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account
@@ -297,8 +296,7 @@ Operational interpretation:
 - Read `README.md`, `wrangler.jsonc`, `package.json`, and `.github/workflows/deploy.yml` from organization repository `main`.- Created this inventory on a documentation-only branch. No Production deployment, branch merge, secret change, or infrastructure mutation was performed.
 ### 2026-12-20 — Pull-request status review
 - Checked current pull requests in the organization repository.- Confirmed PR #35 is open and is the only open PR returned by the connector.
-- Confirmed PRs #25–#27 and #29–#34 are merged.
-- Confirmed PR #2 is closed without merge and PR #3 is merged; the shared `ADMIN_TOKEN` model remains. Multi-admin website accounts are therefore still outstanding.
+- Confirmed PRs #25–#27 and #29–#34 are merged.- Confirmed PR #2 is closed without merge and PR #3 is merged; the shared `ADMIN_TOKEN` model remains. Multi-admin website accounts are therefore still outstanding.
 - No pull request was merged and no deployment or infrastructure setting was changed during this review.
 
 ### 2026-12-20 — Cloudflare environment inventory and sign-in verification
@@ -448,7 +446,6 @@ Operational interpretation:
 - Content Security Policy remains **report-only**. Do not switch it to enforcement until actual violation reports have been reviewed against the site's required scripts, styles, embeds, maps, and media behavior.- Latest verified Security Checks run for PR #35 head commit `32bf6e9` passed dependency installation, high-severity dependency audit, syntax checks, test suite, migration/schema validation, and Wrangler dry-run. This is CI evidence, not a live Production security test.
 - No application code, Worker configuration, Cloudflare resources/secrets, Production settings, migrations, or deployments were changed during this review. PR #35 remains open and unmerged.
 
-
 ### 2026-12-21 — Admin-reviewed hosted-media storage requests added to PR #35
 
 - Added migration `0015_media_storage_requests.sql` on `feature/hosted-media-library`. It creates an account-scoped request queue with one pending request per account and a fixed 2 GiB increment. The migration has **not** been applied to any D1 database.
@@ -583,3 +580,16 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - Manual SQLite exercise of the current migration DDL against minimal parent-table fixtures passed core DDL and constraint checks. This was not the committed validator against actual migrations 0013–0015. The expanded Node tests and full `npm test` have not been run.
 - GitHub Actions and combined commit-status lookups returned no runs/statuses for the latest feature pushes; CI remains unverified. The workflow is branch-only and has no deployment step.
 - Latest feature-branch documentation commit: `9cfe3bba732917eaff5f35f23dcb2a99c27812a9`. No payment provider or streaming provider was selected or integrated; no credentials/accounts were created; no charges, refunds, paid provisioning, D1 migration application, R2 changes, Worker deployment, Staging/Production changes, or PR merges occurred.
+
+### 2026-12-21 — Public/private viewer and Mux playback foundation added
+
+- Continued on `feature/in-website-livestream` only. PR #36 remains draft/unmerged, based on unmerged PR #35. No merges or deployments.
+- Migration 0016 now stores RealtimeKit meeting/host participant references and Mux live stream/playback/policy/asset references. Unique constraints and checks enforce one-to-one provider resources, public-vs-signed playback policy matching, initial payment/provider refs and full stream refs before ready/live, and hashed private-link requirements for private ready/live broadcasts.
+- Added `src/livestream/mux-playback.js` for server-side RS256 JWT signing from the Mux signing key. The signing key remains an environment secret; it is never returned to the browser.
+- Added read-only viewer APIs: `GET /api/livestream/public`, `GET /api/livestream/public/{broadcastId}`, and `GET /api/livestream/private/{privateToken}`. Public streams are listed only when live, within their deadline, public-policy playback, and associated with an active public circle. Private playback requires a valid token hash and returns a short-lived signed Mux JWT only for a live private stream.
+- Added `public/livestream.html`, `public/livestream-watch.html`, `public/livestream.js`, and `public/livestream-watch.js`. The main navigation now links to the public livestream directory. The all-farbrengens circle cards show a Watch Live link for their matching public stream.
+- Updated Worker rate limits for viewer APIs and the report-only CSP allowlist for the Mux Video.js CDN, stream, and image hosts.
+- Added `tests/mux-playback.test.js` and expanded `tests/livestream-routes.test.js` for public listing/watch and private signed playback. The Mux JWT helper was manually tested locally with a generated RSA key and successful signature verification. The expanded committed Node tests, full `npm test`, and GitHub Actions are still unverified.
+- A local SQLite exercise of the updated DDL against minimal parent-table fixtures passed core schema constraints. The committed migration validator against actual migrations 0013–0015 remains unrun.
+- These are viewer/playback foundations only. No Mux live stream or RealtimeKit meeting is provisioned; no stream can start; no private link is issued yet. Payment provider and streaming credentials are not present. No payment, paid service provisioning, D1 migration application, R2 change, deployment, Staging/Production change, or PR merge occurred.
+- Latest feature-branch docs commit: `385828039e1a217a4a87c1838eaf842908698af1`.
