@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-21 (updated after livestream feature-branch implementation work)
+**Last reviewed:** 2026-12-21 (updated after authenticated livestream draft lifecycle work)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -147,8 +147,7 @@ This section deliberately separates live dashboard observations from repository 
 - Live `DB` target observed: `weekday-farbrengen-db`.
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
-- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.
-### Staging Worker — URL and test verified by user
+- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user
 
 - Worker/config name: `weekday-farbrengen-staging`
 - Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev
@@ -297,8 +296,7 @@ Operational interpretation:
 - Confirmed organization repository `weekday-farbrengen/weekday-farbrengen`, public visibility, default branch `main`, and connected admin/maintain/push/pull/triage permissions.
 - Read `README.md`, `wrangler.jsonc`, `package.json`, and `.github/workflows/deploy.yml` from organization repository `main`.- Created this inventory on a documentation-only branch. No Production deployment, branch merge, secret change, or infrastructure mutation was performed.
 ### 2026-12-20 — Pull-request status review
-- Checked current pull requests in the organization repository.
-- Confirmed PR #35 is open and is the only open PR returned by the connector.
+- Checked current pull requests in the organization repository.- Confirmed PR #35 is open and is the only open PR returned by the connector.
 - Confirmed PRs #25–#27 and #29–#34 are merged.
 - Confirmed PR #2 is closed without merge and PR #3 is merged; the shared `ADMIN_TOKEN` model remains. Multi-admin website accounts are therefore still outstanding.
 - No pull request was merged and no deployment or infrastructure setting was changed during this review.
@@ -447,8 +445,7 @@ Operational interpretation:
 
 - Re-reviewed the current organization repository `main` source after confirming Security Section 1 was merged in PR #3.- Confirmed `package-lock.json` exists on `main`; the Security Checks workflow installs with `npm ci --ignore-scripts` and runs `npm audit --audit-level=high`. This resolves the earlier PR #3 note that no lockfile was committed at that time.
 - Current Worker source includes the Cloudflare API rate-limiter binding (when configured), D1 per-IP/per-route rate limits, Turnstile verification for public submissions, a streamed 64 KB JSON body cap, JSON content-type enforcement, cross-origin mutation rejection, and baseline security headers.
-- Content Security Policy remains **report-only**. Do not switch it to enforcement until actual violation reports have been reviewed against the site's required scripts, styles, embeds, maps, and media behavior.
-- Latest verified Security Checks run for PR #35 head commit `32bf6e9` passed dependency installation, high-severity dependency audit, syntax checks, test suite, migration/schema validation, and Wrangler dry-run. This is CI evidence, not a live Production security test.
+- Content Security Policy remains **report-only**. Do not switch it to enforcement until actual violation reports have been reviewed against the site's required scripts, styles, embeds, maps, and media behavior.- Latest verified Security Checks run for PR #35 head commit `32bf6e9` passed dependency installation, high-severity dependency audit, syntax checks, test suite, migration/schema validation, and Wrangler dry-run. This is CI evidence, not a live Production security test.
 - No application code, Worker configuration, Cloudflare resources/secrets, Production settings, migrations, or deployments were changed during this review. PR #35 remains open and unmerged.
 
 
@@ -569,3 +566,20 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - Latest recorded feature branch documentation commit: 2c4844934b0422073c0b693f569bf4b342f27274. PR #36 remains draft and unmerged; PR #35 remains unmerged. No merge or deployment authorization has been given.
 - Full repository npm test and GitHub Actions remain unverified: the connector returned no workflow run or commit status for the feature branch. The isolated local Node tests previously run for the new livestream modules passed 13/13; that is not a full-repository test result.
 - No provider credentials/accounts, payment charges, paid service provisioning, D1 migration application, R2 changes, Worker deployment, Production change, or PR merge occurred.
+
+### 2026-12-21 — Authenticated livestream draft lifecycle implemented on feature branch
+
+- Continued only on `feature/in-website-livestream` in the source organization repository `weekday-farbrengen/weekday-farbrengen`. PR #36 remains a draft based on PR #35's unmerged hosted-media branch; neither PR was merged.
+- Expanded `src/livestream/routes.js` with authenticated endpoints:
+  - `POST /api/livestream/preflight`: read-only setup and quote validation.
+  - `GET /api/livestream/circles`: lists only active public Men’s circles whose host email matches the signed-in account.
+  - `POST /api/livestream/drafts`: persists a setup draft with a 24-hour expiry, immutable billing-consent version/time, and exact maximum charge.
+  - `GET /api/livestream/mine`: lists only the account’s draft/expired/cancelled history and marks stale drafts expired.
+  - `POST /api/livestream/drafts/{id}/cancel`: owner-only cancellation of an unstarted draft.
+- Draft creation is idempotent per account; conflicting reuse of a key is rejected. A host may have at most five unexpired drafts. Routes use the existing media account session cookie and have dedicated Worker rate limits.
+- Updated `public/livestream-host.html` and `public/livestream-host.js`: the page loads the account-scoped circle picker, reviews the quote, saves a draft, lists prior drafts, and lets the owner cancel an unstarted draft. The page remains unlinked from the main navigation.
+- Hardened `migrations/0016_live_broadcasts.sql`: exact maximum charge must equal the selected maximum duration’s half-hour price; private broadcasts require a link hash before becoming ready/live; ready/live/ending/ended require an initial payment provider reference; ended broadcasts require an end timestamp and, when recording was selected, an account-owned recording item; hard deadline must follow start time; payment-event idempotency is unique by provider plus provider event ID.
+- Added/expanded `tests/livestream-routes.test.js` for authenticated access, account-owned circle eligibility, draft idempotency, conflicting keys, five-draft cap, draft listing/expiration/cancellation, and private setups. Expanded `tests/validate_livestream_schema.py` for the tightened database invariants.
+- Manual SQLite exercise of the current migration DDL against minimal parent-table fixtures passed core DDL and constraint checks. This was not the committed validator against actual migrations 0013–0015. The expanded Node tests and full `npm test` have not been run.
+- GitHub Actions and combined commit-status lookups returned no runs/statuses for the latest feature pushes; CI remains unverified. The workflow is branch-only and has no deployment step.
+- Latest feature-branch documentation commit: `9cfe3bba732917eaff5f35f23dcb2a99c27812a9`. No payment provider or streaming provider was selected or integrated; no credentials/accounts were created; no charges, refunds, paid provisioning, D1 migration application, R2 changes, Worker deployment, Staging/Production changes, or PR merges occurred.
