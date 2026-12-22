@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-21 (updated after two-account privacy test passed in GitHub Actions)
+**Last reviewed:** 2026-12-21 (updated after livestream feature-branch implementation work)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -45,6 +45,7 @@ This organization repository is distinct from the personal-account repository an
 
 - `main`
 - `feature/hosted-media-library`
+- `feature/in-website-livestream` (dependent feature branch; PR #36)
 - `feature/hosted-media-passwordless-auth`
 - `feature/hosted-media-accounts-schema`
 - `feature/hosted-media-foundation`
@@ -147,8 +148,7 @@ This section deliberately separates live dashboard observations from repository 
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
 - Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.
-- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.
-- Custom domain: none observed; dashboard listed only the workers.dev domain.
+- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.
 
 ### Staging Worker — URL and test verified by user
 
@@ -297,8 +297,7 @@ Operational interpretation:
 
 - Confirmed connected GitHub App installation for organization `weekday-farbrengen`.
 - Confirmed organization repository `weekday-farbrengen/weekday-farbrengen`, public visibility, default branch `main`, and connected admin/maintain/push/pull/triage permissions.
-- Read `README.md`, `wrangler.jsonc`, `package.json`, and `.github/workflows/deploy.yml` from organization repository `main`.
-- Created this inventory on a documentation-only branch. No Production deployment, branch merge, secret change, or infrastructure mutation was performed.
+- Read `README.md`, `wrangler.jsonc`, `package.json`, and `.github/workflows/deploy.yml` from organization repository `main`.- Created this inventory on a documentation-only branch. No Production deployment, branch merge, secret change, or infrastructure mutation was performed.
 
 ### 2026-12-20 — Pull-request status review
 
@@ -449,7 +448,6 @@ Operational interpretation:
 - This is automated route-level evidence using test doubles, not a live two-browser/two-real-account verification. The latter remains pending because Resend's default sandbox sender rejects recipients other than the Resend account email with HTTP 403; a verified sending domain or another legitimate authentication path is still needed.
 - No application code, Worker configuration, R2/D1 resource, Production setting, deployment, or PR merge was changed to obtain this CI result. PR #35 remains open and unmerged; Production remains untouched.
 
-
 ### 2026-12-21 — Section 1 security controls and dependency lockfile rechecked
 
 - Re-reviewed the current organization repository `main` source after confirming Security Section 1 was merged in PR #3.
@@ -543,3 +541,16 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - These are initial implementation foundations only. No RealtimeKit/Mux/payment provider integration, API credentials, paid service provisioning, D1 migration application, R2 changes, Worker route integration, browser UI, deployment, or Production changes have occurred.
 - Automated tests have been authored but not executed in this environment; migration has not been applied to any database. Payment provider remains unselected. The current schema and billing model require review/validation before integration.
 - Next work: validate migration against existing D1 schema, implement authenticated Worker lifecycle endpoints and server-side deadline enforcement, then build host setup/countdown/extension UI. Select a payment provider before any payment API integration.
+
+### 2026-12-21 — Livestream setup/security foundation expanded
+
+- Continued implementation only on feature/in-website-livestream in the organization repository. PR #36 remains a draft dependent on feature/hosted-media-library (PR #35); both remain unmerged.
+- Added src/livestream/security.js with pre-broadcast setup validation, explicit final-charge consent, exact maximum-charge calculation, private-link token generation and SHA-256 hashing, allowed lifecycle transitions, and paid-through extension checks bounded by the maximum duration selected before broadcast.
+- Added tests/livestream-security.test.js covering required setup choices, public circle association, private link-only setup, six-hour acknowledgment, longer-duration acknowledgment, maximum-charge consent, random/hash-only private tokens, lifecycle transitions, and extension ceiling enforcement.
+- Strengthened migrations/0016_live_broadcasts.sql: the optional recording reference now uses a composite foreign key (recording_media_item_id, account_id) to media_items(id, account_id), preventing a broadcast from referencing another account's recording. The FK uses ON DELETE RESTRICT, so referenced media cannot be deleted until the broadcast reference is cleared.
+- Added tests/validate_livestream_schema.py, an SQLite integration validator that applies hosted-media migrations 0013–0015 and livestream migration 0016, then checks account ownership, visibility/link requirements, duration/charge constraints, and payment-event idempotency.
+- Added .github/workflows/livestream-checks.yml, a feature-branch-only CI workflow for dependency audit, syntax checks, npm test, migration validation, and Wrangler dry-run. It does not deploy. The GitHub Actions lookup returned no workflow run for the workflow-creation commit at the time of this update; tests are authored, not yet verified as passing.
+- Clarified the duration model: the host selects and authorizes the maximum total duration before broadcast; extensions purchase additional paid-through time within that ceiling and cannot silently raise it.
+- Restream was considered and set aside; it is not part of the selected architecture.
+- No Worker lifecycle routes, host webpage, viewer player, payment provider integration, RealtimeKit/Mux credentials, paid service provisioning, D1 migration application, R2 changes, deployment, PR merge, or Production changes have occurred.
+- Latest recorded feature branch commit from the workflow addition: 3184b7361f0d20866772333362318fdc9e862c85.
