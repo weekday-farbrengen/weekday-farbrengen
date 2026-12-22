@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations Inventory
 
-**Last reviewed:** 2026-12-22 (updated after 157-test deadline scheduler CI)
+**Last reviewed:** 2026-12-22 (updated after 180-test R2 recording finalization CI)
 **Purpose:** Keep a durable, factual record of repositories, deployments, infrastructure, configuration names, operational changes, and unresolved work. Update this file whenever infrastructure or deployment configuration changes.
 
 ## Evidence labels
@@ -148,7 +148,6 @@ This section deliberately separates live dashboard observations from repository 
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
 - Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.### Staging Worker — URL and test verified by user- Worker/config name: `weekday-farbrengen-staging`- Public workers.dev URL: https://weekday-farbrengen-staging.farbrengen.workers.dev- Media account page: https://weekday-farbrengen-staging.farbrengen.workers.dev/media-account- Purpose: isolated staging/testing environment for hosted-media work; PR #34 introduced isolated staging Worker, staging D1, and test R2 resources.- User successfully received a passwordless sign-in email and signed in using this URL on 2026-12-20.- Repository `wrangler.jsonc` configuration lists D1 `weekday-farbrengen-staging-db`, R2 `weekday-farbrengen-media-test`, and `MEDIA_UPLOADS_ENABLED=false`. These are source-config facts; current live dashboard values have not been independently rechecked in this pass.- Staging Worker deployment version, current dashboard bindings/secrets, and exact preview relationship: **not yet checked live**.### Cloudflare branch previews / Preview builds — partial inventory only
-
 - Cloudflare dashboard's Recent Previews list showed these branch previews at the time of the user's check: `docs/operations-inventory`, `feature/hosted-media-library`, `security/multi-admin-foundation`, and `finish-platform-core`.
 - These are branch-associated preview entries, not evidence of separate named long-lived Workers. Their exact preview URLs, associated Pages project (if any), expiry/retention, and cleanup controls: **unknown / not yet recorded**.
 - A build log supplied by the user showed `npx wrangler preview` failing with `Your Wrangler configuration is missing a previews block.` The user could not identify whether the log came from Cloudflare Pages Builds & deployments or Workers Deployments. Treat this as a failed Preview build/configuration attempt, not a Production deployment failure. The Production Worker separately showed a Ready deployment.
@@ -297,8 +296,7 @@ Operational interpretation:
 
 ### 2026-12-21 — Preview hosted-media authentication fixed; upload gate diagnosed
 - **Correct repository:** All current application and hosted-media work is in the organization repository `weekday-farbrengen/weekday-farbrengen`. Do not use the separate personal repository `ysero28/weekday-farbrengen` as the source of truth. The disaster-recovery repository `ysero28/weekday-farbrengen-backup` is separate.- **Preview URL now tested:** `https://029ec32b-weekday-farbrengen.farbrengen.workers.dev`
-- **Preview deployment version:** `029ec32b-7f75-4bbf-a077-611f084361a0`; branch preview `feature/hosted-media-library`; preview ID `d26512afcf324d529ef08e60a97dc905`.
-- **Passwordless hosted-media sign-in on this Preview:** user received the email, clicked the sign-in link, and successfully opened the media account/library. This is user-confirmed working.
+- **Preview deployment version:** `029ec32b-7f75-4bbf-a077-611f084361a0`; branch preview `feature/hosted-media-library`; preview ID `d26512afcf324d529ef08e60a97dc905`.- **Passwordless hosted-media sign-in on this Preview:** user received the email, clicked the sign-in link, and successfully opened the media account/library. This is user-confirmed working.
 - **Preview email configuration history:** the prior Preview URL/version was stale after the secret change; testing the new version URL resolved the sign-in email/authentication issue. Do not treat the older `ac7f1c47` Preview URL as current.
 - **Preview upload feature flag and storage binding:** user confirmed `MEDIA_UPLOADS_ENABLED=true`, `R2_BUCKET_NAME=weekday-farbrengen-media-test`, and `MEDIA_BUCKET` bound to the existing `weekday-farbrengen-media-test` R2 bucket. These were checked in the Preview dashboard by the user.
 - **Upload remains failing:** `POST /api/media/uploads/intents` to the Preview URL returns HTTP 503. The user-provided Observability event has `outcome=ok`, indicating the Worker completed and returned a response; it did not report an uncaught Worker exception.
@@ -448,7 +446,6 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 **Current recommendation:** if a host can use OBS or a phone encoder and the main goal is a one-to-many Farbrengen broadcast with automatic replay, start with Cloudflare Stream Live RTMP/SRT → HLS because it is operationally simple and keeps the video pipeline close to the existing Cloudflare stack. Mux may be cheaper at low monthly usage because of its free delivery allowance and monthly usage credit. If the requirement is to broadcast directly from the website browser with interactive chat and robust recording, evaluate LiveKit Cloud instead.
 
 **One product decision is still needed before implementation:** whether the host must go live directly inside the Weekday Farbrengen website, or whether using OBS/a mobile RTMP app is acceptable. No provider has been selected and no live-stream code or vendor secrets have been added.
-
 ### 2026-12-21 — Live streaming architecture clarified: Stream WebRTC + R2 (research-confirmed)
 
 - Corrected the earlier assumption that Cloudflare Stream Live must always store a recording. The current Cloudflare Stream WebRTC path supports WHIP browser publishing and WHEP viewer playback but does not currently support recording. It also does not support live HLS/DASH playback or fallback, simulcasting, broadcast/player experience metrics, or built-in live viewer counts.
@@ -674,3 +671,15 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - GitHub Actions run 217 (`50954246935`) passed: **174 tests, 0 failures**, dependency audit, syntax checks, SQLite migration validator, and staging Worker dry-run without warnings.
 - Latest feature docs commit: `b3d5996f87bbddb6c981b0cea5b4fac77fd97716`.
 - No D1 migration apply, Worker deploy, R2 object change, provider credentials, paid service provisioning, PR merge, or Production modification.
+
+### 2026-12-22 — R2 recording import and quota reservation foundation
+
+- Migration 0016 now creates `live_broadcast_storage_reservations`, account-bound to the broadcast by composite foreign key. It records reserved bytes, actual bytes, status, and expiry. The migration also enforces the 12-hour maximum duration and stores Mux asset cleanup state.
+- Recording-enabled livestream drafts estimate required 720p storage at 2.3 Mbps including 15% headroom and atomically reserve that capacity before accepting the draft. Active livestream reservations are included in media upload quota checks, media-account quota display, and livestream preflight.
+- Draft cancellation and expiry release the reservation. The storage module supports reserve, extend, resize, actual-byte accounting, completion, release, and failure.
+- Added `src/livestream/recordings.js`: the scheduled importer scans `MEDIA_BUCKET` under `REALTIMEKIT_R2_PREFIX` (default `livestream-recordings/`) for the broadcast-specific MP4. It requires an R2 SHA-256 checksum, checks actual file size against the reservation, creates a ready media-library item with public/private visibility, completes the reservation, marks the broadcast ended, and deletes the temporary Mux VOD asset after successful R2 verification.
+- If actual file size exceeds the estimate, the reservation is increased to account for the actual object. If that exceeds approved quota, import waits for an admin-approved storage grant. If SHA-256 is unavailable, the object remains pending and reserved; it is not published as a ready media item.
+- Worker scheduled handler runs deadline enforcement, R2 recording finalization, and eligible Mux asset cleanup every minute; daily retention and expired-upload cleanup remains at 04:17 UTC. These Cron settings are only in the feature branch and have not been deployed.
+- RealtimeKit custom R2 path, filename prefix, and checksum behavior are assumptions until verified with a real RealtimeKit app. No provider account, secret, R2 object, or real API request was used.
+- GitHub Actions run 223 (`50954383321`) passed on feature commit `8f6fd1c7ce81682ff94dd2475bb4c1e88b92fd46`: dependency audit passed; syntax checks passed; **180 tests passed, 0 failed**; SQLite validator passed; staging-only Wrangler dry-run passed.
+- Latest feature documentation commit: `59b735c585227267b1f34120a725a152223619dd`. PR #35 and PR #36 remain open/unmerged. No migration apply, deployment, Production change, or paid provider provisioning occurred.
