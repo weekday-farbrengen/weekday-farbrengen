@@ -147,8 +147,7 @@ This section deliberately separates live dashboard observations from repository 
 - Live `DB` target observed: `weekday-farbrengen-db`.
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
-- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.
-- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.
+- Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.
 
 ### Staging Worker — URL and test verified by user
 
@@ -298,7 +297,6 @@ Operational interpretation:
 - Confirmed connected GitHub App installation for organization `weekday-farbrengen`.
 - Confirmed organization repository `weekday-farbrengen/weekday-farbrengen`, public visibility, default branch `main`, and connected admin/maintain/push/pull/triage permissions.
 - Read `README.md`, `wrangler.jsonc`, `package.json`, and `.github/workflows/deploy.yml` from organization repository `main`.- Created this inventory on a documentation-only branch. No Production deployment, branch merge, secret change, or infrastructure mutation was performed.
-
 ### 2026-12-20 — Pull-request status review
 
 - Checked current pull requests in the organization repository.
@@ -447,7 +445,6 @@ Operational interpretation:
 - The passing `npm test` step executed the newly added two-account route-level test in `tests/media-library.test.js`. This confirms the automated test assertions pass for Account A/Account B library isolation, 404 denial of cross-account playback/download, no R2 read on denied requests, and continued Account A playback.
 - This is automated route-level evidence using test doubles, not a live two-browser/two-real-account verification. The latter remains pending because Resend's default sandbox sender rejects recipients other than the Resend account email with HTTP 403; a verified sending domain or another legitimate authentication path is still needed.
 - No application code, Worker configuration, R2/D1 resource, Production setting, deployment, or PR merge was changed to obtain this CI result. PR #35 remains open and unmerged; Production remains untouched.
-
 ### 2026-12-21 — Section 1 security controls and dependency lockfile rechecked
 
 - Re-reviewed the current organization repository `main` source after confirming Security Section 1 was merged in PR #3.
@@ -554,3 +551,15 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - Restream was considered and set aside; it is not part of the selected architecture.
 - No Worker lifecycle routes, host webpage, viewer player, payment provider integration, RealtimeKit/Mux credentials, paid service provisioning, D1 migration application, R2 changes, deployment, PR merge, or Production changes have occurred.
 - Latest recorded feature branch commit from the workflow addition: 3184b7361f0d20866772333362318fdc9e862c85.
+
+### 2026-12-21 — Host setup page and read-only preflight wired
+
+- Added src/livestream/routes.js and wired it into src/worker.js. POST /api/livestream/preflight is protected by the existing __Host-wf_media_session account session and a dedicated application rate limit.
+- Public preflight requires the selected circle to be open, creator-active, and Men’s audience, matching the current public circles listing. Private preflight does not require a circle.
+- The preflight endpoint validates setup and returns the $2.50 initial payment plus the maximum charge implied by the selected maximum duration. It is deliberately read-only and returns canStart=false because payment and broadcast providers are not integrated.
+- Added public/livestream-host.html and public/livestream-host.js as a direct, unlinked setup page. It checks the existing media account session, loads public circles, collects visibility, recording choice, maximum duration, required acknowledgment, and explicit maximum-charge authorization, then calls preflight. It does not charge, create a broadcast, issue a private link, or start a stream.
+- Added tests/livestream-routes.test.js for unauthenticated access, circle validation, private link-only setup, and the no-charge/no-start preflight response. The isolated local Node harness ran 13 new livestream security and route tests: 13 passed, 0 failed. This used copied source files and is not a full repository npm test.
+- The SQLite livestream migration constraints were separately exercised against minimal parent-table fixtures: valid account-owned recording references passed; cross-account recording references, invalid visibility/link combinations, invalid duration/charge values, duplicate provider event IDs, and deletion of referenced media were rejected. This is not a live D1 migration test.
+- GitHub Actions workflow and commit-status lookups still returned no run/status for the feature branch; CI is not verified. The branch-only workflow does not deploy.
+- Latest feature branch code/documentation commit at this update: bae6d040c7eb6e69885671ffaa0154d70fae8928. PR #36 remains draft/unmerged and based on the unmerged PR #35 branch.
+- No payment provider, RealtimeKit/Mux account, credential, paid service, D1 migration, R2 change, Worker deployment, Production change, or PR merge was performed.
