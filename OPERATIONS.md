@@ -148,7 +148,6 @@ This section deliberately separates live dashboard observations from repository 
 - Live `MEDIA_BUCKET` target observed: `weekday-farbrengen-media`.
 - Live secret/configuration names observed under Variables and Secrets: `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL`. The user confirmed all three are stored as Secrets. Values intentionally not recorded.
 - Production passwordless media sign-in was tested successfully on 2026-12-20: email received, link clicked, user reached the signed-in media account page, and Production Worker request logs appeared. This verifies sign-in only, not uploads or library playback.- Upload UI: user reports no Upload button on the Production media account page. This is consistent with hosted-media upload feature PR #35 still being open and its description stating `MEDIA_UPLOADS_ENABLED` remains off; do not enable or deploy without explicit approval.- Custom domain: none observed; dashboard listed only the workers.dev domain.
-
 ### Staging Worker — URL and test verified by user
 
 - Worker/config name: `weekday-farbrengen-staging`
@@ -298,7 +297,6 @@ Operational interpretation:
 - Confirmed organization repository `weekday-farbrengen/weekday-farbrengen`, public visibility, default branch `main`, and connected admin/maintain/push/pull/triage permissions.
 - Read `README.md`, `wrangler.jsonc`, `package.json`, and `.github/workflows/deploy.yml` from organization repository `main`.- Created this inventory on a documentation-only branch. No Production deployment, branch merge, secret change, or infrastructure mutation was performed.
 ### 2026-12-20 — Pull-request status review
-
 - Checked current pull requests in the organization repository.
 - Confirmed PR #35 is open and is the only open PR returned by the connector.
 - Confirmed PRs #25–#27 and #29–#34 are merged.
@@ -447,8 +445,7 @@ Operational interpretation:
 - No application code, Worker configuration, R2/D1 resource, Production setting, deployment, or PR merge was changed to obtain this CI result. PR #35 remains open and unmerged; Production remains untouched.
 ### 2026-12-21 — Section 1 security controls and dependency lockfile rechecked
 
-- Re-reviewed the current organization repository `main` source after confirming Security Section 1 was merged in PR #3.
-- Confirmed `package-lock.json` exists on `main`; the Security Checks workflow installs with `npm ci --ignore-scripts` and runs `npm audit --audit-level=high`. This resolves the earlier PR #3 note that no lockfile was committed at that time.
+- Re-reviewed the current organization repository `main` source after confirming Security Section 1 was merged in PR #3.- Confirmed `package-lock.json` exists on `main`; the Security Checks workflow installs with `npm ci --ignore-scripts` and runs `npm audit --audit-level=high`. This resolves the earlier PR #3 note that no lockfile was committed at that time.
 - Current Worker source includes the Cloudflare API rate-limiter binding (when configured), D1 per-IP/per-route rate limits, Turnstile verification for public submissions, a streamed 64 KB JSON body cap, JSON content-type enforcement, cross-origin mutation rejection, and baseline security headers.
 - Content Security Policy remains **report-only**. Do not switch it to enforcement until actual violation reports have been reviewed against the site's required scripts, styles, embeds, maps, and media behavior.
 - Latest verified Security Checks run for PR #35 head commit `32bf6e9` passed dependency installation, high-severity dependency audit, syntax checks, test suite, migration/schema validation, and Wrangler dry-run. This is CI evidence, not a live Production security test.
@@ -563,3 +560,12 @@ Cloudflare Stream also offers browser-native WHIP/WHEP WebRTC at $1 per 1,000 vi
 - GitHub Actions workflow and commit-status lookups still returned no run/status for the feature branch; CI is not verified. The branch-only workflow does not deploy.
 - Latest feature branch code/documentation commit at this update: bae6d040c7eb6e69885671ffaa0154d70fae8928. PR #36 remains draft/unmerged and based on the unmerged PR #35 branch.
 - No payment provider, RealtimeKit/Mux account, credential, paid service, D1 migration, R2 change, Worker deployment, Production change, or PR merge was performed.
+
+### 2026-12-21 — Livestream database reference hardening
+
+- Updated migrations/0016_live_broadcasts.sql so both public circle references and account-owned recording references use ON DELETE RESTRICT. A public broadcast cannot silently lose its circle association, and a broadcast cannot reference or lose a recording owned by another media account.
+- Updated tests/validate_livestream_schema.py to assert that deleting a circle referenced by a public broadcast is rejected. Separately exercised the composite recording-account FK and circle/recording RESTRICT behavior with SQLite fixtures; both protections rejected the attempted deletes/cross-account reference.
+- Updated docs/livestream-billing-and-host-flow.md with the current host-page/preflight boundary and FK behavior.
+- Latest recorded feature branch documentation commit: 2c4844934b0422073c0b693f569bf4b342f27274. PR #36 remains draft and unmerged; PR #35 remains unmerged. No merge or deployment authorization has been given.
+- Full repository npm test and GitHub Actions remain unverified: the connector returned no workflow run or commit status for the feature branch. The isolated local Node tests previously run for the new livestream modules passed 13/13; that is not a full-repository test result.
+- No provider credentials/accounts, payment charges, paid service provisioning, D1 migration application, R2 changes, Worker deployment, Production change, or PR merge occurred.
