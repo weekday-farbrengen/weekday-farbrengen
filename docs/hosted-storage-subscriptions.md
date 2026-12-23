@@ -35,7 +35,7 @@ Checkout and upgrades are rejected unless `MEDIA_UPLOADS_ENABLED=true` in that e
 - A canceled subscription creates a 90-day archive job.
 - Day 88 copies hosted objects to the private archive prefix using resumable 32 MiB R2 multipart parts. Copy progress is persisted between scheduled invocations; work is bounded to avoid buffering whole recordings in Worker memory. If copying is still incomplete at Day 90, the job is blocked, the active files are retained, and an administrator is alerted.
 - Day 89 verifies archive copies against the original SHA-256 evidence. For multipart uploads, it re-hashes each archived part and recomputes the stored part-manifest digest. For full-file SHA-256 objects, the Worker uses resumable streaming SHA-256 in bounded 32 MiB chunks, persisting verification state between scheduled invocations.
-- Day 90 deletes an active source object only after all archive objects for that account have passed verification and the grace deadline has passed. It then points the media-library record to the verified archive object. Any copy, checksum, or delete uncertainty blocks deletion and raises an admin notification.
+- Day 90 first switches each media-library record to its verified archive key, then deletes the active source object. Downloads therefore remain pointed at a verified copy throughout the transition. Deletion occurs only after every archive object for the account has passed verification and the grace deadline has passed. Any copy, checksum, pointer-switch, or delete uncertainty blocks deletion and raises an admin notification.
 - Resubscription before deletion supersedes the archive job. The archive process never treats a copy or size-only check as proof of SHA-256 integrity.
 
 ## Direct cost model per 2 GB block
