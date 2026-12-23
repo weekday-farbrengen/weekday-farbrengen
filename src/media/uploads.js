@@ -107,6 +107,14 @@ async function createUploadIntent({ request, env, json }) {
   } catch (error) {
     let abortConfirmed = !multipart;
     if (multipart) {
+      // Preserve the handle even if the first persistence attempt failed, so a
+      // later cleanup pass can retry an abort that is not confirmed here.
+      try {
+        await env.DB.prepare(
+          "UPDATE media_upload_reservations SET multipart_upload_id=COALESCE(multipart_upload_id,?),updated_at=? " +
+          "WHERE id=? AND status IN ('active','canceling')"
+        ).bind(multipart.uploadId, failedAt, reservationId).run();
+      } catch {}
       try { await multipart.abort(); abortConfirmed = true; }
       catch (abortError) {
         console.error("Could not abort failed multipart initialization", itemId, String(abortError?.message || "abort error").slice(0, 160));
