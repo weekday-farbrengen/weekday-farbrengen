@@ -19,7 +19,7 @@ test('monthly cost report calculates revenue, provider estimate, Stripe fees and
  const response=await handleAdminCostRoute({request:new Request('https://example.test/api/admin/costs/report?month=2026-12'),env:{DB:database()},json:data=>Response.json(data),body:async()=>({})});
  const report=await response.json();
  assert.equal(report.revenue.total_cents,250);
- assert.equal(report.costs.provider_estimate_cents,111);
+ assert.equal(report.costs.provider_estimate_cents,113.4);
  assert.equal(report.costs.stripe_estimate_cents,37.25);
  assert.equal(report.livestream_unit_economics.price_per_30_minutes_cents,250);
  assert.equal(report.livestream_unit_economics.estimated_cushion_per_30_minutes_cents,99.35);
