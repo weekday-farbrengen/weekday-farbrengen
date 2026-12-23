@@ -195,3 +195,10 @@ VALUES
 ('seed-n6','selected-n6-shas','Shas division — selected N6 version','Admin draft: N6 was selected over T4. The exact wording and schedule were not present in the supplied material. Restore them before publishing.','Torah study','regular',141,0,'2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z'),
 ('seed-m10','selected-m10-learning-pattern','Learning pattern — selected M10 version','Admin draft: M10 was explicitly retained with M11 and M12. Its exact wording was not present in the supplied material. Restore it before publishing.','Torah study','regular',142,0,'2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z');
 UPDATE hachlotos SET title='Give extra tzedakah on Erev Shabbos and Erev Yom Tov for days when giving is not possible',updated_at='2026-12-23T14:30:00.000Z' WHERE slug='extra-tzedakah-erev-shabbos';
+
+-- Keep M20 as the selected wording rather than the superseded Original 22 entry.
+UPDATE hachlotos SET published=0,updated_at='2026-12-23T14:30:00.000Z' WHERE slug='extra-tzedakah-erev-shabbos';
+INSERT OR IGNORE INTO hachlotos(id,slug,title,description,category,level,sort_order,published,created_at,updated_at)
+VALUES('seed-m20','m20-extra-tzedakah-erev-shabbos','Give extra tzedakah on Erev Shabbos and Erev Yom Tov for days when giving is not possible','The selected M20 version of the Erev Shabbos and Erev Yom Tov tzedakah commitment.','Mivtzoim and outreach','regular',143,1,'2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z');
+INSERT OR IGNORE INTO hachlota_sources(hachlota_id,source_id,sort_order)
+SELECT h.id,s.id,0 FROM hachlotos h JOIN sources s ON s.id='s-22' WHERE h.slug='m20-extra-tzedakah-erev-shabbos';
