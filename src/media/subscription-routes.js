@@ -361,12 +361,12 @@ export async function handleHostedStorageSubscriptionRoute({
     if (data.confirm !== true) return json({ error: "Confirm cancellation to stop recurring hosted-storage billing." }, 400);
     const row = await env.DB.prepare(
       "SELECT id,stripe_subscription_id,status FROM media_storage_subscriptions WHERE account_id=? " +
-      "AND status IN ('active','trialing','past_due','unpaid','paused') ORDER BY created_at DESC LIMIT 1"
+      "AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending') ORDER BY created_at DESC LIMIT 1"
     ).bind(account.id).first();
     if (!row?.stripe_subscription_id) return json({ error: "No cancellable hosted-storage subscription was found." }, 404);
     const claimed = await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status='cancel_pending',cancel_requested_at=?,updated_at=? " +
-      "WHERE id=? AND account_id=? AND status IN ('active','trialing','past_due','unpaid','paused')"
+      "WHERE id=? AND account_id=? AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending')"
     ).bind(nowIso, nowIso, row.id, account.id).run();
     if (Number(claimed.meta?.changes || 0) !== 1) {
       return json({ error: "The subscription is already being reconciled. New uploads are paused until its status is confirmed." }, 409);
