@@ -193,7 +193,7 @@ uploadForm?.addEventListener("submit",async event=>{
       uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";
       intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
     }
-    selectedResumeUpload=intent;
+    selectedResumeUpload={...intent,fileName:file.name,contentType:type,sizeBytes:file.size};
     const completedParts=new Map((intent.completedParts||[]).map(part=>[part.partNumber,part]));
     for(let partNumber=1;partNumber<=intent.partCount;partNumber++){
       const start=(partNumber-1)*intent.partSizeBytes,end=Math.min(file.size,start+intent.partSizeBytes),chunk=file.slice(start,end);
