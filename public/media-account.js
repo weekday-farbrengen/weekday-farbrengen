@@ -161,7 +161,7 @@ function mediaElement(item){
   if(youtubePublishingEnabled&&item.visibility==="public"&&item.content_type.startsWith("video/")){
     const publish=document.createElement("button");publish.type="button";publish.className="btn";publish.textContent="Request YouTube publication";
     publish.addEventListener("click",async()=>{
-      if(!confirm("This sends a separate copy of this public video to the official Weekday Farbrengen YouTube channel. The YouTube copy will remain separate and may stay public even if you later make this hosted recording private or delete it. Continue?"))return;
+      if(!confirm("This sends a separate public copy of this video to the official Weekday Farbrengen YouTube channel. Confirm that you have the rights or permission to publish it publicly. The YouTube copy remains separate and may stay public even if you later make this hosted recording private or delete it. Continue?"))return;
       const playlistTitle=prompt("Name your personal playlist (3–100 characters). Your existing playlist will be reused for future recordings:","Weekday Farbrengen recordings");
       if(playlistTitle===null)return;
       const title=prompt("YouTube video title (up to 100 characters):",item.display_name);
@@ -169,7 +169,7 @@ function mediaElement(item){
       const description=prompt("Optional YouTube description (up to 5,000 characters):","")||"";
       publish.disabled=true;
       try{
-        await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/youtube-publication",{method:"POST",body:JSON.stringify({title,description,playlistTitle,confirmPublicCopy:true})});
+        await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/youtube-publication",{method:"POST",body:JSON.stringify({title,description,playlistTitle,confirmPublicCopy:true,confirmRights:true})});
         publish.textContent="YouTube publication submitted for admin review";
       }catch(error){publish.disabled=false;showStatus(error.message,true)}
     });
