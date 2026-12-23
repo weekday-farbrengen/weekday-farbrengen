@@ -86,6 +86,8 @@ const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB
 const mediaFileInput=document.getElementById("media-file");
 let latestAvailableBytes=null;
 let quotaCheckGeneration=0;
+let selectedResumeUpload=null;
+const digestHex=buffer=>Array.from(new Uint8Array(buffer),byte=>byte.toString(16).padStart(2,"0")).join("");
 function mediaApi(path,options={}){return api(path,options)}
 async function refreshUploadQuota(){
   const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
@@ -98,11 +100,22 @@ async function refreshUploadQuota(){
 }
 async function checkSelectedFile(file){
   const generation=++quotaCheckGeneration;
+  selectedResumeUpload=null;
   if(!file){uploadStatus.textContent="";uploadButton.disabled=false;return}
   if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 10 GB.";uploadButton.disabled=true;return}
   uploadButton.disabled=true;
-  uploadStatus.textContent="Checking the full file size against your available storage…";
+  uploadStatus.textContent="Checking for an unfinished upload before checking available storage…";
   try{
+    const active=await mediaApi("/api/media/uploads/active",{method:"GET",headers:{}});
+    if(generation!==quotaCheckGeneration)return;
+    const matches=(active.uploads||[]).filter(item=>item.fileName===file.name&&item.contentType===file.type.toLowerCase()&&item.sizeBytes===file.size&&Date.parse(item.reservationExpiresAt)>Date.now());
+    if(matches.length){
+      selectedResumeUpload=matches[0];
+      const saved=selectedResumeUpload.completedParts.length;
+      uploadStatus.textContent="An unfinished upload of this exact file was found ("+saved+" of "+selectedResumeUpload.partCount+" parts already received). Select Upload recording to verify the saved parts against this file and resume safely.";
+      uploadButton.disabled=false;
+      return;
+    }
     const available=await refreshUploadQuota();
     if(generation!==quotaCheckGeneration)return;
     if(file.size>available){
@@ -114,7 +127,7 @@ async function checkSelectedFile(file){
   }catch(error){
     if(generation!==quotaCheckGeneration)return;
     latestAvailableBytes=null;
-    uploadStatus.textContent="Could not verify available storage. No upload has started. Please try selecting the file again.";
+    uploadStatus.textContent="Could not verify unfinished uploads and available storage. No upload has started. Please try selecting the file again.";
   }
 }
 mediaFileInput?.addEventListener("change",()=>checkSelectedFile(mediaFileInput.files[0]));
@@ -170,10 +183,28 @@ uploadForm?.addEventListener("submit",async event=>{
       uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
       return;
     }
-    uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";
-    const intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
+    let intent;
+    if(selectedResumeUpload&&selectedResumeUpload.fileName===file.name&&selectedResumeUpload.contentType===type&&selectedResumeUpload.sizeBytes===file.size){
+      uploadStatus.textContent="Rechecking the unfinished upload before resuming…";
+      const active=await mediaApi("/api/media/uploads/active",{method:"GET",headers:{}});
+      intent=(active.uploads||[]).find(item=>item.mediaItemId===selectedResumeUpload.mediaItemId);
+      if(!intent)throw new Error("That unfinished upload has expired or is no longer available. Select the file again to start a new upload.");
+    }else{
+      uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";
+      intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
+    }
+    const completedParts=new Map((intent.completedParts||[]).map(part=>[part.partNumber,part]));
     for(let partNumber=1;partNumber<=intent.partCount;partNumber++){
       const start=(partNumber-1)*intent.partSizeBytes,end=Math.min(file.size,start+intent.partSizeBytes),chunk=file.slice(start,end);
+      const savedPart=completedParts.get(partNumber);
+      if(savedPart){
+        uploadStatus.textContent="Verifying saved part "+partNumber+" of "+intent.partCount+" against the selected file…";
+        const localDigest=digestHex(await crypto.subtle.digest("SHA-256",await chunk.arrayBuffer()));
+        if(localDigest===savedPart.sha256){
+          uploadStatus.textContent="Resuming upload… "+Math.round((end/file.size)*100)+"% ("+partNumber+" of "+intent.partCount+" parts verified)";
+          continue;
+        }
+      }
       let response=null,lastError=null;
       for(let attempt=0;attempt<3;attempt++){
         try{
@@ -191,9 +222,10 @@ uploadForm?.addEventListener("submit",async event=>{
     }
     uploadStatus.textContent="Verifying and assembling your recording…";
     await mediaApi("/api/media/uploads/complete",{method:"POST",body:JSON.stringify({mediaItemId:intent.mediaItemId})});
+    selectedResumeUpload=null;
     uploadForm.reset();
     uploadStatus.textContent="Upload complete. Your recording is now in your private library.";
     await loadLibrary();
   }catch(error){uploadStatus.textContent=error.message||"Upload failed. Please try again."}
-  finally{const selected=mediaFileInput?.files?.[0];uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||latestAvailableBytes===null||selected.size>latestAvailableBytes)}
+  finally{const selected=mediaFileInput?.files?.[0];uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||(!selectedResumeUpload&&(latestAvailableBytes===null||selected.size>latestAvailableBytes)))}
 });
