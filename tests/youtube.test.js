@@ -30,6 +30,33 @@ test("YouTube OAuth start remains disabled until all required secrets exist", as
   assert.match((await response.json()).error, /not configured/i);
 });
 
+test("YouTube OAuth start creates a short-lived state cookie and least-privilege authorization URL", async () => {
+  let inserted = null;
+  const response = await handleYouTubeRoute({
+    request: request("/api/admin/youtube/oauth/start", "POST", { authorization: "Bearer admin" }, {}),
+    env: {
+      YOUTUBE_OAUTH_CLIENT_ID: "client-id",
+      YOUTUBE_OAUTH_CLIENT_SECRET: "client-secret",
+      YOUTUBE_TOKEN_ENCRYPTION_KEY: "a".repeat(64),
+      DB: { prepare(sql) { return { bind(...args) { return { async run() { inserted = { sql, args }; return { meta: { changes: 1 } }; } }; } }; } }
+    },
+    json, admin: async () => true
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  const auth = new URL(data.authorizationUrl);
+  assert.equal(auth.origin, "https://accounts.google.com");
+  assert.equal(auth.searchParams.get("client_id"), "client-id");
+  assert.equal(auth.searchParams.get("redirect_uri"), "https://farbrengen.test/api/admin/youtube/oauth/callback");
+  assert.equal(auth.searchParams.get("access_type"), "offline");
+  assert.ok(auth.searchParams.get("scope").includes("youtube.upload"));
+  assert.ok(auth.searchParams.get("scope").includes("youtube.force-ssl"));
+  assert.match(response.headers.get("set-cookie") || "", /HttpOnly/);
+  assert.match(response.headers.get("set-cookie") || "", /SameSite=Lax/);
+  assert.match(inserted.sql, /youtube_oauth_states/);
+  assert.match(inserted.args[0], /^[a-f0-9]{64}$/);
+});
+
 test("public media owners cannot request YouTube publishing while the feature is disabled", async () => {
   const response = await handleYouTubeRoute({
     request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "POST", {}, {
