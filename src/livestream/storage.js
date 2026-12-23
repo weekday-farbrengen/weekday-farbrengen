@@ -46,15 +46,15 @@ export async function reserveLivestreamStorage({
     "SELECT ?,?,?,?,'active',?,?,? " +
     "WHERE EXISTS(SELECT 1 FROM live_broadcasts WHERE id=? AND account_id=? " +
     "AND recording_choice IN ('private','public') AND status IN ('draft','awaiting_payment','ready','live')) " +
-    "AND ? <= (2000000000 + " +
-    "COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) " +
+    "AND ? <= (COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending','canceled') ORDER BY created_at DESC LIMIT 1), 2000000000 + " +
+    "COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0)) " +
     "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)) ),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>? ),0))"
-  ).bind(
+    + " AND NOT EXISTS(SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND status IN ('past_due','unpaid','paused','cancel_pending','canceled'))" + "\n"  ).bind(
     reservationId, broadcastId, accountId, reservedBytes, expiresAt, nowIso, nowIso,
     broadcastId, accountId, reservedBytes,
-    accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso
+    accountId, accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso, accountId
   ).run();
 
   if (result?.meta?.changes === 1) {
@@ -151,15 +151,15 @@ export async function resizeLivestreamStorageReservation({
   const result = await env.DB.prepare(
     "UPDATE live_broadcast_storage_reservations SET reserved_bytes=?,updated_at=? " +
     "WHERE broadcast_id=? AND account_id=? AND status='active' " +
-    "AND ? <= (2000000000 + " +
-    "COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) " +
+    "AND ? <= (COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending','canceled') ORDER BY created_at DESC LIMIT 1), 2000000000 + " +
+    "COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0)) " +
     "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)) ),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations " +
     "WHERE account_id=? AND status='active' AND expires_at>? AND broadcast_id<>?),0))"
   ).bind(
     reservedBytes, nowIso, broadcastId, accountId, reservedBytes,
-    accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso, broadcastId
+    accountId, accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso, broadcastId
   ).run();
   return { resized: result?.meta?.changes === 1 };
 }

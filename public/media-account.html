@@ -66,6 +66,24 @@
   </section>
   <div id="media-library-list" aria-live="polite"></div>
 </div>
+<section id="media-billing-panel" class="record-result">
+  <h3>Hosted storage subscription</h3>
+  <p id="media-billing-current">Checking your hosted-storage subscription…</p>
+  <p id="media-billing-quote" hidden></p>
+  <label id="media-billing-consent-row" class="record-warning" hidden>
+    <input id="media-billing-consent" type="checkbox">
+    <span id="media-billing-consent-text">I agree to the recurring monthly hosted-storage charge shown above.</span>
+  </label>
+  <div class="record-actions">
+    <button id="media-billing-refresh" class="btn outline" type="button">Refresh price and status</button>
+    <button id="media-billing-checkout" class="btn" type="button" hidden disabled>Start monthly subscription</button>
+    <button id="media-billing-upgrade" class="btn" type="button" hidden disabled>Confirm storage increase</button>
+    <button id="media-billing-cancel" class="btn outline" type="button" hidden>Cancel subscription</button>
+    <button id="media-billing-portal" class="btn outline" type="button" hidden>Update payment method</button>
+  </div>
+  <p id="media-billing-message" role="status" aria-live="polite"></p>
+  <p class="muted">No charge is made until you review the amount, check the consent box, and continue to Stripe. Canceling stops future billing and starts the 90-day grace period; active recordings are not deleted unless their archive copies pass verification.</p>
+</section>
 <button id="media-logout" class="btn outline" type="button">Sign out</button>
 </div>
 <div class="record-support">

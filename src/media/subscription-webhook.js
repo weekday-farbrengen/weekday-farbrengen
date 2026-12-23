@@ -1,0 +1,276 @@
+import { verifyStripeWebhookSignature } from "../livestream/providers/stripe.js";
+import { hostedStorageGraceDates } from "./subscription-billing.js";
+
+const MAX_WEBHOOK_BYTES = 1024 * 1024;
+const SAFE_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
+function unixIso(value) {
+  return Number.isSafeInteger(value) && value > 0 ? new Date(value * 1000).toISOString() : null;
+}
+
+function webhookSecret(env) {
+  const secret = String(env.STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET || "").trim();
+  if (!/^whsec_[A-Za-z0-9_-]{8,128}$/.test(secret)) throw new Error("Hosted-storage webhook signing secret is not configured.");
+  return secret;
+}
+
+async function findSubscription(env, stripeSubscriptionId, metadata = {}) {
+  const localId = metadata?.hosted_storage_record_id;
+  if (typeof localId === "string" && SAFE_ID.test(localId)) {
+    const row = await env.DB.prepare(
+      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,pending_storage_blocks,pending_effective_at,grace_started_at,grace_until " +
+      "FROM media_storage_subscriptions WHERE id=?"
+    ).bind(localId).first();
+    if (row && (!stripeSubscriptionId || !row.stripe_subscription_id || row.stripe_subscription_id === stripeSubscriptionId)) return row;
+  }
+  if (typeof stripeSubscriptionId === "string" && /^sub_[A-Za-z0-9]+$/.test(stripeSubscriptionId)) {
+    return env.DB.prepare(
+      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,pending_storage_blocks,pending_effective_at,grace_started_at,grace_until " +
+      "FROM media_storage_subscriptions WHERE stripe_subscription_id=?"
+    ).bind(stripeSubscriptionId).first();
+  }
+  return null;
+}
+
+async function applySubscriptionObject({ env, subscription, nowIso }) {
+  const id = subscription?.id;
+  if (typeof id !== "string" || !/^sub_[A-Za-z0-9]+$/.test(id)) return { ignored: true };
+  const row = await findSubscription(env, id, subscription.metadata || {});
+  if (!row) return { ignored: true };
+  const allowed = new Set(["incomplete","trialing","active","past_due","unpaid","paused","canceled","incomplete_expired"]);
+  const status = allowed.has(subscription.status) ? subscription.status : "incomplete";
+  const cancelAtPeriodEnd = subscription.cancel_at_period_end === true ? 1 : 0;
+  const periodStart = unixIso(subscription.current_period_start);
+  const periodEnd = unixIso(subscription.current_period_end);
+  if (status === "canceled") {
+    const grace = row.grace_started_at
+      ? { graceStartedAt: row.grace_started_at, graceUntil: row.grace_until }
+      : hostedStorageGraceDates(unixIso(subscription.ended_at) || unixIso(subscription.canceled_at) || nowIso);
+    await env.DB.prepare(
+      "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status='canceled'," +
+      "cancel_at_period_end=0,canceled_at=COALESCE(canceled_at,?),current_period_start=COALESCE(?,current_period_start)," +
+      "current_period_end=COALESCE(?,current_period_end),grace_started_at=COALESCE(grace_started_at,?), " +
+      "grace_until=COALESCE(grace_until,?),updated_at=? " +
+      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?)"
+    ).bind(id, unixIso(subscription.ended_at) || unixIso(subscription.canceled_at) || nowIso, periodStart, periodEnd,
+      grace.graceStartedAt, grace.graceUntil, nowIso, row.id, id).run();
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
+      "VALUES(?,?,?,?,?,'scheduled',?,?)"
+    ).bind(crypto.randomUUID(), row.account_id, row.id, grace.graceStartedAt, grace.graceUntil, nowIso, nowIso).run();
+    await env.DB.prepare(
+      "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? AND subscription_id<>? " +
+      "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+    ).bind(nowIso, row.account_id, row.id).run();
+  } else {
+    const nextStatus = row.status === "cancel_pending" && !cancelAtPeriodEnd
+      ? "cancel_pending"
+      : ["active","trialing"].includes(status) && ["failed","requires_action"].includes(row.last_payment_status)
+        ? "past_due" : status;
+    await env.DB.prepare(
+      "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?," +
+      "cancel_at_period_end=?,current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end)," +
+      "updated_at=? WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
+    ).bind(id, nextStatus, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, row.id, id).run();
+    if (row.status !== "canceled" && ["active","trialing"].includes(nextStatus)) {
+      await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
+        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+      ).bind(nowIso, row.account_id).run();
+    }
+  }
+  return { processed: true, subscriptionId: id, status };
+}
+
+async function processEvent({ env, event, nowIso, sendEmail }) {
+  const object = event.data?.object || {};
+  if (event.type === "checkout.session.completed") {
+    const localId = object.metadata?.hosted_storage_record_id;
+    const accountId = object.metadata?.weekday_farbrengen_account_id;
+    const subscriptionId = typeof object.subscription === "string" ? object.subscription : object.subscription?.id;
+    const customerId = typeof object.customer === "string" ? object.customer : object.customer?.id;
+    if (object.mode !== "subscription" || !SAFE_ID.test(localId || "") || !SAFE_ID.test(accountId || "") ||
+        !/^sub_[A-Za-z0-9]+$/.test(subscriptionId || "") || !/^cus_[A-Za-z0-9]+$/.test(customerId || "")) {
+      return { ignored: true };
+    }
+    const customer = await env.DB.prepare(
+      "SELECT stripe_customer_id FROM media_storage_billing_customers WHERE account_id=?"
+    ).bind(accountId).first();
+    if (!customer || customer.stripe_customer_id !== customerId) return { ignored: true };
+    const result = await env.DB.prepare(
+      "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?,updated_at=? " +
+      "WHERE id=? AND account_id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?)"
+    ).bind(subscriptionId, ["paid","no_payment_required"].includes(object.payment_status) ? "active" : "incomplete", nowIso, localId, accountId, object.id).run();
+    if (Number(result.meta?.changes || 0) !== 1) {
+      const existing = await env.DB.prepare("SELECT id,stripe_subscription_id FROM media_storage_subscriptions WHERE id=? AND account_id=?")
+        .bind(localId, accountId).first();
+      if (!existing || existing.stripe_subscription_id !== subscriptionId) return { retry: true, reason: "checkout_record_not_found" };
+    }
+    if (typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
+      await env.DB.prepare(
+        "UPDATE media_storage_billing_consents SET checkout_session_id=?,revoked_at=NULL " +
+        "WHERE id=? AND account_id=? AND stripe_customer_id=?"
+      ).bind(object.id, object.metadata.consent_id, accountId, customerId).run();
+    }
+    if (["paid","no_payment_required"].includes(object.payment_status)) {
+      await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
+        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+      ).bind(nowIso, accountId).run();
+    }
+    return { processed: true, subscriptionId };
+  }
+
+  if (event.type === "customer.subscription.created" ||
+      event.type === "customer.subscription.updated" ||
+      event.type === "customer.subscription.deleted" ||
+      event.type === "customer.subscription.paused" ||
+      event.type === "customer.subscription.resumed") {
+    return applySubscriptionObject({ env, subscription: object, nowIso });
+  }
+
+  if (event.type === "invoice.paid" || event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") {
+    const subscriptionRef = object.subscription || object.parent?.subscription_details?.subscription;
+    const subscriptionId = typeof subscriptionRef === "string" ? subscriptionRef : subscriptionRef?.id;
+    if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId || "")) return { ignored: true };
+    const invoiceMetadata = object.subscription_details?.metadata || object.parent?.subscription_details?.metadata || {};
+    const row = await findSubscription(env, subscriptionId, invoiceMetadata);
+    if (!row) return { ignored: true };
+    const paid = event.type === "invoice.paid";
+    const requiresAction = event.type === "invoice.payment_action_required";
+    const invoiceLines = object.lines?.data || [];
+    const priceIdForLine = line => {
+      const price = line.price || line.pricing?.price_details?.price;
+      return typeof price === "string" ? price : price?.id;
+    };
+    const invoiceLine = invoiceLines.find(line => line.type === "subscription" && priceIdForLine(line) === row.stripe_price_id) ||
+      invoiceLines.find(line => line.type === "subscription") || invoiceLines[0];
+    const period = invoiceLine?.period || { start: object.period_start, end: object.period_end };
+    const periodStartIso = unixIso(period.start);
+    const pendingLine = invoiceLines.find(line => priceIdForLine(line) === row.stripe_price_id &&
+      Number(line.quantity) === Number(row.pending_storage_blocks));
+    const applyPendingUpgrade = paid && Number(row.pending_storage_blocks) > 0 && row.pending_effective_at &&
+      periodStartIso && Date.parse(periodStartIso) >= Date.parse(row.pending_effective_at) && !!pendingLine;
+    await env.DB.prepare(
+      "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?,last_invoice_id=?,last_payment_status=?," +
+      "storage_blocks=CASE WHEN ?=1 AND pending_storage_blocks IS NOT NULL THEN pending_storage_blocks ELSE storage_blocks END," +
+      "allocated_bytes=CASE WHEN ?=1 AND pending_allocated_bytes IS NOT NULL THEN pending_allocated_bytes ELSE allocated_bytes END," +
+      "unit_amount_cents=CASE WHEN ?=1 AND pending_unit_amount_cents IS NOT NULL THEN pending_unit_amount_cents ELSE unit_amount_cents END," +
+      "pending_storage_blocks=CASE WHEN ?=1 THEN NULL ELSE pending_storage_blocks END," +
+      "pending_allocated_bytes=CASE WHEN ?=1 THEN NULL ELSE pending_allocated_bytes END," +
+      "pending_unit_amount_cents=CASE WHEN ?=1 THEN NULL ELSE pending_unit_amount_cents END," +
+      "pending_consent_id=CASE WHEN ?=1 THEN NULL ELSE pending_consent_id END," +
+      "pending_effective_at=CASE WHEN ?=1 THEN NULL ELSE pending_effective_at END," +
+      "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
+      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
+    ).bind(subscriptionId, row.status === "cancel_pending" ? "cancel_pending" : paid ? "active" : "past_due",
+      object.id || null, paid ? "paid" : requiresAction ? "requires_action" : "failed",
+      applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
+      applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
+      applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
+      periodStartIso, unixIso(period.end), nowIso, row.id, subscriptionId).run();
+    if (paid) {
+      await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
+        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+      ).bind(nowIso, row.account_id).run();
+    }
+    if (sendEmail && (!paid || row.status !== "active" || row.last_payment_status !== "paid")) {
+      const owner = await env.DB.prepare("SELECT email_normalized FROM media_accounts WHERE id=?").bind(row.account_id).first();
+      if (owner?.email_normalized) {
+        const subject = paid
+          ? "Your Weekday Farbrengen hosted-storage payment was successful"
+          : "Action needed: your Weekday Farbrengen hosted-storage payment";
+        const body = paid
+          ? "Stripe confirmed your hosted-storage subscription payment. Your paid storage allocation is active and new uploads are available again."
+          : "Stripe could not complete your hosted-storage subscription payment" +
+            (requiresAction ? " because additional bank authentication is required." : ".") +
+            " New uploads are paused, but existing recordings remain available to download. Sign in to your Weekday Farbrengen media account and choose Update payment method in the Hosted Storage Subscription section. Your recordings will not be deleted because of a delayed or failed webhook.";
+        try { await sendEmail(env, owner.email_normalized, subject, body + "\n\nWeekday Farbrengen"); }
+        catch (error) { console.error("Hosted-storage payment notice failed", String(error?.message || "email failure").slice(0, 120)); }
+      }
+    }
+    return { processed: true, subscriptionId, status: paid ? "active" : "past_due" };
+  }
+
+  if (event.type === "checkout.session.expired") {
+    const localId = object.metadata?.hosted_storage_record_id;
+    const accountId = object.metadata?.weekday_farbrengen_account_id;
+    if (!SAFE_ID.test(localId || "") || !SAFE_ID.test(accountId || "")) return { ignored: true };
+    await env.DB.prepare(
+      "UPDATE media_storage_subscriptions SET status='incomplete_expired',updated_at=? " +
+      "WHERE id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?)"
+    ).bind(nowIso, localId, object.id).run();
+    if (typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
+      await env.DB.prepare(
+        "UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL"
+      ).bind(nowIso, object.metadata.consent_id, accountId).run();
+    }
+    return { processed: true, status: "incomplete_expired" };
+  }
+  return { ignored: true };
+}
+
+export async function handleHostedStorageStripeWebhookRoute({ request, env, json, sendEmail, nowMs = Date.now() }) {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/webhooks/stripe/hosted-storage" || request.method !== "POST") return null;
+  let secret;
+  try { secret = webhookSecret(env); }
+  catch { return json({ error: "Hosted-storage Stripe webhook verification is not configured." }, 503); }
+
+  const declared = Number(request.headers.get("content-length") || 0);
+  if (declared > MAX_WEBHOOK_BYTES) return json({ error: "Webhook payload is too large." }, 413);
+  const rawBody = await request.text();
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_WEBHOOK_BYTES) return json({ error: "Webhook payload is too large." }, 413);
+  const valid = await verifyStripeWebhookSignature({
+    rawBody, signatureHeader: request.headers.get("stripe-signature"),
+    secret, nowSeconds: Math.floor(nowMs / 1000)
+  });
+  if (!valid) return json({ error: "Invalid hosted-storage webhook signature." }, 401);
+  let event;
+  try { event = JSON.parse(rawBody); } catch { return json({ error: "Invalid webhook JSON." }, 400); }
+  if (typeof event?.id !== "string" || !/^evt_[A-Za-z0-9]+$/.test(event.id) ||
+      typeof event?.type !== "string" || !event?.data?.object) {
+    return json({ error: "Invalid hosted-storage Stripe event." }, 400);
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO media_storage_billing_events(stripe_event_id,event_type,object_id,processing_status,received_at) " +
+    "VALUES(?,?,?,'received',?)"
+  ).bind(event.id, event.type, typeof event.data.object.id === "string" ? event.data.object.id : null, nowIso).run();
+  const staleBefore = new Date(nowMs - 2 * 60 * 1000).toISOString();
+  const claim = await env.DB.prepare(
+    "UPDATE media_storage_billing_events SET processing_status='processing',attempt_count=attempt_count+1,processing_started_at=? " +
+    "WHERE stripe_event_id=? AND (processing_status IN ('received','retry') OR " +
+    "(processing_status='processing' AND processing_started_at<?))"
+  ).bind(nowIso, event.id, staleBefore).run();
+  if (Number(claim.meta?.changes || 0) !== 1) {
+    const previous = await env.DB.prepare(
+      "SELECT processing_status FROM media_storage_billing_events WHERE stripe_event_id=?"
+    ).bind(event.id).first();
+    if (previous?.processing_status === "processing") {
+      return json({ error: "This hosted-storage event is already being processed. Stripe should retry shortly." }, 503, { "retry-after": "30" });
+    }
+    return json({ ok: true, duplicate: true, status: previous?.processing_status || "unknown" });
+  }
+
+  try {
+    const result = await processEvent({ env, event, nowIso, sendEmail });
+    if (result.retry) {
+      await env.DB.prepare(
+        "UPDATE media_storage_billing_events SET processing_status='retry',processing_started_at=NULL,last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
+      ).bind(String(result.reason || "retry").slice(0, 80), event.id).run();
+      return json({ error: "Hosted-storage event could not yet be reconciled. Stripe should retry." }, 503, { "retry-after": "30" });
+    }
+    await env.DB.prepare(
+      "UPDATE media_storage_billing_events SET processing_status=?,processing_started_at=NULL,processed_at=?,last_error_code=NULL WHERE stripe_event_id=?"
+    ).bind(result.ignored ? "ignored" : "processed", nowIso, event.id).run();
+    return json({ ok: true, eventType: event.type, ...result });
+  } catch (error) {
+    await env.DB.prepare(
+      "UPDATE media_storage_billing_events SET processing_status='retry',processing_started_at=NULL,last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
+    ).bind(String(error?.code || "processing_failed").slice(0, 80), event.id).run();
+    return json({ error: "Hosted-storage event processing failed. Stripe should retry." }, 503, { "retry-after": "30" });
+  }
+}

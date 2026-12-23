@@ -99,14 +99,14 @@ async function validateCircle(env, setup, email) {
 
 async function getRecordingStorageSummary(env, accountId, nowIso) {
   const row = await env.DB.prepare(
-    "SELECT 2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants " +
-    "WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) AS quota_bytes, " +
+    "SELECT COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending','canceled') ORDER BY created_at DESC LIMIT 1), 2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants " +
+    "WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0)) AS quota_bytes, " +
     "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations " +
     "WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)) ),0) AS upload_reserved_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations " +
     "WHERE account_id=? AND status='active' AND expires_at>? ),0) AS livestream_reserved_bytes"
-  ).bind(accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso).first();
+  ).bind(accountId, accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso).first();
   const quotaBytes = Number(row?.quota_bytes || 2000000000);
   const usedBytes = Number(row?.used_bytes || 0);
   const reservedBytes = Number(row?.upload_reserved_bytes || 0) + Number(row?.livestream_reserved_bytes || 0);
