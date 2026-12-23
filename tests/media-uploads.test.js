@@ -129,7 +129,7 @@ test("upload intent creates a quota-reserved R2 multipart upload", async () => {
   assert.equal(mock.calls.batches, 1);
   const itemInsert=mock.calls.batchStatements[0];
   const reservationInsert=mock.calls.batchStatements[1];
-  assert.ok(itemInsert.sql.includes("2147483648"));
+  assert.ok(itemInsert.sql.includes("2000000000"));
   assert.ok(itemInsert.sql.includes("SUM(reserved_bytes)"));
   assert.equal(itemInsert.values[8],valid.sizeBytes);
   assert.equal(reservationInsert.values[4],valid.sizeBytes);
