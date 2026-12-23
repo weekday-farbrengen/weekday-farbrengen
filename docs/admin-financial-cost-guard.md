@@ -8,7 +8,7 @@ The selected calendar month reports:
 - Livestream receipts recorded in `live_broadcast_payment_events` (successful and refunded event amounts).
 - Manually entered other revenue, expenses, and adjustments.
 - Estimated Mux live-input, RealtimeKit export/host-participant usage, and Stripe processing fees based on recorded broadcast minutes and successful charge references.
-- Net amount, gross margin, broadcast count/minutes, saved recordings, and a 30-minute livestream unit-economics estimate.
+- Net amount, net margin, broadcast count/minutes, saved recordings, and a 30-minute livestream unit-economics estimate.
 - A dated ledger of manual entries, with provider/category, description and optional invoice reference.
 
 All money is stored in integer USD cents. The ledger supports Mux, RealtimeKit, R2, Workers, D1, email, Stripe, taxes, refunds, support and other categories. Recurring/shared monthly platform costs should be entered for each applicable month until an automated verified billing feed is implemented.
@@ -32,7 +32,7 @@ The guard warns when:
 - Mux delivery/viewer usage is not reconciled.
 - Saved recordings exist without storage/operations cost entries.
 - Non-livestream revenue such as hosted-storage subscription receipts has not been entered.
-- Gross margin or the estimated 30-minute cushion falls below configured thresholds.
+- Net margin or the estimated 30-minute cushion falls below configured thresholds.
 
 ## Reconciliation workflow
 
