@@ -110,9 +110,17 @@ async function processEvent({ env, event, nowIso }) {
     const period = object.lines?.data?.[0]?.period || {};
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status=?,last_invoice_id=?,last_payment_status=?," +
+      "storage_blocks=CASE WHEN ?=1 AND pending_storage_blocks IS NOT NULL THEN pending_storage_blocks ELSE storage_blocks END," +
+      "allocated_bytes=CASE WHEN ?=1 AND pending_allocated_bytes IS NOT NULL THEN pending_allocated_bytes ELSE allocated_bytes END," +
+      "unit_amount_cents=CASE WHEN ?=1 AND pending_unit_amount_cents IS NOT NULL THEN pending_unit_amount_cents ELSE unit_amount_cents END," +
+      "pending_storage_blocks=CASE WHEN ?=1 THEN NULL ELSE pending_storage_blocks END," +
+      "pending_allocated_bytes=CASE WHEN ?=1 THEN NULL ELSE pending_allocated_bytes END," +
+      "pending_unit_amount_cents=CASE WHEN ?=1 THEN NULL ELSE pending_unit_amount_cents END," +
+      "pending_consent_id=CASE WHEN ?=1 THEN NULL ELSE pending_consent_id END," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
       "WHERE id=? AND stripe_subscription_id=? AND status<>'canceled'"
     ).bind(paid ? "active" : "past_due", object.id || null, paid ? "paid" : "failed",
+      paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0,
       unixIso(period.start), unixIso(period.end), nowIso, row.id, subscriptionId).run();
     if (paid) {
       await env.DB.prepare(
