@@ -3,6 +3,7 @@ import {
   HOSTED_STORAGE_BLOCK_BYTES,
   HOSTED_STORAGE_CONSENT_VERSION,
   calculateHostedStorageAmount,
+  minimumPriceForGrossMargin,
   storageBlocksForAllocation
 } from "./subscription-billing.js";
 
@@ -83,6 +84,10 @@ async function loadMonthlyPrice(env, fetchImpl) {
       !Number.isSafeInteger(price.unit_amount) || price.unit_amount < 1 ||
       price.recurring?.interval !== "month" || (price.recurring?.interval_count !== undefined && price.recurring.interval_count !== 1) || price.recurring?.usage_type === "metered") {
     throw new Error("Hosted-storage Price must be an active fixed monthly USD Stripe Price.");
+  }
+  const minimumDirectPriceCents = minimumPriceForGrossMargin({ fixedCostsCents: 34 });
+  if (price.unit_amount < minimumDirectPriceCents) {
+    throw new Error("The configured hosted-storage Price is below the $0.40 minimum direct-cost price required for a 10% gross margin. Shared overhead is additional.");
   }
   return { priceId, unitAmountCents: price.unit_amount };
 }
