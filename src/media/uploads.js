@@ -333,7 +333,7 @@ async function listActiveUploads({ request, env, json }) {
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
   const { results = [] } = await env.DB.prepare(
-    "SELECT i.id AS media_item_id,i.display_name,i.content_type,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.created_at " +
+    "SELECT i.id AS media_item_id,i.display_name,i.content_type,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.created_at,r.status AS reservation_status " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
     "WHERE i.account_id=? AND i.status='uploading' AND ((r.status='active' AND r.expires_at>?) OR r.status='canceling') " +
     "ORDER BY r.created_at DESC LIMIT 50"
