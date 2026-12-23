@@ -209,7 +209,7 @@ async function completeUpload({ request, env, json }) {
     return json({ error: "The uploaded file did not pass checksum verification. It was rejected." }, 422);
   }
   const results = await env.DB.batch([
-    env.DB.prepare("UPDATE media_items SET size_bytes=?,sha256=?,status='ready',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='uploading'").bind(object.size, actualChecksum, nowIso, nowIso, mediaItemId, account.id),
+    env.DB.prepare("UPDATE media_items SET size_bytes=?,sha256=?,status='ready',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND expires_at>?)").bind(object.size, actualChecksum, nowIso, nowIso, mediaItemId, account.id, row.reservation_id, account.id, nowIso),
     env.DB.prepare("UPDATE media_upload_reservations SET status='completed',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='active' AND expires_at>? AND changes()=1").bind(nowIso, nowIso, row.reservation_id, account.id, nowIso),
     auditStatement(env, { accountId: account.id, actorId: account.id, action: "upload.completed", targetId: mediaItemId, outcome: "success", requestId: request.headers.get("cf-ray") || "", metadata: { bytes: object.size, sha256: actualChecksum } })
   ]);
