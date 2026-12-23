@@ -25,7 +25,7 @@ CREATE TABLE admin_cost_guard_settings (
   updated_at TEXT NOT NULL
 );
 INSERT INTO admin_cost_guard_settings(setting_key,setting_value,updated_at) VALUES
- ('minimum_gross_margin_percent','20','2026-12-23T00:00:00.000Z'),
+ ('minimum_net_margin_percent','20','2026-12-23T00:00:00.000Z'),
  ('minimum_session_cushion_cents','50','2026-12-23T00:00:00.000Z'),
  ('mux_live_input_cents_per_minute','2.5','2026-12-23T00:00:00.000Z'),
  ('realtimekit_export_cents_per_minute','1','2026-12-23T00:00:00.000Z'),
