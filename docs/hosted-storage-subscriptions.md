@@ -85,6 +85,10 @@ This means the known direct-cost gross margin at $2.99 is approximately 85.36% a
 
 For additional 2 GB blocks on the same subscription, the $0.30 fixed card fee is not repeated for every block. At $2.99 per block, the marginal known cost of each additional block is approximately $0.13764 at the current R2 rate ($0.03 storage + 3.6% variable Stripe fees), or $0.14464 at the new rate.
 
+### Shared Worker and D1 overhead
+
+Cloudflare's published Workers Paid plan has a $5/month account minimum and includes 10 million Worker requests and 30 million CPU milliseconds monthly. Additional requests are $0.30 per million and additional CPU is $0.02 per million CPU milliseconds. D1 on Workers Paid includes 25 billion rows read, 50 million rows written, and 5 GB of database storage monthly; overages are $0.001 per million rows read, $1.00 per million rows written, and $0.75 per GB-month above the included storage. These are shared account allowances, not per-customer allowances. No defensible per-2-GB Worker/D1 allocation is available until actual customer request volume, CPU use, row reads/writes, and database storage are measured.
+
 ## Proposed public price (not yet configured)
 
 The proposed starting rate remains **$2.99 per 2 GB per month**. It is a proposal, not an activated Stripe Price. The recurring amount must be disclosed and affirmatively accepted before Checkout. The 10% requirement is a minimum gross margin after attributable costs, not a 10% markup; use:
