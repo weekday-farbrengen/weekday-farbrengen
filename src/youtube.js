@@ -198,6 +198,9 @@ async function youtubeStatus({ env, json }) {
 
 async function requestPublication({ request, env, json, notifyAdmin = async () => {} }) {
   if (!featureEnabled(env)) return json({ error: "YouTube publishing is not enabled on this environment." }, 503);
+  if (!await env.DB.prepare("SELECT id FROM youtube_channel_connection WHERE id='primary'").first()) {
+    return json({ error: "The official YouTube channel is not connected yet." }, 503);
+  }
   const nowIso = new Date().toISOString();
   const account = await authenticatedAccount(request, env, nowIso);
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
@@ -306,6 +309,10 @@ export async function handleYouTubeRoute(context) {
   }
   if (url.pathname === "/api/admin/youtube/oauth/start" && request.method === "POST") return startOAuth(context);
   if (url.pathname === "/api/admin/youtube/status" && request.method === "GET") return youtubeStatus(context);
+  if (url.pathname === "/api/media/youtube/status" && request.method === "GET") {
+    const connected = !!await env.DB.prepare("SELECT id FROM youtube_channel_connection WHERE id='primary'").first();
+    return context.json({ enabled: featureEnabled(env) && connected });
+  }
   if (url.pathname === "/api/admin/youtube/publications" && request.method === "GET") return listAdminPublications(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}$/i.test(url.pathname)) return reviewPublication(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/youtube-publication$/i.test(url.pathname) && request.method === "POST") {
