@@ -19,7 +19,7 @@ function row(overrides = {}) {
     reservation_status: "active", multipart_upload_id: "mock-upload-id", ...overrides };
 }
 function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } }, headSequence = null, batchChanges = 1 } = {}) {
-  const calls = { batches: 0, batchStatements: [], prepared: [], deletes: [], heads: [], partNumbers: [], completed: 0, aborted: 0, created: 0 };
+  const calls = { batches: 0, batchStatements: [], prepared: [], events: [], deletes: [], heads: [], partNumbers: [], completed: 0, aborted: 0, created: 0 };
   const DB = {
     prepare(sql) {
       return { bind(...values) { const statement = { sql, values }; calls.prepared.push(statement); return {
@@ -33,10 +33,10 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
         run: async () => ({ meta: { changes: 1 } })
       }; } };
     },
-    batch: async statements => { calls.batches++; calls.batchStatements = statements; return statements.map(() => ({ meta: { changes: batchChanges } })); }
+    batch: async statements => { calls.batches++; calls.events.push("quota-reservation-batch"); calls.batchStatements = statements; return statements.map(() => ({ meta: { changes: batchChanges } })); }
   };
   const MEDIA_BUCKET = {
-    createMultipartUpload: async key => { calls.created++; return { key, uploadId: "mock-upload-id", abort: async () => { calls.aborted++; } }; },
+    createMultipartUpload: async key => { calls.created++; calls.events.push("r2-multipart-create"); return { key, uploadId: "mock-upload-id", abort: async () => { calls.aborted++; } }; },
     resumeMultipartUpload: (key, uploadId) => ({
       uploadPart: async (number, body) => {
         calls.partNumbers.push(number);
@@ -85,6 +85,7 @@ test("upload intent creates a quota-reserved R2 multipart upload", async () => {
   assert.equal(itemInsert.values[8],valid.sizeBytes);
   assert.equal(reservationInsert.values[4],valid.sizeBytes);
   assert.ok(reservationInsert.sql.includes("reserved_bytes"));
+  assert.deepEqual(mock.calls.events,["quota-reservation-batch","r2-multipart-create"]);
   assert.equal(mock.calls.created,1,"R2 multipart creation occurs only after the full-size quota reservation batch");
 });
 
@@ -118,6 +119,8 @@ test("completion computes a server-side SHA-256 and finalizes only verified obje
   assert.equal((await response.json()).status, "ready");
   assert.equal(mock.calls.heads.length, 2);
   assert.equal(mock.calls.completed, 1);
+  const finalization=mock.calls.prepared.find(statement=>statement.sql.includes("UPDATE media_items SET size_bytes"));
+  assert.ok(finalization.sql.includes("EXISTS(SELECT 1 FROM media_upload_reservations"));
   assert.deepEqual(mock.calls.deletes, []);
 });
 
