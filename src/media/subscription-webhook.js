@@ -60,7 +60,7 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
   } else {
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status=?,cancel_at_period_end=?,current_period_start=COALESCE(?,current_period_start)," +
-      "current_period_end=COALESCE(?,current_period_end),updated_at=? WHERE id=? AND stripe_subscription_id=?"
+      "current_period_end=COALESCE(?,current_period_end),updated_at=? WHERE id=? AND stripe_subscription_id=? AND status<>'canceled'"
     ).bind(status, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, row.id, id).run();
   }
   return { processed: true, subscriptionId: id, status };
