@@ -88,7 +88,7 @@ async function loadMonthlyPrice(env, fetchImpl) {
 }
 
 async function quote(env, accountId, nowIso, fetchImpl) {
-  const [allocation, price, existing] = await Promise.all([
+  const [current, price, existing] = await Promise.all([
     currentAllocation(env, accountId, nowIso),
     loadMonthlyPrice(env, fetchImpl),
     env.DB.prepare(
@@ -98,6 +98,10 @@ async function quote(env, accountId, nowIso, fetchImpl) {
       "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused') LIMIT 1"
     ).bind(accountId).first()
   ]);
+  const allocation = existing && ["active","trialing"].includes(existing.status) &&
+    Number(existing.allocated_bytes) > current.allocatedBytes
+    ? { storageBlocks: Number(existing.storage_blocks), allocatedBytes: Number(existing.allocated_bytes) }
+    : current;
   const amount = calculateHostedStorageAmount({ unitAmountCents: price.unitAmountCents, storageBlocks: allocation.storageBlocks });
   return { ...allocation, ...amount, priceId: price.priceId, consentVersion: HOSTED_STORAGE_CONSENT_VERSION, existingSubscription: existing || null };
 }
