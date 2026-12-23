@@ -177,12 +177,6 @@ uploadForm?.addEventListener("submit",async event=>{
   if(!["audio/mpeg","audio/mp4","audio/webm","audio/wav","audio/x-wav","video/mp4","video/webm","video/quicktime"].includes(type)){uploadStatus.textContent="This audio or video format is not supported.";return}
   uploadButton.disabled=true;
   try{
-    uploadStatus.textContent="Rechecking storage for the full "+formatBytes(file.size)+" file…";
-    const available=await refreshUploadQuota();
-    if(file.size>available){
-      uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
-      return;
-    }
     uploadStatus.textContent="Checking for a previous upload before starting…";
     const active=await mediaApi("/api/media/uploads/active",{method:"GET",headers:{}});
     const matchingUploads=(active.uploads||[]).filter(item=>item.fileName===file.name&&item.contentType===type&&item.sizeBytes===file.size&&Date.parse(item.reservationExpiresAt)>Date.now());
@@ -193,6 +187,12 @@ uploadForm?.addEventListener("submit",async event=>{
     }else if(matchingUploads.length){
       intent=matchingUploads[0];
     }else{
+      uploadStatus.textContent="Rechecking storage for the full "+formatBytes(file.size)+" file…";
+      const available=await refreshUploadQuota();
+      if(file.size>available){
+        uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
+        return;
+      }
       uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";
       intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
     }
