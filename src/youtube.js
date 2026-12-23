@@ -298,6 +298,267 @@ async function reviewPublication({ request, env, json, body, sendEmail }) {
   return json({ ok: true, status: data.status });
 }
 
+
+const YOUTUBE_CHUNK_BYTES = 32 * 1024 * 1024;
+const YOUTUBE_API = "https://www.googleapis.com/youtube/v3";
+
+function youtubeError(code, message, retryable = false) {
+  const error = new Error(message);
+  error.code = code;
+  error.retryable = retryable;
+  return error;
+}
+
+async function youtubeJson(response) {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const code = data.error?.errors?.[0]?.reason || data.error?.status || "youtube_http_" + response.status;
+    throw youtubeError(String(code).slice(0, 100), "YouTube API request failed (" + response.status + ").",
+      response.status === 408 || response.status === 429 || response.status >= 500);
+  }
+  return data;
+}
+
+async function getYouTubeAccessToken(env, forceRefresh = false) {
+  const connection = await env.DB.prepare(
+    "SELECT refresh_token_ciphertext,refresh_token_iv,access_token_ciphertext,access_token_iv,access_token_expires_at " +
+    "FROM youtube_channel_connection WHERE id='primary'"
+  ).first();
+  if (!connection) throw youtubeError("youtube_not_connected", "The official YouTube channel is not connected.");
+  const now = Date.now();
+  if (!forceRefresh && connection.access_token_ciphertext && Date.parse(connection.access_token_expires_at || "") > now + 60_000) {
+    return decryptSecret(connection.access_token_ciphertext, connection.access_token_iv, env);
+  }
+  const refreshToken = await decryptSecret(connection.refresh_token_ciphertext, connection.refresh_token_iv, env);
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: env.YOUTUBE_OAUTH_CLIENT_ID,
+      client_secret: env.YOUTUBE_OAUTH_CLIENT_SECRET,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token"
+    })
+  });
+  const tokens = await response.json().catch(() => ({}));
+  if (!response.ok || !tokens.access_token) {
+    throw youtubeError(tokens.error || "youtube_token_refresh_failed", "Could not refresh the official YouTube channel authorization.",
+      response.status === 429 || response.status >= 500);
+  }
+  const encrypted = await encryptSecret(tokens.access_token, env);
+  const expiresAt = new Date(Date.now() + Math.max(60, Number(tokens.expires_in || 3600)) * 1000).toISOString();
+  await env.DB.prepare(
+    "UPDATE youtube_channel_connection SET access_token_ciphertext=?,access_token_iv=?,access_token_expires_at=?,updated_at=? WHERE id='primary'"
+  ).bind(encrypted.ciphertext, encrypted.iv, expiresAt, new Date().toISOString()).run();
+  return tokens.access_token;
+}
+
+async function youtubeApi(accessToken, path, options = {}) {
+  const response = await fetch(YOUTUBE_API + path, {
+    ...options,
+    headers: { authorization: "Bearer " + accessToken, ...(options.headers || {}) }
+  });
+  return youtubeJson(response);
+}
+
+async function ensureUserPlaylist(env, job, accessToken) {
+  let playlist = await env.DB.prepare("SELECT playlist_id,title FROM youtube_user_playlists WHERE account_id=?")
+    .bind(job.account_id).first();
+  if (!playlist) throw youtubeError("youtube_playlist_missing", "The user's playlist record is missing.");
+  if (playlist.playlist_id) return playlist;
+  const created = await youtubeApi(accessToken, "/playlists?part=snippet%2Cstatus", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      snippet: { title: playlist.title, description: "Public farbrengen recordings shared through Weekday Farbrengen." },
+      status: { privacyStatus: "public" }
+    })
+  });
+  if (!created.id) throw youtubeError("youtube_playlist_create_failed", "YouTube did not return a playlist ID.");
+  await env.DB.prepare(
+    "UPDATE youtube_user_playlists SET playlist_id=?,updated_at=? WHERE account_id=? AND playlist_id IS NULL"
+  ).bind(created.id, new Date().toISOString(), job.account_id).run();
+  playlist = await env.DB.prepare("SELECT playlist_id,title FROM youtube_user_playlists WHERE account_id=?")
+    .bind(job.account_id).first();
+  return playlist;
+}
+
+async function beginYouTubeUpload(env, job, accessToken) {
+  const response = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet%2Cstatus", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + accessToken,
+      "content-type": "application/json; charset=UTF-8",
+      "x-upload-content-length": String(job.size_bytes),
+      "x-upload-content-type": job.content_type
+    },
+    body: JSON.stringify({
+      snippet: { title: job.title, description: job.description, categoryId: "22" },
+      status: { privacyStatus: "public", selfDeclaredMadeForKids: false }
+    })
+  });
+  if (!response.ok) await youtubeJson(response);
+  const location = response.headers.get("location");
+  if (!location || !location.startsWith("https://")) {
+    throw youtubeError("youtube_upload_session_missing", "YouTube did not return a valid resumable upload session.");
+  }
+  const encrypted = await encryptSecret(location, env);
+  await env.DB.prepare(
+    "UPDATE youtube_publications SET status='uploading',upload_session_ciphertext=?,upload_session_iv=?,bytes_uploaded=0,updated_at=? WHERE id=?"
+  ).bind(encrypted.ciphertext, encrypted.iv, new Date().toISOString(), job.id).run();
+  return location;
+}
+
+async function uploadYouTubeChunk(env, job, accessToken, uploadUrl) {
+  const offset = Number(job.bytes_uploaded || 0);
+  if (offset >= job.size_bytes) {
+    await env.DB.prepare("UPDATE youtube_publications SET status='adding_to_playlist',updated_at=? WHERE id=?")
+      .bind(new Date().toISOString(), job.id).run();
+    return;
+  }
+  const length = Math.min(YOUTUBE_CHUNK_BYTES, job.size_bytes - offset);
+  const object = await env.MEDIA_BUCKET.get(job.object_key, { range: { offset, length } });
+  if (!object) throw youtubeError("youtube_source_missing", "The source recording is no longer in hosted storage.");
+  const bytes = await object.arrayBuffer();
+  if (bytes.byteLength !== length) throw youtubeError("youtube_source_range_mismatch", "The source recording returned an unexpected byte range.");
+  const end = offset + bytes.byteLength - 1;
+  let response;
+  try {
+    response = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        authorization: "Bearer " + accessToken,
+        "content-type": job.content_type,
+        "content-length": String(bytes.byteLength),
+        "content-range": "bytes " + offset + "-" + end + "/" + job.size_bytes
+      },
+      body: bytes
+    });
+  } catch {
+    throw youtubeError("youtube_upload_network_error", "The YouTube upload connection was interrupted.", true);
+  }
+  if (response.status === 308) {
+    const range = response.headers.get("range") || "";
+    const match = range.match(/bytes=0-(\d+)/i);
+    const confirmed = match ? Number(match[1]) + 1 : end + 1;
+    await env.DB.prepare(
+      "UPDATE youtube_publications SET bytes_uploaded=?,attempt_count=attempt_count+1,updated_at=? WHERE id=?"
+    ).bind(confirmed, new Date().toISOString(), job.id).run();
+    return;
+  }
+  if (response.status === 404 || response.status === 410) {
+    await env.DB.prepare(
+      "UPDATE youtube_publications SET status='approved',upload_session_ciphertext=NULL,upload_session_iv=NULL,bytes_uploaded=0,next_attempt_at=?,updated_at=? WHERE id=?"
+    ).bind(new Date(Date.now() + 60_000).toISOString(), new Date().toISOString(), job.id).run();
+    return;
+  }
+  const result = await youtubeJson(response);
+  if (!result.id) throw youtubeError("youtube_upload_video_id_missing", "YouTube completed the upload without returning a video ID.");
+  await env.DB.prepare(
+    "UPDATE youtube_publications SET status='adding_to_playlist',youtube_video_id=?,bytes_uploaded=size_bytes,upload_session_ciphertext=NULL,upload_session_iv=NULL,updated_at=? WHERE id=?"
+  ).bind(result.id, new Date().toISOString(), job.id).run();
+}
+
+async function addYouTubeVideoToPlaylist(env, job, accessToken) {
+  const playlist = await env.DB.prepare("SELECT playlist_id FROM youtube_user_playlists WHERE account_id=?")
+    .bind(job.account_id).first();
+  if (!playlist?.playlist_id || !job.youtube_video_id) throw youtubeError("youtube_playlist_link_missing", "The video or its personal playlist is not ready.");
+  const query = new URLSearchParams({ part: "id", playlistId: playlist.playlist_id, videoId: job.youtube_video_id, maxResults: "1" });
+  const existing = await youtubeApi(accessToken, "/playlistItems?" + query.toString());
+  if (!existing.items?.length) {
+    await youtubeApi(accessToken, "/playlistItems?part=snippet", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ snippet: { playlistId: playlist.playlist_id, resourceId: { kind: "youtube#video", videoId: job.youtube_video_id } } })
+    });
+  }
+  const nowIso = new Date().toISOString();
+  await env.DB.prepare(
+    "UPDATE youtube_publications SET status='published',published_at=?,last_error_code=NULL,next_attempt_at=NULL,updated_at=? WHERE id=?"
+  ).bind(nowIso, nowIso, job.id).run();
+  await env.DB.prepare(
+    "INSERT INTO media_audit_log(id,account_id,actor_type,actor_id,action,target_type,target_id,outcome,metadata_json,created_at) " +
+    "VALUES(?,?,'system','youtube-publisher','youtube.publication.published','media_item',?,'success',?,?)"
+  ).bind(crypto.randomUUID(), job.account_id, job.media_item_id,
+    JSON.stringify({ videoId: job.youtube_video_id }), nowIso).run();
+}
+
+async function processOneYouTubePublication(env) {
+  const nowIso = new Date().toISOString();
+  const job = await env.DB.prepare(
+    "SELECT p.*,mi.object_key,mi.content_type,mi.size_bytes,mi.visibility,mi.status AS media_status,mi.display_name " +
+    "FROM youtube_publications p JOIN media_items mi ON mi.id=p.media_item_id AND mi.account_id=p.account_id " +
+    "WHERE p.status IN ('approved','uploading','adding_to_playlist') AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=?) " +
+    "AND (p.lease_until IS NULL OR p.lease_until<=?) ORDER BY p.requested_at LIMIT 1"
+  ).bind(nowIso, nowIso).first();
+  if (!job) return false;
+  const leaseToken = randomHex();
+  const leaseUntil = new Date(Date.now() + 4 * 60 * 1000).toISOString();
+  const claimed = await env.DB.prepare(
+    "UPDATE youtube_publications SET lease_token=?,lease_until=?,updated_at=? WHERE id=? " +
+    "AND (lease_until IS NULL OR lease_until<=?) AND status IN ('approved','uploading','adding_to_playlist')"
+  ).bind(leaseToken, leaseUntil, nowIso, job.id, nowIso).run();
+  if (claimed.meta?.changes !== 1) return false;
+  try {
+    const current = await env.DB.prepare(
+      "SELECT visibility,status FROM media_items WHERE id=? AND account_id=?"
+    ).bind(job.media_item_id, job.account_id).first();
+    if (!current || current.visibility !== "public" || current.status !== "ready") {
+      await env.DB.prepare(
+        "UPDATE youtube_publications SET status='cancelled',last_error_code='source_no_longer_public',lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=? AND lease_token=?"
+      ).bind(new Date().toISOString(), job.id, leaseToken).run();
+      return true;
+    }
+    const accessToken = await getYouTubeAccessToken(env);
+    if (job.status === "adding_to_playlist") {
+      await addYouTubeVideoToPlaylist(env, job, accessToken);
+      return true;
+    }
+    await ensureUserPlaylist(env, job, accessToken);
+    let uploadUrl = job.upload_session_ciphertext
+      ? await decryptSecret(job.upload_session_ciphertext, job.upload_session_iv, env)
+      : await beginYouTubeUpload(env, job, accessToken);
+    const fresh = await env.DB.prepare("SELECT bytes_uploaded FROM youtube_publications WHERE id=?").bind(job.id).first();
+    await uploadYouTubeChunk(env, { ...job, bytes_uploaded: fresh?.bytes_uploaded || 0 }, accessToken, uploadUrl);
+    return true;
+  } catch (error) {
+    const retryable = error.retryable === true;
+    const attempts = Number(job.attempt_count || 0) + 1;
+    const delay = Math.min(6 * 60 * 60 * 1000, 60_000 * (2 ** Math.min(attempts, 8)));
+    const nextAttempt = retryable ? new Date(Date.now() + delay).toISOString() : null;
+    const status = retryable ? job.status : "failed";
+    await env.DB.prepare(
+      "UPDATE youtube_publications SET status=?,attempt_count=attempt_count+1,last_error_code=?,next_attempt_at=?,lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=? AND lease_token=?"
+    ).bind(status, String(error.code || "youtube_publish_failed").slice(0, 100), nextAttempt, new Date().toISOString(), job.id, leaseToken).run();
+    return true;
+  } finally {
+    await env.DB.prepare(
+      "UPDATE youtube_publications SET lease_token=NULL,lease_until=NULL WHERE id=? AND lease_token=?"
+    ).bind(job.id, leaseToken).run();
+  }
+}
+
+export async function processYouTubePublications(env) {
+  if (!featureEnabled(env) || !env.MEDIA_BUCKET || !env.YOUTUBE_OAUTH_CLIENT_ID ||
+      !env.YOUTUBE_OAUTH_CLIENT_SECRET || !env.YOUTUBE_TOKEN_ENCRYPTION_KEY) return 0;
+  const nowIso = new Date().toISOString();
+  const leaseToken = randomHex();
+  const leaseUntil = new Date(Date.now() + 4 * 60 * 1000).toISOString();
+  const acquired = await env.DB.prepare(
+    "INSERT INTO youtube_worker_lock(id,lease_token,lease_until) VALUES('primary',?,?) " +
+    "ON CONFLICT(id) DO UPDATE SET lease_token=excluded.lease_token,lease_until=excluded.lease_until " +
+    "WHERE youtube_worker_lock.lease_until<=?"
+  ).bind(leaseToken, leaseUntil, nowIso).run();
+  const lock = await env.DB.prepare("SELECT lease_token FROM youtube_worker_lock WHERE id='primary'").first();
+  if (!lock || lock.lease_token !== leaseToken) return 0;
+  try {
+    await processOneYouTubePublication(env);
+    return 1;
+  } finally {
+    await env.DB.prepare("DELETE FROM youtube_worker_lock WHERE id='primary' AND lease_token=?").bind(leaseToken).run();
+  }
+}
+
 export async function handleYouTubeRoute(context) {
   const { request, env } = context;
   const url = new URL(request.url);
