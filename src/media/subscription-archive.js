@@ -475,7 +475,7 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
   const nowIso = new Date(nowMs).toISOString();
   const { results: jobs = [] } = await env.DB.prepare(
     "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded') " +
-    "AND (cancellation_notice_at IS NULL OR grace_until<=?) ORDER BY grace_until LIMIT 20"
+    "AND (status='superseded' OR cancellation_notice_at IS NULL OR grace_until<=?) ORDER BY grace_until LIMIT 20"
   ).bind(new Date(nowMs + 2 * 24 * 60 * 60 * 1000).toISOString()).all();
   let processed = 0;
   for (const job of jobs) {
