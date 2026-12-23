@@ -83,6 +83,7 @@ const storageRequestForm=document.getElementById("media-storage-request-form");
 const storageRequestButton=document.getElementById("media-storage-request-button");
 const storageRequestStatus=document.getElementById("media-storage-request-status");
 const MAX_UPLOAD_BYTES=10*1000**3;
+let youtubePublishingEnabled=false;
 const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";if(value<1024**3)return (value/(1024*1024)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
 const mediaFileInput=document.getElementById("media-file");
 let latestAvailableBytes=null;
@@ -157,10 +158,41 @@ function mediaElement(item){
     const publicLink=document.createElement("a");publicLink.href=publicSource;publicLink.textContent="Public link";publicLink.target="_blank";publicLink.rel="noopener noreferrer";card.append(publicLink);
   }
   const link=document.createElement("a");link.href=source+"?download=1";link.textContent="Download";link.setAttribute("download",item.display_name);card.append(link);
+  if(item.visibility==="public"&&item.content_type.startsWith("video/")){
+    const youtubeArea=document.createElement("div");youtubeArea.className="youtube-publication-status";card.append(youtubeArea);
+    mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/youtube-publication",{method:"GET",headers:{}}).then(result=>{
+      const publication=result.publication;
+      if(publication){
+        const status=document.createElement("p");
+        const labels={pending_review:"YouTube request awaiting admin review",approved:"YouTube upload queued",uploading:"Uploading to YouTube",adding_to_playlist:"Adding to your YouTube playlist",published:"Published on YouTube",rejected:"YouTube request was not approved",failed:"YouTube upload needs administrator attention",cancelled:"YouTube upload stopped because the source recording is no longer public"};
+        status.textContent=labels[publication.status]||"YouTube status: "+publication.status;youtubeArea.append(status);
+        if(publication.videoUrl){const videoLink=document.createElement("a");videoLink.href=publication.videoUrl;videoLink.textContent="Watch on YouTube";videoLink.target="_blank";videoLink.rel="noopener noreferrer";youtubeArea.append(videoLink)}
+        if(publication.lastErrorCode){const error=document.createElement("small");error.textContent="Last issue: "+publication.lastErrorCode;youtubeArea.append(error)}
+        return;
+      }
+      if(!youtubePublishingEnabled)return;
+      const publish=document.createElement("button");publish.type="button";publish.className="btn";publish.textContent="Request YouTube publication";
+      publish.addEventListener("click",async()=>{
+        if(!confirm("This sends a separate public copy of this video to the official Weekday Farbrengen YouTube channel. Confirm that you have the rights or permission to publish it publicly. The YouTube copy remains separate and may stay public even if you later make this hosted recording private or delete it. Continue?"))return;
+        const playlistTitle=result.playlistTitle||prompt("Name your personal playlist (3–100 characters). Your existing playlist will be reused for future recordings:","Weekday Farbrengen recordings");
+        if(playlistTitle===null)return;
+        const title=prompt("YouTube video title (up to 100 characters):",item.display_name);
+        if(title===null)return;
+        const description=prompt("Optional YouTube description (up to 5,000 characters):","")||"";
+        publish.disabled=true;
+        try{
+          await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/youtube-publication",{method:"POST",body:JSON.stringify({title,description,playlistTitle,confirmPublicCopy:true,confirmRights:true})});
+          publish.textContent="YouTube publication submitted for admin review";
+        }catch(error){publish.disabled=false;showStatus(error.message,true)}
+      });
+      youtubeArea.append(publish);
+    }).catch(()=>{});
+  }
   return card;
 }
 async function loadLibrary(){
   try{
+    try{const yt=await mediaApi("/api/media/youtube/status",{method:"GET",headers:{}});youtubePublishingEnabled=yt.enabled===true}catch{youtubePublishingEnabled=false}
     const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
     libraryPanel.hidden=false;
     const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2147483648;

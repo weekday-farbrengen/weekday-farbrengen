@@ -4,6 +4,7 @@ import {handleMediaUploadRoute,purgeExpiredUploadReservations} from './media/upl
 import {handleContentRoute} from './content.js';
 import {handleMediaStorageRequestRoute,handleMediaStorageAdminRoute} from './media/storage-requests.js';
 import {handleLivestreamRoute} from './livestream/routes.js';
+import {handleYouTubeRoute,processYouTubePublications} from './youtube.js';
 import {handleMuxWebhookRoute} from './livestream/mux-webhook.js';
 import {handleStripeWebhookRoute} from './livestream/stripe-webhook.js';
 import {processLivestreamEmailOutbox} from './livestream/notifications.js';
@@ -343,12 +344,13 @@ async function purgeExpiredRecords(env){
   env.DB.prepare("DELETE FROM admin_notifications WHERE created_at < "+cutoff+" AND (read_at IS NOT NULL OR type='email_delivery_failed')"),
   env.DB.prepare("DELETE FROM api_rate_limits WHERE window_start < CAST(strftime('%s','now')/60 AS INTEGER)-1"),
   env.DB.prepare("DELETE FROM media_auth_tokens WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
+  env.DB.prepare("DELETE FROM youtube_oauth_states WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
   env.DB.prepare("DELETE FROM media_sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now') OR revoked_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')")
  ];
  await env.DB.batch(statements);
 }
 export default {async scheduled(event,env,ctx){
- const tasks=[enforceLivestreamDeadlines(env),processPendingRecordingImports(env),cleanupCompletedMuxAssets(env),processPendingLivestreamSettlements(env,{notifyCustomer:sendEmail}),processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail}),processLivestreamEmailOutbox(env,{sendEmail})];
+ const tasks=[enforceLivestreamDeadlines(env),processPendingRecordingImports(env),cleanupCompletedMuxAssets(env),processPendingLivestreamSettlements(env,{notifyCustomer:sendEmail}),processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail}),processLivestreamEmailOutbox(env,{sendEmail}),processYouTubePublications(env)];
  if(event?.cron==="17 4 * * *")tasks.push(purgeExpiredRecords(env),purgeExpiredUploadReservations(env));
  const task=Promise.all(tasks);
  if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
@@ -360,6 +362,7 @@ export default {async scheduled(event,env,ctx){
  const mediaAuthResponse=await handleMediaAuthRoute({request:req,env,json,sendEmail});if(mediaAuthResponse)return mediaAuthResponse;
  const mediaStorageResponse=await handleMediaStorageRequestRoute({request:req,env,json,notifyAdmin});if(mediaStorageResponse)return mediaStorageResponse;
   const mediaUploadResponse=await handleMediaUploadRoute({request:req,env,json});if(mediaUploadResponse)return mediaUploadResponse;
+ const youtubeResponse=await handleYouTubeRoute({request:req,env,json,body,admin,sendEmail,notifyAdmin});if(youtubeResponse)return youtubeResponse;
  const stripeWebhookResponse=await handleStripeWebhookRoute({request:req,env,json,notifyCustomer:sendEmail});if(stripeWebhookResponse)return stripeWebhookResponse;
  const muxWebhookResponse=await handleMuxWebhookRoute({request:req,env,json});if(muxWebhookResponse)return muxWebhookResponse;
  const livestreamResponse=await handleLivestreamRoute({request:req,env,json});if(livestreamResponse)return livestreamResponse;
