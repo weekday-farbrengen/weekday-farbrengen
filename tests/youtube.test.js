@@ -77,11 +77,15 @@ test("YouTube publication requests require explicit consent before creating a qu
     DB: {
       prepare(sql) {
         return {
+          async first() {
+            calls.push({ sql, args: [] });
+            if (sql.includes("youtube_channel_connection")) return { id: "primary" };
+            return null;
+          },
           bind(...args) {
             return {
               async first() {
                 calls.push({ sql, args });
-                if (sql.includes("youtube_channel_connection")) return { id: "primary" };
                 if (sql.includes("media_sessions")) return { id: "account-1", email_normalized: "person@example.com" };
                 if (sql.includes("FROM media_items")) return {
                   id: "12345678-1234-4234-8234-123456789abc",
@@ -114,7 +118,7 @@ test("YouTube publication is not accepted until the official channel is connecte
     request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "POST"),
     env: {
       MEDIA_UPLOADS_ENABLED: "true", YOUTUBE_PUBLISHING_ENABLED: "true",
-      DB: { prepare(sql) { return { bind() { return { async first() { return null; } }; } }; } }
+      DB: { prepare(sql) { return { async first() { return null; }, bind() { return { async first() { return null; } }; } }; } }
     },
     json
   });
