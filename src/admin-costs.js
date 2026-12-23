@@ -1,5 +1,5 @@
 const CATEGORIES=new Set(['mux','realtimekit','r2','workers','d1','email','stripe','taxes','refunds','support','other']);
-const monthPattern=/^\\d{4}-(0[1-9]|1[0-2])$/;
+const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
 const round=value=>Math.round((Number(value)||0)*100)/100;
 const validMonth=value=>typeof value==='string'&&monthPattern.test(value);
 const currentMonth=()=>new Date().toISOString().slice(0,7);
