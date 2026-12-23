@@ -105,6 +105,7 @@ async function createUploadIntent({ request, env, json }) {
     const state = await env.DB.prepare("SELECT status FROM media_upload_reservations WHERE id=? AND account_id=?").bind(reservationId, account.id).first();
     if (state?.status !== "active") throw new Error("Upload cancellation began during initialization.");
   } catch (error) {
+    const failedAt = new Date().toISOString();
     let abortConfirmed = !multipart;
     if (multipart) {
       // Preserve the handle even if the first persistence attempt failed, so a
@@ -120,7 +121,6 @@ async function createUploadIntent({ request, env, json }) {
         console.error("Could not abort failed multipart initialization", itemId, String(abortError?.message || "abort error").slice(0, 160));
       }
     }
-    const failedAt = new Date().toISOString();
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE media_upload_reservations SET status=CASE WHEN ?=1 THEN CASE WHEN status='canceling' THEN 'canceled' ELSE 'failed' END ELSE 'canceling' END,updated_at=? " +
