@@ -164,7 +164,18 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     response.headers.set("set-cookie", clearCookie);
     return response;
   }
-  const existing = await env.DB.prepare("SELECT refresh_token_ciphertext,refresh_token_iv FROM youtube_channel_connection WHERE id='primary'").first();
+  const existing = await env.DB.prepare("SELECT channel_id,refresh_token_ciphertext,refresh_token_iv FROM youtube_channel_connection WHERE id='primary'").first();
+  if (existing && existing.channel_id !== channel.id) {
+    const response = callbackPage("A different YouTube channel is already connected. The existing channel was left unchanged; contact the administrator before changing the official channel.");
+    response.headers.set("set-cookie", clearCookie);
+    return response;
+  }
+  const grantedScopes = new Set(String(tokens.scope || "").split(/\\s+/).filter(Boolean));
+  if (tokens.scope && YOUTUBE_SCOPES.some(scope => !grantedScopes.has(scope))) {
+    const response = callbackPage("Google did not grant every required YouTube permission. No channel was connected.");
+    response.headers.set("set-cookie", clearCookie);
+    return response;
+  }
   const refreshToken = tokens.refresh_token || (existing
     ? await decryptSecret(existing.refresh_token_ciphertext, existing.refresh_token_iv, env)
     : "");
