@@ -66,6 +66,12 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       "cancel_at_period_end=?,current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end)," +
       "updated_at=? WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
     ).bind(id, nextStatus, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, row.id, id).run();
+    if (row.status !== "canceled" && ["active","trialing"].includes(nextStatus)) {
+      await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
+        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+      ).bind(nowIso, row.account_id).run();
+    }
   }
   return { processed: true, subscriptionId: id, status };
 }
@@ -99,6 +105,12 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
         "UPDATE media_storage_billing_consents SET checkout_session_id=?,revoked_at=NULL " +
         "WHERE id=? AND account_id=? AND stripe_customer_id=?"
       ).bind(object.id, object.metadata.consent_id, accountId, customerId).run();
+    }
+    if (["paid","no_payment_required"].includes(object.payment_status)) {
+      await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
+        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+      ).bind(nowIso, accountId).run();
     }
     return { processed: true, subscriptionId };
   }
