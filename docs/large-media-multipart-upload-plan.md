@@ -4,7 +4,7 @@
 
 - Maximum individual file: **10 GB decimal** (10,000,000,000 bytes).
 - Multipart part size: **32 MiB** (at most 299 parts for a 10 GB file).
-- Account storage remains separate: 2 GB included, plus administrator-approved 2 GB grants.
+- Account storage remains separate: accounts without a paid storage plan receive 2 GB included, plus administrator-approved 2 GB grants. A paid storage subscription charges for the full allocated amount, including the first 2 GB.
 - The full file size is checked and reserved **before the first media byte is accepted**.
 
 ## Upload and quota sequence
