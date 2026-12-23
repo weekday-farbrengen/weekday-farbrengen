@@ -100,7 +100,7 @@ async function quote(env, accountId, nowIso, fetchImpl) {
       "SELECT id,status,stripe_subscription_id,storage_blocks,allocated_bytes,unit_amount_cents,current_period_end,grace_until," +
       "pending_storage_blocks,pending_allocated_bytes,pending_unit_amount_cents " +
       "FROM media_storage_subscriptions WHERE account_id=? AND status IN " +
-      "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused') LIMIT 1"
+      "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused','cancel_pending') LIMIT 1"
     ).bind(accountId).first()
   ]);
   const allocation = existing && ["active","trialing"].includes(existing.status) &&
@@ -364,6 +364,13 @@ export async function handleHostedStorageSubscriptionRoute({
       "AND status IN ('active','trialing','past_due','unpaid','paused') ORDER BY created_at DESC LIMIT 1"
     ).bind(account.id).first();
     if (!row?.stripe_subscription_id) return json({ error: "No cancellable hosted-storage subscription was found." }, 404);
+    const claimed = await env.DB.prepare(
+      "UPDATE media_storage_subscriptions SET status='cancel_pending',cancel_requested_at=?,updated_at=? " +
+      "WHERE id=? AND account_id=? AND status IN ('active','trialing','past_due','unpaid','paused')"
+    ).bind(nowIso, nowIso, row.id, account.id).run();
+    if (Number(claimed.meta?.changes || 0) !== 1) {
+      return json({ error: "The subscription is already being reconciled. New uploads are paused until its status is confirmed." }, 409);
+    }
     try {
       const canceled = await stripeRequest({
         env, path: "/subscriptions/" + encodeURIComponent(row.stripe_subscription_id),
@@ -372,7 +379,7 @@ export async function handleHostedStorageSubscriptionRoute({
         params: {}
       });
       if (canceled.id !== row.stripe_subscription_id || canceled.status !== "canceled") {
-        return json({ error: "Stripe has not confirmed cancellation. Storage remains protected." }, 502);
+        return json({ error: "Stripe has not confirmed cancellation. New uploads remain paused while the cancellation is reconciled; existing downloads remain available." }, 503);
       }
       const graceUntil = new Date(nowMs + 90 * 24 * 60 * 60 * 1000).toISOString();
       await env.DB.prepare(
