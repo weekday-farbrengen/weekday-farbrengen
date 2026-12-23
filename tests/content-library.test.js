@@ -71,7 +71,7 @@ test('Hachlota score migration adds four optional validated factor scores',()=>{
  const schema=readFileSync(new URL('../migrations/0033_hachlota_factor_scores.sql',import.meta.url),'utf8');
  for(const field of ['emphasis_score','ripple_score','doability_score','reach_score']){
   assert.match(schema,new RegExp('ADD COLUMN '+field+' INTEGER'));
-  assert.match(schema,new RegExp(field+' IS NULL OR ('+field+' BETWEEN 1 AND 5)'));
+  assert.match(schema,new RegExp(field+' IS NULL OR \\('+field+' BETWEEN 1 AND 5\\)'));
  }
 });
 test('public Hachlota cards display four factor dots instead of numeric ranks',()=>{
