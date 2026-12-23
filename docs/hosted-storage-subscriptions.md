@@ -51,12 +51,13 @@ R2 Standard published rates reviewed December 23, 2026:
 - Free monthly allowance: 10 GB-month storage, 1 million Class A requests, 10 million Class B requests.
 - Internet egress: free.
 
-A 2,000,000,000-byte upload using 32 MiB parts needs 60 parts, plus one multipart-create and one multipart-complete request: approximately 62 Class A operations. At the paid rate, that is $0.000279 per upload before the shared free allowance. A single archive copy adds one Class A operation. A 2-day overlap while both the active and archive copies exist adds approximately $0.002 at the current rate, or $0.00247 at the new rate. After active deletion, the archive is the single retained copy, so there is no permanent second-copy storage charge.
+A 2,000,000,000-byte upload using 32 MiB parts needs 60 parts, plus one multipart-create and one multipart-complete request: approximately 62 Class A operations. At the paid rate, that is $0.000279 per upload before the shared free allowance. The archive copy also uses a resumable R2 multipart upload (60 parts plus create and complete): another 62 Class A operations, plus about 60 Class B source-range reads. Day 89 verification reads the 60 archived parts again. Including four HEAD checks, the full upload/copy/verify lifecycle is approximately 124 Class A and 124 Class B operations, or $0.00060264 if all requests are above their shared free allowances. A 2-day overlap while both active and archive copies exist adds approximately $0.002 at the current rate, or $0.00247 at the new rate. After active deletion, the archive is the single retained copy, so there is no permanent second-copy storage charge.
 
 | R2 line item | Current | New rate |
 |---|---:|---:|
 | 2 GB stored for a full month, after shared free tier | $0.030 | $0.037 |
-| 62 multipart Class A requests, if above free tier | $0.000279 | $0.000279 |
+| Initial upload + archive multipart copy (124 Class A), if above free tier | $0.000558 | $0.000558 |
+| Copy + SHA-256 verification reads (124 Class B), if above free tier | $0.00004464 | $0.00004464 |
 | Two-day extra archive-copy overlap | $0.002 | $0.00247 |
 | Egress | $0 | $0 |
 
