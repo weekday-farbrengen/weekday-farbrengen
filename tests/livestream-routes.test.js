@@ -691,6 +691,7 @@ test("public recording directory exposes only completed public recordings on app
             started_at: "2026-12-22T02:00:00.000Z",
             ended_at: "2026-12-22T03:00:00.000Z",
             display_name: "Weekday Farbrengen livestream",
+            public_view_count: 23,
             circle_id: "33333333-3333-4333-8333-333333333333",
             circle_name: "Learning Circle",
             circle_neighborhood: "Brooklyn"
@@ -709,6 +710,8 @@ test("public recording directory exposes only completed public recordings on app
   assert.equal(payload.recordings.length, 1);
   assert.equal(payload.recordings[0].mediaItemId, "22222222-2222-4222-8222-222222222222");
   assert.equal(payload.recordings[0].circle.name, "Learning Circle");
+  assert.equal(payload.recordings[0].viewCount, 23);
+  assert.ok(query.includes("mi.public_view_count"));
   assert.ok(query.includes("b.recording_choice='public' AND b.status='ended'"));
   assert.ok(query.includes("b.recording_import_status='ready'"));
   assert.ok(!query.includes("b.visibility='public'"));

@@ -10,6 +10,7 @@ db.executescript((root / "migrations/0015_media_storage_requests.sql").read_text
 db.executescript((root / "migrations/0031_media_multipart_uploads.sql").read_text())
 db.executescript((root / "migrations/0032_media_upload_part_checksums.sql").read_text())
 db.executescript((root / "migrations/0034_media_upload_cancellation.sql").read_text())
+db.executescript((root / "migrations/0035_public_media_view_counts.sql").read_text())
 
 now = "2026-12-20T12:00:00.000Z"
 db.execute(
@@ -152,6 +153,29 @@ assert db.execute(
 assert db.execute("SELECT checksum_type FROM media_items WHERE id='item_a'").fetchone()[0] == "sha256-part-manifest-v1"
 assert db.execute("SELECT checksum_type FROM media_items WHERE id='item_b'").fetchone()[0] == "sha256-full-file-v1"
 
+# Public view counts are stored on the media item and deduplicated per opaque browser token.
+assert db.execute("SELECT public_view_count FROM media_items WHERE id='item_a'").fetchone()[0] == 0
+db.execute("UPDATE media_items SET visibility='public' WHERE id='item_a'")
+db.execute(
+    "INSERT INTO media_public_views(id,media_item_id,viewer_hash,created_at) VALUES(?,?,?,?)",
+    ("view_1", "item_a", "b" * 64, now),
+)
+db.execute(
+    "UPDATE media_items SET public_view_count=public_view_count+1 WHERE id=? AND changes()=1",
+    ("item_a",),
+)
+db.execute(
+    "INSERT OR IGNORE INTO media_public_views(id,media_item_id,viewer_hash,created_at) VALUES(?,?,?,?)",
+    ("view_2", "item_a", "b" * 64, now),
+)
+db.execute(
+    "UPDATE media_items SET public_view_count=public_view_count+1 WHERE id=? AND changes()=1",
+    ("item_a",),
+)
+assert db.execute("SELECT public_view_count FROM media_items WHERE id='item_a'").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM media_public_views WHERE media_item_id='item_a'").fetchone()[0] == 1
+
+
 # A cancellation awaiting storage confirmation must continue reserving its bytes,
 # even after the original upload TTL has elapsed.
 db.execute(
@@ -188,7 +212,7 @@ except sqlite3.IntegrityError:
 
 # Deleting an account cascades private metadata and reservations.
 db.execute("DELETE FROM media_accounts WHERE id='acct_a'")
-for table in ("media_items", "media_upload_reservations", "media_upload_parts"):
+for table in ("media_items", "media_upload_reservations", "media_upload_parts", "media_public_views"):
     assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 print("Hosted media upload schema checks passed.")
