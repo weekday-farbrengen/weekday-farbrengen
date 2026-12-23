@@ -35,6 +35,7 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
         sql, values,
         first: async () => {
           if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return account;
+          if (sql.startsWith("SELECT status FROM media_upload_reservations")) return { status: "active" };
           if (sql.includes("FROM media_items i JOIN media_upload_reservations")) return mediaRow;
           if (sql.startsWith("SELECT id FROM media_upload_reservations")) return null;
           return null;
@@ -346,4 +347,25 @@ test("quota reservation SQL continues counting canceling uploads", async () => {
   await context("/api/media/uploads/intents",mock.env,{body:valid});
   const insert=mock.calls.batchStatements[0];
   assert.ok(insert.sql.includes("status='canceling' OR (status='active'"));
+});
+
+test("canceling cleanup does not release quota when multipart initialization has not persisted its R2 upload ID", async () => {
+  const calls={batches:0,heads:0};
+  const pending={reservation_id:reservationId,account_id:account.id,media_item_id:itemId,
+    multipart_upload_id:null,object_key:objectKey,reservation_status:"canceling",
+    expires_at:new Date(Date.now()+60000).toISOString()};
+  const env={
+    DB:{
+      prepare(){return{bind(){return{
+        all:async()=>({results:[pending]}),
+        run:async()=>({meta:{changes:1}})
+      }}}},
+      batch:async statements=>{calls.batches++;return statements.map(()=>({meta:{changes:1}}))}
+    },
+    MEDIA_BUCKET:{head:async()=>{calls.heads++;return null},delete:async()=>{}}
+  };
+  const processed=await purgeExpiredUploadReservations(env);
+  assert.equal(processed,1);
+  assert.equal(calls.batches,0);
+  assert.equal(calls.heads,0);
 });
