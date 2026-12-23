@@ -227,12 +227,9 @@ export async function handleHostedStorageSubscriptionRoute({
       ]);
       return json({ checkoutUrl: session.url, monthlyAmountCents: pricing.totalAmountCents, storageBlocks: pricing.storageBlocks });
     } catch (error) {
-      await env.DB.batch([
-        env.DB.prepare("UPDATE media_storage_subscriptions SET status='incomplete_expired',updated_at=? WHERE id=? AND account_id=? AND status='checkout_pending'")
-          .bind(nowIso, localId, account.id),
-        env.DB.prepare("UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL")
-          .bind(nowIso, consentId, account.id)
-      ]);
+      await env.DB.prepare(
+        "UPDATE media_storage_subscriptions SET status='incomplete',updated_at=? WHERE id=? AND account_id=? AND status='checkout_pending'"
+      ).bind(nowIso, localId, account.id).run();
       return json({ error: "Could not start Stripe Checkout. No subscription was activated." }, 502);
     }
   }
