@@ -2,7 +2,8 @@ import { SESSION_COOKIE_NAME, hashOpaqueToken } from "./foundation.js";
 import {
   HOSTED_STORAGE_BLOCK_BYTES,
   HOSTED_STORAGE_CONSENT_VERSION,
-  calculateHostedStorageAmount
+  calculateHostedStorageAmount,
+  storageBlocksForAllocation
 } from "./subscription-billing.js";
 
 const MAX_BODY_BYTES = 8192;
@@ -67,11 +68,11 @@ async function stripeRequest({ env, path, method = "POST", params, idempotencyKe
 
 async function currentAllocation(env, accountId, nowIso) {
   const row = await env.DB.prepare(
-    "SELECT COUNT(*) AS increments FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL " +
+    "SELECT COALESCE(SUM(bytes),0) AS grant_bytes FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL " +
     "AND (expires_at IS NULL OR expires_at>?)"
   ).bind(accountId, nowIso).first();
-  const blocks = 1 + Number(row?.increments || 0);
-  return { storageBlocks: blocks, allocatedBytes: blocks * HOSTED_STORAGE_BLOCK_BYTES };
+  const allocatedBytes = HOSTED_STORAGE_BLOCK_BYTES + Number(row?.grant_bytes || 0);
+  return { storageBlocks: storageBlocksForAllocation(allocatedBytes), allocatedBytes };
 }
 
 async function loadMonthlyPrice(env, fetchImpl) {
@@ -91,7 +92,8 @@ async function quote(env, accountId, nowIso, fetchImpl) {
     currentAllocation(env, accountId, nowIso),
     loadMonthlyPrice(env, fetchImpl),
     env.DB.prepare(
-      "SELECT id,status,storage_blocks,allocated_bytes,unit_amount_cents,current_period_end,grace_until " +
+      "SELECT id,status,stripe_subscription_id,storage_blocks,allocated_bytes,unit_amount_cents,current_period_end,grace_until," +
+      "pending_storage_blocks,pending_allocated_bytes,pending_unit_amount_cents " +
       "FROM media_storage_subscriptions WHERE account_id=? AND status IN " +
       "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused') LIMIT 1"
     ).bind(accountId).first()
@@ -108,8 +110,9 @@ export async function handleHostedStorageSubscriptionRoute({
   const isQuote = url.pathname === "/api/media/billing/quote" && request.method === "GET";
   const isStatus = url.pathname === "/api/media/billing/status" && request.method === "GET";
   const isCheckout = url.pathname === "/api/media/billing/checkout" && request.method === "POST";
+  const isUpgrade = url.pathname === "/api/media/billing/upgrade" && request.method === "POST";
   const isCancel = url.pathname === "/api/media/billing/cancel" && request.method === "POST";
-  if (!isQuote && !isStatus && !isCheckout && !isCancel) return null;
+  if (!isQuote && !isStatus && !isCheckout && !isUpgrade && !isCancel) return null;
 
   const nowIso = new Date(nowMs).toISOString();
   const account = await accountForRequest(request, env, nowIso);
@@ -225,6 +228,98 @@ export async function handleHostedStorageSubscriptionRoute({
           .bind(nowIso, consentId, account.id)
       ]);
       return json({ error: "Could not start Stripe Checkout. No subscription was activated." }, 502);
+    }
+  }
+
+  if (isUpgrade) {
+    if (data.consent !== true || data.consentVersion !== HOSTED_STORAGE_CONSENT_VERSION) {
+      return json({ error: "Explicit consent to the new monthly price and hosted-storage terms is required." }, 400);
+    }
+    if (typeof data.idempotencyKey !== "string" || !/^[A-Za-z0-9:_-]{16,200}$/.test(data.idempotencyKey)) {
+      return json({ error: "A valid upgrade request ID is required." }, 400);
+    }
+    let pricing;
+    try { pricing = await quote(env, account.id, nowIso, fetchImpl); }
+    catch (error) { return json({ error: error.message || "Hosted-storage pricing is unavailable." }, 503); }
+    const existing = pricing.existingSubscription;
+    if (!existing || !existing.stripe_subscription_id || !["active","trialing"].includes(existing.status)) {
+      return json({ error: "An active hosted-storage subscription is required before increasing paid capacity." }, 409);
+    }
+    if (existing.pending_storage_blocks) return json({ error: "A previous storage increase is still awaiting payment confirmation." }, 409);
+    if (pricing.storageBlocks <= Number(existing.storage_blocks)) {
+      return json({ error: "There is no newly approved storage increment to add." }, 409);
+    }
+    if (data.totalAmountCents !== pricing.totalAmountCents) {
+      return json({ error: "The monthly price changed. Review the updated amount and consent again.", quote: pricing }, 409);
+    }
+
+    const customer = await env.DB.prepare(
+      "SELECT stripe_customer_id FROM media_storage_billing_customers WHERE account_id=?"
+    ).bind(account.id).first();
+    if (!customer?.stripe_customer_id) return json({ error: "The hosted-storage billing customer is not configured." }, 409);
+    let stripeSubscription;
+    try {
+      stripeSubscription = await stripeRequest({
+        env, path: "/subscriptions/" + encodeURIComponent(existing.stripe_subscription_id) + "?expand%5B%5D=items.data",
+        method: "GET", fetchImpl
+      });
+    } catch {
+      return json({ error: "The current Stripe subscription could not be verified." }, 502);
+    }
+    if (stripeSubscription.id !== existing.stripe_subscription_id ||
+        (typeof stripeSubscription.customer === "string" ? stripeSubscription.customer : stripeSubscription.customer?.id) !== customer.stripe_customer_id) {
+      return json({ error: "The Stripe subscription does not match this account." }, 409);
+    }
+    const items = stripeSubscription.items?.data || [];
+    const item = items.find(value => value.price?.id === pricing.priceId);
+    if (!item || Number(item.quantity) !== Number(existing.storage_blocks)) {
+      return json({ error: "The current Stripe price or storage quantity does not match the saved subscription. Contact support before changing capacity." }, 409);
+    }
+
+    const consentId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO media_storage_billing_consents(id,account_id,stripe_customer_id,stripe_price_id,storage_blocks," +
+        "allocated_bytes,unit_amount_cents,total_amount_cents,currency,billing_interval,consent_version,accepted_at,created_at) " +
+        "VALUES(?,?,?,?,?,?,?,?,'usd','month',?,?,?)"
+      ).bind(consentId, account.id, customer.stripe_customer_id, pricing.priceId, pricing.storageBlocks,
+        pricing.allocatedBytes, pricing.unitAmountCents, pricing.totalAmountCents, HOSTED_STORAGE_CONSENT_VERSION, nowIso, nowIso),
+      env.DB.prepare(
+        "UPDATE media_storage_subscriptions SET pending_storage_blocks=?,pending_allocated_bytes=?," +
+        "pending_unit_amount_cents=?,pending_consent_id=?,updated_at=? WHERE id=? AND account_id=? " +
+        "AND status IN ('active','trialing') AND pending_storage_blocks IS NULL"
+      ).bind(pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, consentId, nowIso, existing.id, account.id)
+    ]);
+    try {
+      const updated = await stripeRequest({
+        env, path: "/subscriptions/" + encodeURIComponent(existing.stripe_subscription_id), fetchImpl,
+        idempotencyKey: "hosted-storage-upgrade:" + existing.id + ":" + data.idempotencyKey,
+        params: {
+          "items[0][id]": item.id,
+          "items[0][price]": pricing.priceId,
+          "items[0][quantity]": String(pricing.storageBlocks),
+          proration_behavior: "always_invoice",
+          payment_behavior: "pending_if_incomplete"
+        }
+      });
+      if (updated.id !== existing.stripe_subscription_id) throw new Error("Stripe returned a different subscription.");
+      return json({
+        ok: true,
+        status: "awaiting_payment_confirmation",
+        storageBlocks: pricing.storageBlocks,
+        monthlyAmountCents: pricing.totalAmountCents,
+        message: "The storage increase will become billable capacity only after Stripe confirms payment."
+      });
+    } catch {
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE media_storage_subscriptions SET pending_storage_blocks=NULL,pending_allocated_bytes=NULL," +
+          "pending_unit_amount_cents=NULL,pending_consent_id=NULL,updated_at=? WHERE id=? AND account_id=? AND pending_consent_id=?"
+        ).bind(nowIso, existing.id, account.id, consentId),
+        env.DB.prepare("UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL")
+          .bind(nowIso, consentId, account.id)
+      ]);
+      return json({ error: "Stripe could not confirm the storage increase. The existing paid allocation remains unchanged." }, 502);
     }
   }
 
