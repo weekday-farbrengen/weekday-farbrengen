@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   MAX_MEDIA_UPLOAD_BYTES, MULTIPART_PART_BYTES, UPLOAD_RESERVATION_TTL_SECONDS,
   validateUploadRequest, handleMediaUploadRoute
@@ -154,6 +155,7 @@ test("part upload is authenticated, account-scoped, size-checked, hashed, and pe
   assert.deepEqual(mock.calls.partNumbers, [1]);
   assert.equal(result.part.partNumber, 1);
   assert.match(result.part.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(result.part.sha256, createHash("sha256").update(Buffer.alloc(1024)).digest("hex"));
   assert.equal(mock.calls.parts.length, 1);
   assert.equal(mock.calls.parts[0].sha256, result.part.sha256);
   assert.equal(mock.calls.parts[0].etag, etag);
