@@ -82,9 +82,9 @@ async function processEvent({ env, event, nowIso }) {
     ).bind(accountId).first();
     if (!customer || customer.stripe_customer_id !== customerId) return { ignored: true };
     const result = await env.DB.prepare(
-      "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status='incomplete',updated_at=? " +
+      "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?,updated_at=? " +
       "WHERE id=? AND account_id=? AND checkout_session_id=? AND status='checkout_pending'"
-    ).bind(subscriptionId, nowIso, localId, accountId, object.id).run();
+    ).bind(subscriptionId, ["paid","no_payment_required"].includes(object.payment_status) ? "active" : "incomplete", nowIso, localId, accountId, object.id).run();
     if (Number(result.meta?.changes || 0) !== 1) {
       const existing = await env.DB.prepare("SELECT id,stripe_subscription_id FROM media_storage_subscriptions WHERE id=? AND account_id=?")
         .bind(localId, accountId).first();
