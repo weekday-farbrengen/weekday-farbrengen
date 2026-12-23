@@ -515,7 +515,10 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
       "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
       "SELECT lower(hex(randomblob(16))),s.account_id,s.id,s.grace_started_at,s.grace_until,'scheduled',?,? " +
       "FROM media_storage_subscriptions s WHERE s.status='canceled' AND s.grace_started_at IS NOT NULL " +
-      "AND s.grace_until IS NOT NULL AND NOT EXISTS (SELECT 1 FROM media_archive_jobs j WHERE j.subscription_id=s.id)"
+      "AND s.grace_until IS NOT NULL " +
+      "AND NOT EXISTS (SELECT 1 FROM media_storage_subscriptions newer WHERE newer.account_id=s.account_id AND newer.id<>s.id " +
+      "AND newer.status IN ('checkout_pending','incomplete','trialing','active','cancel_pending')) " +
+      "AND NOT EXISTS (SELECT 1 FROM media_archive_jobs j WHERE j.subscription_id=s.id)"
     ).bind(nowIso, nowIso).run();
     const result = await env.DB.prepare(
       "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded') " +
@@ -533,10 +536,16 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
       processed++;
       continue;
     }
-    const subscription = await env.DB.prepare(
-      "SELECT status FROM media_storage_subscriptions WHERE id=? AND account_id=?"
-    ).bind(job.subscription_id, job.account_id).first();
-    if (subscription && subscription.status !== "canceled") {
+    const [subscription, replacement] = await Promise.all([
+      env.DB.prepare(
+        "SELECT status FROM media_storage_subscriptions WHERE id=? AND account_id=?"
+      ).bind(job.subscription_id, job.account_id).first(),
+      env.DB.prepare(
+        "SELECT id,status FROM media_storage_subscriptions WHERE account_id=? AND id<>? " +
+        "AND status IN ('checkout_pending','incomplete','trialing','active','cancel_pending') ORDER BY created_at DESC LIMIT 1"
+      ).bind(job.account_id, job.subscription_id).first()
+    ]);
+    if ((subscription && subscription.status !== "canceled") || replacement) {
       await cleanSupersededArchive(env, job, nowIso, notifyAdmin);
       processed++;
       continue;
