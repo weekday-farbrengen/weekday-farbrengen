@@ -131,7 +131,7 @@ async function initYouTubeManager(panel,headers){
    connect.disabled=!state.configured;
    connect.textContent=state.connected?'Reconnect official channel':'Connect official channel';
    const items=list.publications||[];
-   queue.innerHTML=items.length?items.map(item=>'<article class="admin-row"><b>'+esc(item.title)+'</b><p>Account: '+esc(item.email_normalized)+' · Source: '+esc(item.display_name)+' · '+esc(item.content_type)+' · '+Number(item.size_bytes||0)+' bytes</p><p>Playlist: '+esc(item.playlist_title)+' · Status: '+esc(item.status)+' · Requested: '+esc(item.requested_at)+'</p><p>'+esc(item.description||'No description')+'</p>'+(item.status==='pending_review'?'<button type="button" data-youtube-approve="'+esc(item.id)+'" '+(!state.connected?'disabled':'')+'>Approve &amp; upload</button> <button type="button" data-youtube-reject="'+esc(item.id)+'">Reject</button>':'<p>Video ID: '+esc(item.youtube_video_id||'Not uploaded yet')+'</p>')+'</article>').join(''):'<p class="library-empty">No YouTube publication requests.</p>';
+   queue.innerHTML=items.length?items.map(item=>'<article class="admin-row"><b>'+esc(item.title)+'</b><p>Account: '+esc(item.email_normalized)+' · Source: '+esc(item.display_name)+' · '+esc(item.content_type)+' · '+Number(item.size_bytes||0)+' bytes</p><p>Playlist: '+esc(item.playlist_title)+' · Status: '+esc(item.status)+' · Requested: '+esc(item.requested_at)+'</p><p>'+esc(item.description||'No description')+'</p>'+(item.status==='pending_review'?'<button type="button" data-youtube-approve="'+esc(item.id)+'" '+(!state.connected||!state.enabled?'disabled':'')+'>Approve &amp; upload</button> <button type="button" data-youtube-reject="'+esc(item.id)+'">Reject</button>':'<p>Video ID: '+esc(item.youtube_video_id||'Not uploaded yet')+'</p>')+'</article>').join(''):'<p class="library-empty">No YouTube publication requests.</p>';
    queue.querySelectorAll('[data-youtube-approve],[data-youtube-reject]').forEach(b=>b.addEventListener('click',async()=>{
     const id=b.dataset.youtubeApprove||b.dataset.youtubeReject,decision=b.dataset.youtubeApprove?'approved':'rejected';
     if(decision==='approved'&&!confirm('Approve this public recording and upload a separate public copy to the official channel?'))return;
@@ -145,7 +145,7 @@ async function initYouTubeManager(panel,headers){
   connect.disabled=true;status.textContent='Preparing Google authorization…';
   try{
    const result=await api('/api/admin/youtube/oauth/start',{method:'POST',headers,body:'{}'});
-   const popup=window.open(result.authorizationUrl,'_blank','noopener,noreferrer');
+   const popup=window.open(result.authorizationUrl,'_blank');if(popup)popup.opener=null;
    if(!popup)status.textContent='The browser blocked the authorization window. Allow pop-ups for this site and try again.';
    else status.textContent='Complete Google authorization in the new window, then choose Refresh status & queue.';
   }catch(error){status.textContent='Could not start YouTube connection: '+error.message}
