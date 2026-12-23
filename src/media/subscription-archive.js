@@ -430,6 +430,26 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
   ).bind(job.id, MAX_OBJECTS_PER_RUN).all();
   for (const row of rows) {
     try {
+      const item = await env.DB.prepare(
+        "SELECT object_key FROM media_items WHERE id=? AND account_id=?"
+      ).bind(row.media_item_id, job.account_id).first();
+      if (!item) {
+        await recordFailure(env, job, row, "media_item_missing_before_active_delete", notifyAdmin);
+        return false;
+      }
+      if (item.object_key === row.source_object_key) {
+        const switched = await env.DB.prepare(
+          "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
+        ).bind(row.archive_object_key, nowIso, row.media_item_id, job.account_id, row.source_object_key).run();
+        if (Number(switched.meta?.changes || 0) !== 1) {
+          await recordFailure(env, job, row, "media_item_pointer_switch_not_confirmed", notifyAdmin);
+          return false;
+        }
+      } else if (item.object_key !== row.archive_object_key) {
+        await recordFailure(env, job, row, "media_item_pointer_changed_before_active_delete", notifyAdmin);
+        return false;
+      }
+
       const source = await env.MEDIA_BUCKET.head(row.source_object_key);
       if (source) await env.MEDIA_BUCKET.delete(row.source_object_key);
       const remaining = await env.MEDIA_BUCKET.head(row.source_object_key);
@@ -437,12 +457,9 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
         await recordFailure(env, job, row, "active_object_delete_not_confirmed", notifyAdmin);
         return false;
       }
-      await env.DB.batch([
-        env.DB.prepare("UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?")
-          .bind(row.archive_object_key, nowIso, row.media_item_id, job.account_id, row.source_object_key),
-        env.DB.prepare("UPDATE media_archive_objects SET status='deleted',deleted_at=?,last_error_code=NULL WHERE id=? AND status='verified'")
-          .bind(nowIso, row.id)
-      ]);
+      await env.DB.prepare(
+        "UPDATE media_archive_objects SET status='deleted',deleted_at=?,last_error_code=NULL WHERE id=? AND status='verified'"
+      ).bind(nowIso, row.id).run();
     } catch (error) {
       await recordFailure(env, job, row, "active_object_delete_failed", notifyAdmin);
       return false;
