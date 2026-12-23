@@ -439,7 +439,6 @@ export async function handleMediaUploadRoute(context) {
   if (url.pathname === "/api/media/uploads/intents" && request.method === "POST") return createUploadIntent(context);
   if (url.pathname === "/api/media/uploads/complete" && request.method === "POST") return completeUpload(context);
   if (/^\/api\/media\/uploads\/[0-9a-f-]{36}\/parts\/\d+$/i.test(url.pathname) && request.method === "PUT") return uploadMediaPart(context);
-  if (/^\\/api\\/media\\/uploads\\/[0-9a-f-]{36}\\/parts\\/\\d+$/i.test(url.pathname) && request.method === "PUT") return uploadMediaPart(context);
   return null;
 }
 

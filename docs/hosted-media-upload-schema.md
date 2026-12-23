@@ -34,10 +34,10 @@ The Worker integration must create the media item and reservation atomically, en
 
 The Worker now contains passwordless-session-gated multipart upload routes:
 
-- `POST /api/media/uploads/intents`: validates the allowed media type, a 1–10 GB file size, and an idempotency key; atomically reserves account quota and creates a private R2 multipart upload.
-- `PUT /api/media/uploads/:id/parts/:partNumber`: authenticates each chunk, enforces the exact expected part size, and streams the part into the account-scoped R2 multipart upload.
-- `POST /api/media/uploads/complete`: assembles ordered parts, verifies actual object size and content type, then streams the stored object through incremental SHA-256 verification before marking it ready.
-- Daily cleanup aborts expired multipart uploads before quarantining incomplete media items and releasing reservations.
+- `POST /api/media/uploads/intents`: validates an allowed audio/video MIME type, a 1–10 GB file size, and an idempotency key; atomically reserves account quota and creates a private R2 multipart upload.
+- `PUT /api/media/uploads/:id/parts/:partNumber`: authenticates each chunk, enforces the exact expected byte count, and streams the chunk into the account-scoped R2 multipart upload.
+- `POST /api/media/uploads/complete`: assembles ordered parts, verifies actual object size and content type, then streams the completed object through incremental SHA-256 verification before marking it ready.
+- Daily cleanup aborts expired multipart uploads before quarantining incomplete items and releasing reservations.
 
 ### Large-upload constraints
 - Maximum single-file size: 10 GB (decimal).
