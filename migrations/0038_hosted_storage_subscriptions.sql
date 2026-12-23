@@ -115,6 +115,9 @@ CREATE TABLE media_archive_jobs (
 CREATE INDEX idx_media_archive_jobs_due
   ON media_archive_jobs(status, grace_until);
 
+CREATE INDEX idx_media_archive_jobs_subscription
+  ON media_archive_jobs(subscription_id);
+
 CREATE TABLE media_archive_objects (
   id TEXT PRIMARY KEY NOT NULL,
   job_id TEXT NOT NULL REFERENCES media_archive_jobs(id) ON DELETE CASCADE,
