@@ -112,7 +112,8 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
   }
 
   if (event.type === "invoice.paid" || event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") {
-    const subscriptionId = typeof object.subscription === "string" ? object.subscription : object.subscription?.id;
+    const subscriptionRef = object.subscription || object.parent?.subscription_details?.subscription;
+    const subscriptionId = typeof subscriptionRef === "string" ? subscriptionRef : subscriptionRef?.id;
     if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId || "")) return { ignored: true };
     const invoiceMetadata = object.subscription_details?.metadata || object.parent?.subscription_details?.metadata || {};
     const row = await findSubscription(env, subscriptionId, invoiceMetadata);
