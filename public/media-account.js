@@ -83,7 +83,37 @@ const storageRequestButton=document.getElementById("media-storage-request-button
 const storageRequestStatus=document.getElementById("media-storage-request-status");
 const MAX_UPLOAD_BYTES=10*1000**3;
 const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";if(value<1024**3)return (value/(1024*1024)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
+const mediaFileInput=document.getElementById("media-file");
+let latestAvailableBytes=null;
 function mediaApi(path,options={}){return api(path,options)}
+async function refreshUploadQuota(){
+  const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
+  const q=result.quota;
+  const used=q.usedBytes||0,total=q.totalBytes||2147483648,reserved=q.reservedBytes||0;
+  const available=q.availableBytes??Math.max(0,total-used-reserved);
+  latestAvailableBytes=available;
+  quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+". "+formatBytes(reserved)+" reserved for uploads/livestreams; "+formatBytes(available)+" available.";
+  return available;
+}
+async function checkSelectedFile(file){
+  if(!file){uploadStatus.textContent="";uploadButton.disabled=false;return}
+  if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 10 GB.";uploadButton.disabled=true;return}
+  uploadButton.disabled=true;
+  uploadStatus.textContent="Checking the full file size against your available storage…";
+  try{
+    const available=await refreshUploadQuota();
+    if(file.size>available){
+      uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
+      return;
+    }
+    uploadStatus.textContent="File size: "+formatBytes(file.size)+". Storage required: "+formatBytes(file.size)+". Available before upload: "+formatBytes(available)+". You have enough space to start.";
+    uploadButton.disabled=false;
+  }catch(error){
+    latestAvailableBytes=null;
+    uploadStatus.textContent="Could not verify available storage. No upload has started. Please try selecting the file again.";
+  }
+}
+mediaFileInput?.addEventListener("change",()=>checkSelectedFile(mediaFileInput.files[0]));
 function mediaElement(item){
   const card=document.createElement("article");
   card.className="record-result";
@@ -109,6 +139,7 @@ async function loadLibrary(){
     libraryPanel.hidden=false;
     const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2147483648;
     const reserved=result.quota.reservedBytes||0,available=result.quota.availableBytes??Math.max(0,total-used-reserved);
+    latestAvailableBytes=available;
     quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+". "+formatBytes(reserved)+" reserved for uploads/livestreams; "+formatBytes(available)+" available.";
     await loadStorageRequest();
     libraryList.replaceChildren();
@@ -129,7 +160,13 @@ uploadForm?.addEventListener("submit",async event=>{
   if(!["audio/mpeg","audio/mp4","audio/webm","audio/wav","audio/x-wav","video/mp4","video/webm","video/quicktime"].includes(type)){uploadStatus.textContent="This audio or video format is not supported.";return}
   uploadButton.disabled=true;
   try{
-    uploadStatus.textContent="Preparing secure upload…";
+    uploadStatus.textContent="Rechecking storage for the full "+formatBytes(file.size)+" file…";
+    const available=await refreshUploadQuota();
+    if(file.size>available){
+      uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
+      return;
+    }
+    uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";
     const intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
     const parts=[];
     for(let partNumber=1;partNumber<=intent.partCount;partNumber++){
