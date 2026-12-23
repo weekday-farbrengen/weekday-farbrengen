@@ -372,12 +372,18 @@ export async function handleHostedStorageSubscriptionRoute({
       return json({ error: "The subscription is already being reconciled. New uploads are paused until its status is confirmed." }, 409);
     }
     try {
-      const canceled = await stripeRequest({
-        env, path: "/subscriptions/" + encodeURIComponent(row.stripe_subscription_id),
-        method: "DELETE", fetchImpl,
-        idempotencyKey: "hosted-storage-cancel:" + row.id,
-        params: {}
-      });
+      const stripePath = "/subscriptions/" + encodeURIComponent(row.stripe_subscription_id);
+      const currentStripeSubscription = await stripeRequest({ env, path: stripePath, method: "GET", fetchImpl });
+      if (currentStripeSubscription.id !== row.stripe_subscription_id) {
+        return json({ error: "Stripe returned a different subscription. Cancellation remains pending for administrator review." }, 503);
+      }
+      const canceled = currentStripeSubscription.status === "canceled"
+        ? currentStripeSubscription
+        : await stripeRequest({
+            env, path: stripePath, method: "DELETE", fetchImpl,
+            idempotencyKey: "hosted-storage-cancel:" + row.id,
+            params: {}
+          });
       if (canceled.id !== row.stripe_subscription_id || canceled.status !== "canceled") {
         return json({ error: "Stripe has not confirmed cancellation. New uploads remain paused while the cancellation is reconciled; existing downloads remain available." }, 503);
       }
