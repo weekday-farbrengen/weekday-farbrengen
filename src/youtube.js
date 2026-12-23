@@ -548,6 +548,39 @@ async function processOneYouTubePublication(env) {
   }
 }
 
+async function retryFailedPublication({ request, env, json }) {
+  const match = new URL(request.url).pathname.match(/^\/api\/admin\/youtube\/publications\/([0-9a-f-]{36})\/retry$/i);
+  if (!match || request.method !== "POST") return null;
+  if (!featureEnabled(env)) return json({ error: "Enable YouTube publishing on this environment before retrying uploads." }, 503);
+  if (!await env.DB.prepare("SELECT id FROM youtube_channel_connection WHERE id='primary'").first()) {
+    return json({ error: "Connect the official YouTube channel before retrying uploads." }, 503);
+  }
+  const row = await env.DB.prepare(
+    "SELECT p.id,p.account_id,p.media_item_id,p.status,p.youtube_video_id,mi.visibility,mi.status AS media_status " +
+    "FROM youtube_publications p JOIN media_items mi ON mi.id=p.media_item_id AND mi.account_id=p.account_id WHERE p.id=?"
+  ).bind(match[1]).first();
+  if (!row || row.status !== "failed") return json({ error: "Failed YouTube publication not found." }, 404);
+  if (row.visibility !== "public" || row.media_status !== "ready") {
+    return json({ error: "The source recording must still be public and ready before retrying." }, 409);
+  }
+  const nowIso = new Date().toISOString();
+  const nextStatus = row.youtube_video_id ? "adding_to_playlist" : "approved";
+  const result = await env.DB.prepare(
+    "UPDATE youtube_publications SET status=?,upload_session_ciphertext=NULL,upload_session_iv=NULL," +
+    "bytes_uploaded=CASE WHEN youtube_video_id IS NULL THEN 0 ELSE bytes_uploaded END," +
+    "attempt_count=0,last_error_code=NULL,next_attempt_at=NULL,lease_token=NULL,lease_until=NULL,updated_at=? " +
+    "WHERE id=? AND status='failed'"
+  ).bind(nextStatus, nowIso, row.id).run();
+  if (result.meta?.changes !== 1) return json({ error: "The publication changed before retry could be started." }, 409);
+  await env.DB.prepare(
+    "INSERT INTO media_audit_log(id,account_id,actor_type,actor_id,action,target_type,target_id,outcome,metadata_json,created_at) " +
+    "VALUES(?,?,'admin','admin','youtube.publication.retry','media_item',?,'success',?,?)"
+  ).bind(crypto.randomUUID(), row.account_id, row.media_item_id,
+    JSON.stringify({ resumedPlaylistOnly: !!row.youtube_video_id }), nowIso).run();
+  return json({ ok: true, status: nextStatus,
+    warning: row.youtube_video_id ? null : "Check the official channel for a video that may already have completed before restarting this upload." });
+}
+
 export async function processYouTubePublications(env) {
   if (!featureEnabled(env) || !env.MEDIA_BUCKET || !env.YOUTUBE_OAUTH_CLIENT_ID ||
       !env.YOUTUBE_OAUTH_CLIENT_SECRET || !env.YOUTUBE_TOKEN_ENCRYPTION_KEY) return 0;
@@ -585,6 +618,7 @@ export async function handleYouTubeRoute(context) {
   }
   if (url.pathname === "/api/admin/youtube/publications" && request.method === "GET") return listAdminPublications(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}$/i.test(url.pathname)) return reviewPublication(context);
+  if (/^\\/api\\/admin\\/youtube\\/publications\\/[0-9a-f-]{36}\\/retry$/i.test(url.pathname)) return retryFailedPublication(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/youtube-publication$/i.test(url.pathname) && request.method === "POST") {
     return requestPublication(context);
   }
