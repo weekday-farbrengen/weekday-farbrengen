@@ -4,8 +4,9 @@ import { handleMediaUploadRoute } from "../src/media/uploads.js";
 
 const itemId = "12345678-1234-4234-8234-123456789abc";
 
-function makeEnv({ visibility = "public", range = null } = {}) {
+function makeEnv({ visibility = "public", range = null, alreadyCounted = false } = {}) {
   const calls = [];
+  calls.viewBatches = [];
   const item = {
     object_key: "accounts/acct-1/items/" + itemId,
     display_name: "Weekday Farbrengen livestream",
@@ -15,6 +16,11 @@ function makeEnv({ visibility = "public", range = null } = {}) {
   const env = {
     MEDIA_UPLOADS_ENABLED: "true",
     DB: {
+      async batch(statements) {
+        calls.viewBatches.push(statements);
+        const changes = alreadyCounted ? 0 : 1;
+        return [{ meta: { changes } }, { meta: { changes } }];
+      },
       prepare(sql) {
         return {
           bind(...args) {
@@ -62,6 +68,10 @@ test("public media endpoint streams only ready public items without account auth
   assert.equal(response.headers.get("accept-ranges"), "bytes");
   assert.equal(response.headers.get("etag"), '"public-etag"');
   assert.equal(calls[0].sql.includes("visibility='public' AND status='ready'"), true);
+  assert.equal(calls.viewBatches.length, 1, "a successful public GET records a view");
+  assert.match(response.headers.get("set-cookie") || "", /^wf_public_media_viewer=[a-f0-9]{64};/);
+  assert.match(response.headers.get("set-cookie") || "", /HttpOnly/);
+  assert.match(response.headers.get("set-cookie") || "", /SameSite=Lax/);
 });
 
 test("private media items are not exposed through the public media endpoint", async () => {
@@ -101,4 +111,21 @@ test("public media HEAD requests return headers without a response body", async 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-length"), "100");
   assert.equal(await response.text(), "");
+  assert.equal(calls.viewBatches.length, 0, "HEAD requests do not count as views");
+});
+
+test("repeat public recording requests with the same viewer cookie do not increase the count again", async () => {
+  const { env, calls } = makeEnv({ alreadyCounted: true });
+  const response = await handleMediaUploadRoute({
+    request: new Request("https://farbrengen.test/api/media/public/" + itemId + "/content", {
+      headers: { Cookie: "wf_public_media_viewer=" + "a".repeat(64) }
+    }),
+    env,
+    json
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calls.viewBatches.length, 1);
+  assert.equal(response.headers.has("set-cookie"), false);
+  assert.equal(calls.viewBatches[0][0].sql.startsWith("INSERT OR IGNORE"), true);
+  assert.equal(calls.viewBatches[0][1].sql.includes("changes()=1"), true);
 });
