@@ -25,6 +25,8 @@ function makeEnv({ visibility = "public", range = null, alreadyCounted = false }
         return {
           bind(...args) {
             return {
+              sql,
+              args,
               async first() {
                 calls.push({ sql, args });
                 if (sql.includes("visibility='public'") && visibility === "public") return item;
