@@ -7,6 +7,8 @@ db.execute("PRAGMA foreign_keys=ON")
 db.executescript((root / "migrations/0013_hosted_media_accounts.sql").read_text())
 db.executescript((root / "migrations/0014_hosted_media_uploads.sql").read_text())
 db.executescript((root / "migrations/0015_media_storage_requests.sql").read_text())
+db.executescript((root / "migrations/0031_media_multipart_uploads.sql").read_text())
+db.executescript((root / "migrations/0032_media_upload_part_checksums.sql").read_text())
 
 now = "2026-12-20T12:00:00.000Z"
 db.execute(
@@ -54,6 +56,14 @@ db.execute(
        VALUES(?,?,?,?,?,?,?,?)""",
     ("res_a", "acct_a", "item_a", "idempotency-key-0001", 1024, "2026-12-20T12:15:00.000Z", now, now),
 )
+db.execute(
+    """INSERT INTO media_upload_parts
+       (id,reservation_id,media_item_id,account_id,part_number,size_bytes,sha256,etag,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?)""",
+    ("part_a", "res_a", "item_a", "acct_a", 1, 1024, "a" * 64, "e" * 32, now, now),
+)
+assert db.execute("SELECT COUNT(*) FROM media_upload_parts WHERE reservation_id='res_a'").fetchone()[0] == 1
+
 reserved = db.execute(
     "SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND expires_at>?",
     ("acct_a", now),
@@ -126,7 +136,7 @@ except sqlite3.IntegrityError:
 # Complete a verified object and release the reservation from active quota.
 db.execute(
     """UPDATE media_items
-       SET size_bytes=900,sha256=?,status='ready',completed_at=?,updated_at=?
+       SET size_bytes=900,sha256=?,checksum_type='sha256-part-manifest-v1',status='ready',completed_at=?,updated_at=?
        WHERE id=?""",
     ("a" * 64, now, now, "item_a"),
 )
@@ -138,6 +148,8 @@ assert db.execute(
     "SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND expires_at>?",
     ("acct_a", now),
 ).fetchone()[0] is None
+assert db.execute("SELECT checksum_type FROM media_items WHERE id='item_a'").fetchone()[0] == "sha256-part-manifest-v1"
+assert db.execute("SELECT checksum_type FROM media_items WHERE id='item_b'").fetchone()[0] == "sha256-full-file-v1"
 
 # Audit metadata must be a JSON object and records retain a minimal outcome.
 db.execute(
@@ -159,7 +171,7 @@ except sqlite3.IntegrityError:
 
 # Deleting an account cascades private metadata and reservations.
 db.execute("DELETE FROM media_accounts WHERE id='acct_a'")
-for table in ("media_items", "media_upload_reservations"):
+for table in ("media_items", "media_upload_reservations", "media_upload_parts"):
     assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 print("Hosted media upload schema checks passed.")
