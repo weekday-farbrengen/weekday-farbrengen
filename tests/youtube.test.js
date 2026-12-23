@@ -20,6 +20,14 @@ test("YouTube admin endpoints require the admin bearer authorization", async () 
   assert.equal(response.status, 401);
 });
 
+test("YouTube routing does not intercept unrelated admin endpoints", async () => {
+  const result = await handleYouTubeRoute({
+    request: request("/api/admin/overview"),
+    env: {}, json, admin: async () => false
+  });
+  assert.equal(result, null);
+});
+
 test("YouTube OAuth start remains disabled until all required secrets exist", async () => {
   const response = await handleYouTubeRoute({
     request: request("/api/admin/youtube/oauth/start", "POST", { authorization: "Bearer admin" }, {}),
