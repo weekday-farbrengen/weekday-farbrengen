@@ -1,54 +1,43 @@
-# Admin financial cost guard and monthly reporting
+# Admin financial cost guard and monthly actuals reporting
 
-The private Admin Portal includes a dedicated **Financial cost guard** page. It is an internal operating ledger and management report, not a replacement for Stripe or provider invoices and not audited accounting software.
+The private Admin Portal includes a dedicated **Financial cost guard** page. Its default report is an actuals ledger for the selected current or past calendar month. It is not an audited accounting system.
+
+## Actuals-only reporting rule
+
+The monthly dashboard and CSV export include only:
+- Successful livestream payment events, less successfully recorded refunds.
+- Actual other revenue manually entered from received payments or reconciled statements.
+- Actual expenses manually entered from provider invoices, Stripe balance/fee statements, Cloudflare bills, receipts, tax records and other source documents.
+- Actual adjustments recorded by an administrator.
+- Historical activity counts derived from completed broadcasts and recording records.
+
+**No modeled or estimated amount is included in revenue, costs, net result or net margin.** In particular, projected Mux/RealtimeKit usage, assumed Stripe fees, theoretical per-stream cost, estimated cushion and future usage are not part of the default dashboard. Missing costs are excluded from the recorded net and shown as explicit reconciliation warnings. Therefore, an incomplete month can show a positive recorded net that is not the final profit.
+
+Only current and past months are accepted. Future periods are rejected by both the interface and API.
 
 ## Monthly bottom line
 
-The selected calendar month reports:
-- Livestream receipts recorded in `live_broadcast_payment_events` (successful and refunded event amounts).
-- Manually entered other revenue, expenses, and adjustments.
-- Estimated Mux live-input, RealtimeKit export/host-participant usage, and Stripe processing fees based on recorded broadcast minutes and successful charge references.
-- Net amount, net margin, broadcast count/minutes, saved recordings, and a 30-minute livestream unit-economics estimate.
-- A dated ledger of manual entries, with provider/category, description and optional invoice reference.
+- Actual revenue = livestream receipts after recorded refunds + manually recorded other receipts.
+- Actual expenses = expense entries supported by an actual invoice, statement, bill or receipt.
+- Recorded net = actual revenue + actual adjustments − actual expenses.
+- Net margin is calculated from those recorded actuals only.
+- A month remains provisional until the admin confirms reconciliation. Confirmation is an attestation that invoices/statements were reviewed, not an independent audit.
 
-All money is stored in integer USD cents. The ledger supports Mux, RealtimeKit, R2, Workers, D1, email, Stripe, taxes, refunds, support and other categories. Recurring/shared monthly platform costs should be entered for each applicable month until an automated verified billing feed is implemented.
+All amounts are stored as integer USD cents. The ledger categories cover Mux, RealtimeKit, R2/storage, Workers, D1, email, Stripe, taxes, refunds, support and other costs. The Stripe payment-event integration records livestream receipts and recorded refunds; actual Stripe processing fees must be entered from the Stripe balance/fee statement. Provider costs and shared Cloudflare costs must likewise be entered from actual invoices/statements until verified billing feeds are implemented.
 
-## Cost guard and assumptions
+## Missing-cost guard
 
-Default planning assumptions (editable by an admin):
-- Livestream selling price: $2.50 per 30-minute billed interval.
-- Mux live input: 2.5 cents per stream minute.
-- RealtimeKit export: 1 cent per stream minute.
-- RealtimeKit host participant: 0.2 cents per stream minute.
-- Mux delivery: 0.08 cents per viewer-minute; the unit cushion assumes one viewer. Actual viewer minutes are not currently captured automatically.
-- Stripe: 2.9% plus 30 cents per successful card charge.
-- Hosted storage: $0.76 per decimal 2 GB/month; $0.10 per 2 GB Cloudflare planning allocation.
+The page warns when actual expenses have not been recorded for Mux, RealtimeKit, R2, Workers, D1, email or Stripe processing fees; when saved recordings exist without an R2 expense; when month-end reconciliation is not confirmed; and when recorded expenses exceed recorded revenue. A missing-cost warning does not mean that a charge definitely occurred—it asks the admin to check the relevant invoice/statement and enter the actual amount if applicable.
 
-The default estimated cost for a 30-minute stream includes Mux input ($0.75), RealtimeKit export ($0.30), host participant ($0.06), one viewer's Mux delivery ($0.024), and one Stripe transaction ($0.3725), giving an estimated cushion of about $0.9935 before shared platform allocation, recording storage, taxes, refunds, disputes or other unentered costs. The monthly provider estimate includes a conservative one-viewer delivery baseline. Actual viewer-minutes are not recorded automatically, so additional audience delivery must be reconciled against the Mux invoice.
+## Separate future forecasting feature
 
-The guard warns when:
-- The selected month has not been reconciled against external invoices.
-- Workers/D1 shared costs are not allocated.
-- Mux delivery/viewer usage is not reconciled.
-- Saved recordings exist without storage/operations cost entries.
-- Non-livestream revenue such as hosted-storage subscription receipts has not been entered.
-- Net margin or the estimated 30-minute cushion falls below configured thresholds.
+A future, separate feature may use historical broadcast minutes, viewer usage, payment history and actual provider invoices to estimate future costs, per-session cushion and scenarios. It must be visibly labelled **Forecast / Estimate**, have a separate view and separate calculations, and never feed forecast values into the actuals dashboard, month-end totals or actuals CSV export.
 
-## Reconciliation workflow
+## Safety and automation limits
 
-1. Select the month.
-2. Review automatically imported livestream payments and usage-derived estimates.
-3. Enter actual Mux, RealtimeKit, R2, Cloudflare Workers/D1, email, Stripe, taxes, refunds, support and other costs from invoices/usage dashboards.
-4. Enter hosted-storage receipts and other non-livestream income from reconciled Stripe reports.
-5. Add evidence references and notes.
-6. Confirm the month only after external invoices and shared platform costs have been reviewed. Confirmation is a user attestation, not independent verification; estimates remain labelled.
-
-## Known automation limits
-
-- Stripe livestream receipts are derived from payment events; hosted-storage subscription invoice amounts are not yet imported automatically.
-- Mux viewer delivery and RealtimeKit audience participant minutes are not recorded in the broadcast database. The unit cushion includes a one-viewer baseline; actual provider invoices must be entered.
-- Cloudflare account-level Workers, D1 and R2 usage is shared. There is no per-customer allocation feed yet; enter the actual monthly invoice or a documented allocation.
-- Email, taxes, refunds, disputes, chargebacks, currency conversion, archive retention, and support costs must be entered when applicable.
-- The month-end confirmation does not mean the books are audited or that all costs were independently verified.
-
-Never enable Production billing or hosted uploads as a side effect of using this page. It is reporting and internal guard functionality only.
+- Hosted-storage subscription invoice receipts are not yet imported automatically; reconcile Stripe reports and enter actual receipts.
+- Mux/RealtimeKit invoices and viewer delivery usage are not yet automatically imported; enter actual billed charges.
+- Cloudflare Workers, D1 and R2 are shared account costs; enter actual invoices or a clearly documented actual allocation.
+- Taxes, refunds not already captured in the livestream refund table, disputes, chargebacks, currency conversion, archive retention, email and support charges must be entered from actual records when applicable.
+- Never treat a manually entered estimate, rate-card calculation or budget allocation as an actual invoice expense. If a planning allocation is needed for management purposes, it belongs in a separate clearly labelled planning/forecasting view, not this report.
+- Never enable Production billing or hosted uploads as a side effect of using this page.
