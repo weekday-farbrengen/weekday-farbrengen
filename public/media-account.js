@@ -84,7 +84,7 @@ const storageRequestButton=document.getElementById("media-storage-request-button
 const storageRequestStatus=document.getElementById("media-storage-request-status");
 const MAX_UPLOAD_BYTES=10*1000**3;
 let youtubePublishingEnabled=false;
-const formatBytes=value=>{if(value<1000*1000)return (value/1024).toFixed(0)+" KB";if(value<1000**3)return (value/(1000*1000)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
+const formatBytes=value=>{if(value<1000*1000)return (value/1000).toFixed(0)+" KB";if(value<1000**3)return (value/(1000*1000)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
 const mediaFileInput=document.getElementById("media-file");
 let latestAvailableBytes=null;
 let quotaCheckGeneration=0;
