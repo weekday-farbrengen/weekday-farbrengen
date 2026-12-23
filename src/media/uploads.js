@@ -100,14 +100,26 @@ async function createUploadIntent({ request, env, json }) {
   let multipart;
   try {
     multipart = await env.MEDIA_BUCKET.createMultipartUpload(objectKey, { httpMetadata: { contentType: input.contentType, cacheControl: "private, no-store" } });
-    const saved = await env.DB.prepare("UPDATE media_upload_reservations SET multipart_upload_id=?,updated_at=? WHERE id=? AND account_id=? AND status='active'").bind(multipart.uploadId, nowIso, reservationId, account.id).run();
+    const saved = await env.DB.prepare("UPDATE media_upload_reservations SET multipart_upload_id=?,updated_at=? WHERE id=? AND account_id=? AND status IN ('active','canceling')").bind(multipart.uploadId, nowIso, reservationId, account.id).run();
     if (!saved?.meta?.changes) throw new Error("Could not safely save the multipart upload reference.");
+    const state = await env.DB.prepare("SELECT status FROM media_upload_reservations WHERE id=? AND account_id=?").bind(reservationId, account.id).first();
+    if (state?.status !== "active") throw new Error("Upload cancellation began during initialization.");
   } catch (error) {
-    if (multipart) { try { await multipart.abort(); } catch {} }
+    let abortConfirmed = !multipart;
+    if (multipart) {
+      try { await multipart.abort(); abortConfirmed = true; }
+      catch (abortError) {
+        console.error("Could not abort failed multipart initialization", itemId, String(abortError?.message || "abort error").slice(0, 160));
+      }
+    }
     const failedAt = new Date().toISOString();
     await env.DB.batch([
-      env.DB.prepare("UPDATE media_upload_reservations SET status='failed',updated_at=? WHERE id=? AND status='active'").bind(failedAt, reservationId),
-      env.DB.prepare("UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading'").bind(failedAt, itemId, account.id)
+      env.DB.prepare(
+        "UPDATE media_upload_reservations SET status=CASE WHEN ?=1 THEN CASE WHEN status='canceling' THEN 'canceled' ELSE 'failed' END ELSE 'canceling' END,updated_at=? " +
+        "WHERE id=? AND status IN ('active','canceling')"
+      ).bind(abortConfirmed ? 1 : 0, failedAt, reservationId),
+      env.DB.prepare("UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading'").bind(failedAt, itemId, account.id),
+      env.DB.prepare("DELETE FROM media_upload_parts WHERE reservation_id=? AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND status IN ('canceled','failed'))").bind(reservationId, reservationId)
     ]);
     console.error("Could not initialize multipart media upload", itemId, String(error?.message || "storage error").slice(0, 160));
     return json({ error: "Secure upload could not be initialized. Please try again." }, 503);
@@ -228,6 +240,10 @@ async function completeUpload({ request, env, json }) {
 }
 
 async function cleanupCancelingUpload(env, row, nowIso) {
+  // A missing upload ID can mean multipart creation is still in flight. The
+  // initializer must resolve that race; cleanup must never release quota based
+  // only on the absence of a persisted R2 upload ID.
+  if (!row.multipart_upload_id) return false;
   let abortFailed = false;
   if (row.multipart_upload_id) {
     try {
