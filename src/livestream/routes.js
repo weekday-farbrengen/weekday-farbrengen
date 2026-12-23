@@ -106,7 +106,7 @@ async function getRecordingStorageSummary(env, accountId, nowIso) {
     "WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)) ),0) AS upload_reserved_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations " +
     "WHERE account_id=? AND status='active' AND expires_at>? ),0) AS livestream_reserved_bytes"
-  ).bind(accountId, nowIso, accountId, accountId, accountId, nowIso, accountId, nowIso).first();
+  ).bind(accountId, accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso).first();
   const quotaBytes = Number(row?.quota_bytes || 2000000000);
   const usedBytes = Number(row?.used_bytes || 0);
   const reservedBytes = Number(row?.upload_reserved_bytes || 0) + Number(row?.livestream_reserved_bytes || 0);
