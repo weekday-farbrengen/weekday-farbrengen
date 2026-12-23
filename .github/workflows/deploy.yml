@@ -32,7 +32,12 @@ jobs:
       - name: Verify application before production changes
         run: |
           node --check src/worker.js
+          node --check src/content.js
+          node --check src/admin-auth.js
           node --check public/admin.js
+          node --check public/hachlotos.js
+          node --check public/resources.js
+          node --check tests/content-library.test.js
           npm test
           npm audit --audit-level=high
 

@@ -26,6 +26,8 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check src/worker.js
+          node --check src/content.js
+          node --check src/admin-auth.js
           node --check src/media/auth.js
           node --check src/media/uploads.js
           node --check src/media/storage-requests.js
@@ -34,6 +36,9 @@ jobs:
           node --check tests/media-storage-admin.test.js
           node --check public/media-account.js
           node --check public/admin.js
+          node --check public/hachlotos.js
+          node --check public/resources.js
+          node --check tests/content-library.test.js
           node --check public/app.js
           node --check public/all-farbrengens.js
           node --check public/recording.js
@@ -79,6 +84,26 @@ jobs:
           db.execute("DELETE FROM media_accounts WHERE id='acct_1'")
           assert db.execute('SELECT COUNT(*) FROM media_sessions').fetchone()[0] == 0
           assert db.execute('SELECT COUNT(*) FROM media_storage_grants').fetchone()[0] == 0
+          PY
+      - name: Validate Hachlotos, Sources and Resources schema
+        run: |
+          python - <<'PY'
+          import sqlite3
+          db = sqlite3.connect(':memory:')
+          db.execute('PRAGMA foreign_keys=ON')
+          db.executescript(open('migrations/0029_hachlotos_sources_resources.sql', encoding='utf-8').read())
+          now = '2026-12-22T12:00:00.000Z'
+          db.executescript(open('migrations/0030_content_suggestions.sql', encoding='utf-8').read())
+          db.execute("INSERT INTO content_suggestions(id,page,request_type,title,description,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", ('s1','resources','suggest_resource','Guide','Suggested guide',now,now))
+          assert db.execute('SELECT status FROM content_suggestions WHERE id=?', ('s1',)).fetchone()[0] == 'pending'
+          db.execute("INSERT INTO hachlotos(id,slug,title,created_at,updated_at) VALUES(?,?,?,?,?)", ('h1','commitment','Commitment',now,now))
+          db.execute("INSERT INTO resource_groups(id,slug,title,created_at,updated_at) VALUES(?,?,?,?,?)", ('g1','learning','Learning',now,now))
+          db.execute("INSERT INTO resources(id,group_id,title,created_at,updated_at) VALUES(?,?,?,?,?)", ('r1','g1','Study guide',now,now))
+          db.execute("INSERT INTO hachlota_resources(hachlota_id,resource_id,resource_group_id,sort_order) VALUES(?,?,?,?)", ('h1','r1',None,0))
+          db.execute("INSERT INTO hachlota_resources(hachlota_id,resource_id,resource_group_id,sort_order) VALUES(?,?,?,?)", ('h1',None,'g1',1))
+          assert db.execute('SELECT COUNT(*) FROM hachlota_resources WHERE hachlota_id=?', ('h1',)).fetchone()[0] == 2
+          db.execute("DELETE FROM resource_groups WHERE id='g1'")
+          assert db.execute('SELECT COUNT(*) FROM hachlota_resources WHERE hachlota_id=?', ('h1',)).fetchone()[0] == 1
           PY
       - name: Validate hosted media upload schema
         run: python tests/validate_hosted_media_schema.py
