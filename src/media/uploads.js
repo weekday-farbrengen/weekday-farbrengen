@@ -326,7 +326,7 @@ async function cancelUpload({ request, env, json }) {
     return json({ error: "This recording has already completed and cannot be canceled as an upload." }, 409);
   }
   if (["cancelled", "expired", "failed"].includes(row.reservation_status)) {
-    return json({ ok: true, status: row.cancel_requested_at ? "canceling" : row.reservation_status, alreadyCanceled: true }, 200);
+    return json({ ok: true, status: row.reservation_status, alreadyCanceled: true }, 200);
   }
   if (row.reservation_status !== "active" ||
       !["uploading", "quarantined"].includes(row.item_status) ||
@@ -417,7 +417,7 @@ async function listMediaItems({ request, env, json }) {
   const quota = await env.DB.prepare(
     "SELECT 2147483648 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) AS quota_bytes, " +
     "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
-    "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='canceling' OR (status='active' AND expires_at>?))),0) + " +
+    "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL))),0) + " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>?),0) AS reserved_bytes"
   ).bind(account.id, nowIso, account.id, account.id, nowIso, account.id, nowIso).first();
   const totalBytes = Number(quota?.quota_bytes || 2147483648);
