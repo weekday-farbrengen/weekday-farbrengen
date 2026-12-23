@@ -249,3 +249,42 @@ test("expiry cleanup keeps the reservation active when abort fails and no assemb
   assert.equal(calls.batches, 0);
   assert.deepEqual(calls.deleted, []);
 });
+
+test("active multipart recovery is account-scoped and returns only verified part hashes", async () => {
+  const upload = {
+    media_item_id: itemId, display_name: valid.fileName, content_type: valid.contentType,
+    reservation_id: reservationId, reserved_bytes: valid.sizeBytes,
+    expires_at: new Date(Date.now() + 60000).toISOString(), created_at: new Date().toISOString()
+  };
+  const env = {
+    MEDIA_UPLOADS_ENABLED: "true",
+    MEDIA_BUCKET: {},
+    DB: {
+      prepare(sql) {
+        return { bind() { return {
+          first: async () => sql.includes("FROM media_sessions s JOIN media_accounts a") ? account : null,
+          all: async () => sql.includes("FROM media_items i JOIN media_upload_reservations")
+            ? { results: [upload] }
+            : { results: [{ part_number: 1, size_bytes: valid.sizeBytes, sha256: digest, etag }] }
+        }; } };
+      }
+    }
+  };
+  const headers = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token });
+  const request = new Request("https://example.test/api/media/uploads/active", { method: "GET", headers });
+  const response = await handleMediaUploadRoute({ request, env, json });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.uploads.length, 1);
+  assert.equal(result.uploads[0].mediaItemId, itemId);
+  assert.equal(result.uploads[0].completedParts.length, 1);
+  assert.equal(result.uploads[0].completedParts[0].sha256, digest);
+  assert.equal("etag" in result.uploads[0].completedParts[0], false);
+});
+
+test("active multipart recovery requires an authenticated account", async () => {
+  const mock = mockEnv();
+  const request = new Request("https://example.test/api/media/uploads/active", { method: "GET" });
+  const response = await handleMediaUploadRoute({ request, env: mock.env, json });
+  assert.equal(response.status, 401);
+});

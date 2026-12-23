@@ -21,7 +21,7 @@
 
 ## Important behavior and limitations
 
-- The page currently must remain open during an upload. Per-part ETags and SHA-256 values are persisted in D1, but a user-facing resume/recovery flow after closing/reloading is not implemented yet.
+- The browser can now recover an active upload after a reload or interrupted session: it lists the account's active uploads, matches the selected file by exact name/type/size, re-hashes each previously received local part, and skips only parts whose SHA-256 matches the server-persisted digest. A mismatched part is uploaded again and replaces its manifest record. The page must remain open while each resumed session is actively transferring.
 - Each part is proxied through the Worker rather than sent directly to R2. The 32 MiB part size stays below the documented 100 MB request-body limit for Free/Pro Workers. The Worker buffers only one part at a time, so memory use is bounded by the part size plus runtime overhead; still verify real Workers memory and CPU usage before enabling large uploads.
 - Each part is hashed separately with native Web Crypto. The final manifest hash covers the ordered part numbers, byte sizes, and per-part SHA-256 digests; it is intentionally not a whole-file SHA-256. `media_items.checksum_type` distinguishes `sha256-full-file-v1` (existing Mux/imported media) from `sha256-part-manifest-v1` (large multipart uploads). A future Workers plan upgrade may make whole-file hashing more practical, but it must be benchmarked and introduced as an explicit checksum-format migration, not assumed.
 - The browser-side quota preflight is for clear feedback only. The atomic server-side reservation is authoritative and prevents concurrent uploads from overbooking storage.
@@ -42,7 +42,6 @@
 
 ## Remaining work
 
-- Add a user-facing resume/recovery flow using the persisted part numbers, digests, and ETags after page reload or device reconnect.
-- Add an explicit cancel endpoint and UI that aborts the R2 multipart upload and safely releases its reservation.
+- Add an explicit cancel endpoint and UI that aborts the R2 multipart upload and safely releases its reservation. Cancellation needs a race-safe state transition so it cannot delete a recording that completion has already committed.
 - Validate Workers plan and CPU configuration before large-file Staging tests.
 - Complete real-device upload tests before calling the 10 GB target production-ready.
