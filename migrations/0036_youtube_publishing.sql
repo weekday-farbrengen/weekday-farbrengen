@@ -55,8 +55,16 @@ CREATE TABLE youtube_publications (
   updated_at TEXT NOT NULL
 );
 
+ALTER TABLE youtube_publications ADD COLUMN next_attempt_at TEXT;
+
+CREATE TABLE youtube_worker_lock (
+  id TEXT PRIMARY KEY CHECK (id = 'primary'),
+  lease_token TEXT NOT NULL,
+  lease_until TEXT NOT NULL
+);
+
 CREATE INDEX idx_youtube_publications_queue
-  ON youtube_publications(status, lease_until, requested_at);
+  ON youtube_publications(status, next_attempt_at, requested_at);
 
 CREATE INDEX idx_youtube_publications_account
   ON youtube_publications(account_id, created_at DESC);
