@@ -24,7 +24,7 @@ Default planning assumptions (editable by an admin):
 - Stripe: 2.9% plus 30 cents per successful card charge.
 - Hosted storage: $0.76 per decimal 2 GB/month; $0.10 per 2 GB Cloudflare planning allocation.
 
-The default estimated cost for a 30-minute stream includes Mux input ($0.75), RealtimeKit export ($0.30), host participant ($0.06), one viewer's Mux delivery ($0.024), and one Stripe transaction ($0.3725), giving an estimated cushion of about $0.9935 before shared platform allocation, recording storage, taxes, refunds, disputes or other unentered costs. The report's automatically estimated provider subtotal excludes viewer delivery because actual viewer-minutes are not recorded; the unit-economics cushion includes the one-viewer baseline and the report warns that Mux invoice reconciliation is required.
+The default estimated cost for a 30-minute stream includes Mux input ($0.75), RealtimeKit export ($0.30), host participant ($0.06), one viewer's Mux delivery ($0.024), and one Stripe transaction ($0.3725), giving an estimated cushion of about $0.9935 before shared platform allocation, recording storage, taxes, refunds, disputes or other unentered costs. The monthly provider estimate includes a conservative one-viewer delivery baseline. Actual viewer-minutes are not recorded automatically, so additional audience delivery must be reconciled against the Mux invoice.
 
 The guard warns when:
 - The selected month has not been reconciled against external invoices.
