@@ -12,7 +12,6 @@ db.executescript((root / "migrations/0032_media_upload_part_checksums.sql").read
 db.executescript((root / "migrations/0034_media_upload_cancellation.sql").read_text())
 db.executescript((root / "migrations/0035_public_media_view_counts.sql").read_text())
 db.executescript((root / "migrations/0036_youtube_publishing.sql").read_text())
-db.executescript((root / "migrations/0037_decimal_storage_gigabytes.sql").read_text())
 
 now = "2026-12-20T12:00:00.000Z"
 db.execute(
@@ -23,6 +22,21 @@ db.execute(
     "INSERT INTO media_accounts(id,email_normalized,created_at,updated_at) VALUES(?,?,?,?)",
     ("acct_b", "b@example.com", now, now),
 )
+
+# Upgrade legacy 2 GiB capacity records to the intended decimal 2 GB.
+db.execute(
+    "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at) VALUES(?,?,?,?,?,?)",
+    ("legacy_grant", "acct_b", 2147483648, "Legacy 2 GiB grant", "admin", now),
+)
+db.execute(
+    """INSERT INTO media_storage_requests
+       (id,account_id,requested_bytes,reason,status,created_at,reviewed_at,reviewed_by)
+       VALUES(?,?,?,?,?,?,?,?)""",
+    ("legacy_request", "acct_b", 2147483648, "Legacy 2 GiB request", "approved", now, now, "admin"),
+)
+db.executescript((root / "migrations/0037_decimal_storage_gigabytes.sql").read_text())
+assert db.execute("SELECT bytes FROM media_storage_grants WHERE id='legacy_grant'").fetchone()[0] == 2000000000
+assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='legacy_request'").fetchone()[0] == 2000000000
 
 # A user may have only one pending 2 GB storage request at a time.
 db.execute(
