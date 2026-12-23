@@ -52,7 +52,7 @@ export async function reserveLivestreamStorage({
     "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)) ),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>? ),0))"
-    + "AND NOT EXISTS(SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND status IN ('past_due','unpaid','paused','canceled'))" + "\n"  ).bind(
+    + " AND NOT EXISTS(SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND status IN ('past_due','unpaid','paused','canceled'))" + "\n"  ).bind(
     reservationId, broadcastId, accountId, reservedBytes, expiresAt, nowIso, nowIso,
     broadcastId, accountId, reservedBytes,
     accountId, nowIso, accountId, accountId, accountId, nowIso, accountId, nowIso, accountId
