@@ -13,9 +13,10 @@ async function settings(db){
 async function getReport(db,month){
  if(!validMonth(month))throw new Error('Choose a month in YYYY-MM format.');
  const start=month+'-01',end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)).toISOString().slice(0,10);
- const [entriesResult,paymentsResult,broadcastResult,status,guard]=await Promise.all([
+ const [entriesResult,paymentsResult,refundsResult,broadcastResult,status,guard]=await Promise.all([
   db.prepare('SELECT id,period_month,category,vendor,description,amount_cents,entry_kind,evidence_ref,created_at FROM admin_cost_entries WHERE period_month=? ORDER BY created_at DESC').bind(month).all(),
-  db.prepare("SELECT COALESCE(SUM(CASE WHEN status='succeeded' THEN amount_cents WHEN status='refunded' THEN -amount_cents ELSE 0 END),0) AS net_cents,COUNT(DISTINCT CASE WHEN status='succeeded' THEN payment_reference END) AS successful_charges FROM live_broadcast_payment_events WHERE COALESCE(processed_at,created_at)>=? AND COALESCE(processed_at,created_at)<?").bind(start,end).first(),
+  db.prepare("SELECT COALESCE(SUM(CASE WHEN status='succeeded' THEN amount_cents ELSE 0 END),0) AS gross_cents,COUNT(DISTINCT CASE WHEN status='succeeded' THEN payment_reference END) AS successful_charges FROM live_broadcast_payment_events WHERE COALESCE(processed_at,created_at)>=? AND COALESCE(processed_at,created_at)<?").bind(start,end).first(),
+  db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM live_broadcast_refunds WHERE status='succeeded' AND updated_at>=? AND updated_at<?").bind(start,end).first(),
   db.prepare("SELECT COALESCE(SUM(CASE WHEN started_at IS NOT NULL AND ended_at IS NOT NULL THEN MAX(0,(julianday(ended_at)-julianday(started_at))*1440) ELSE 0 END),0) AS live_minutes,COUNT(*) AS broadcasts,COALESCE(SUM(CASE WHEN recording_choice IN ('private','public') AND recording_import_status='ready' THEN 1 ELSE 0 END),0) AS saved_recordings FROM live_broadcasts WHERE COALESCE(ended_at,created_at)>=? AND COALESCE(ended_at,created_at)<?").bind(start,end).first(),
   db.prepare('SELECT external_costs_confirmed,confirmed_by,confirmed_at,notes FROM admin_cost_month_status WHERE period_month=?').bind(month).first(),
   settings(db)
@@ -24,9 +25,9 @@ async function getReport(db,month){
  const actualExpenses=entries.filter(x=>x.entry_kind==='expense').reduce((s,x)=>s+Number(x.amount_cents),0);
  const manualRevenue=entries.filter(x=>x.entry_kind==='revenue').reduce((s,x)=>s+Number(x.amount_cents),0);
  const adjustments=entries.filter(x=>x.entry_kind==='adjustment').reduce((s,x)=>s+Number(x.amount_cents),0);
- const stripeNet=Number(paymentsResult?.net_cents||0),minutes=Number(broadcastResult?.live_minutes||0),charges=Number(paymentsResult?.successful_charges||0);
+ const stripeGross=Number(paymentsResult?.gross_cents||0),stripeNet=stripeGross-Number(refundsResult?.refunded_cents||0),minutes=Number(broadcastResult?.live_minutes||0),charges=Number(paymentsResult?.successful_charges||0);
  const providerEstimate=minutes*(guard.mux_live_input_cents_per_minute+guard.realtimekit_export_cents_per_minute+guard.realtimekit_participant_cents_per_minute);
- const stripeEstimate=Math.max(0,stripeNet)*(guard.stripe_percent_fee/100)+charges*guard.stripe_fixed_fee_cents_per_charge;
+ const stripeEstimate=Math.max(0,stripeGross)*(guard.stripe_percent_fee/100)+charges*guard.stripe_fixed_fee_cents_per_charge;
  const livestreamRevenue=stripeNet;
  const revenue=livestreamRevenue+manualRevenue;
  const estimatedCosts=providerEstimate+stripeEstimate;
