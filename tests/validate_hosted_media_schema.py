@@ -187,7 +187,7 @@ db.execute(
        (id,account_id,media_item_id,status,title,description,playlist_title,consent_version,consented_at,requested_at,created_at,updated_at)
        VALUES(?,?,?,'pending_review',?,?,?,?,?,?,?,?)""",
     ("youtube_pub_a", "acct_a", "item_a", "Public farbrengen recording", "",
-     "My Farbrengen Recordings", "2026-12-23-v1", now, now, now, now),
+     "My Farbrengen Recordings", "2026-12-23-v2", now, now, now, now),
 )
 assert db.execute("SELECT status FROM youtube_publications WHERE id='youtube_pub_a'").fetchone()[0] == "pending_review"
 try:
@@ -196,7 +196,7 @@ try:
            (id,account_id,media_item_id,status,title,description,playlist_title,consent_version,consented_at,requested_at,created_at,updated_at)
            VALUES(?,?,?,'published',?,?,?,?,?,?,?,?)""",
         ("youtube_pub_dup", "acct_a", "item_a", "Duplicate", "", "My Farbrengen Recordings",
-         "2026-12-23-v1", now, now, now, now),
+         "2026-12-23-v2", now, now, now, now),
     )
     raise AssertionError("duplicate publication for one recording unexpectedly succeeded")
 except sqlite3.IntegrityError:
@@ -207,7 +207,7 @@ try:
            (id,account_id,media_item_id,status,title,description,playlist_title,consent_version,consented_at,requested_at,created_at,updated_at)
            VALUES(?,?,?,'unknown',?,?,?,?,?,?,?,?)""",
         ("youtube_pub_bad", "acct_a", "item_b", "Invalid status", "", "My Farbrengen Recordings",
-         "2026-12-23-v1", now, now, now, now),
+         "2026-12-23-v2", now, now, now, now),
     )
     raise AssertionError("invalid YouTube publication status unexpectedly succeeded")
 except sqlite3.IntegrityError:
