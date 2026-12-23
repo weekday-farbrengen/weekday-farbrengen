@@ -36,7 +36,7 @@ test("upload request accepts only bounded supported media and opaque idempotency
     []
   ]) assert.equal(validateUploadRequest(data), null);
   assert.equal(UPLOAD_URL_TTL_SECONDS, 300);
-  assert.equal(UPLOAD_RESERVATION_TTL_SECONDS, 900);
+  assert.equal(UPLOAD_RESERVATION_TTL_SECONDS, 43200);
 });
 
 test("R2 presigned PUT is object-scoped, short-lived, and binds content type and SHA-256", async () => {
@@ -127,7 +127,7 @@ async function testContext(path, { method = "POST", body, authenticated = true }
 }
 
 function mockUploadEnv({ enabled = false, mediaRow = null, existingReservation = null, object = null, batchChanges = 1 } = {}) {
-  const calls = { batches: 0, deletes: [], heads: [] };
+  const calls = { batches: 0, deletes: [], heads: [], parts: [], completes: 0, aborts: 0 };
   const DB = {
     prepare(sql) {
       return {
@@ -169,7 +169,7 @@ function mockUploadEnv({ enabled = false, mediaRow = null, existingReservation =
 }
 
 async function completionRequest(env, mediaItemId = "22222222-2222-4222-8222-222222222222") {
-  return testContext("/api/media/uploads/complete", { body: { mediaItemId } }, env);
+  return testContext("/api/media/uploads/complete", { body: { mediaItemId, parts: [{ partNumber: 1, etag: "e".repeat(32) }] } }, env);
 }
 
 function uploadingRow(overrides = {}) {
@@ -180,7 +180,7 @@ function uploadingRow(overrides = {}) {
     sha256: valid.sha256,
     size_bytes: 0,
     item_status: "uploading",
-    reservation_id: "33333333-3333-4333-8333-333333333333",
+    reservation_id: "33333333-3333-4333-8333-333333333333",\n    multipart_upload_id: "mock-upload-id",
     reserved_bytes: valid.sizeBytes,
     expires_at: new Date(Date.now() + 60000).toISOString(),
     reservation_status: "active",

@@ -50,4 +50,13 @@ The presigned URL is a bearer credential and expires after five minutes. It is r
 
 Migration `0015_media_storage_requests.sql` adds a user request queue for additional capacity. Each request is fixed at 2 GiB, requires a short reason, and is limited to one pending request per account. Requests do not change quota until an administrator approves them. Approval atomically marks the request reviewed and inserts an auditable 2 GiB row in `media_storage_grants`; rejection grants no capacity. The account page shows the latest request state, and the admin dashboard exposes pending requests for review. This workflow is separate from payment/billing and does not automatically charge users.
 
-The current upload implementation and UI enforce a 100 MiB per-file limit. Multipart or larger uploads remain a separate future change and must not be advertised as available until implemented and tested.
+The current implementation is being replaced with bounded R2 multipart uploads. The new flow must remain disabled until its migration, Worker routes, browser chunking, cleanup, and tests are verified.
+
+### Large-upload design
+- Maximum single-file size: 10 GB (decimal).
+- Browser sends 32 MiB chunks as separate same-origin Worker requests; the entire file is never loaded into browser memory.
+- The Worker authenticates each chunk, enforces the exact expected byte count, and streams it into the account-scoped R2 multipart upload.
+- The Worker assembles ordered parts, checks the final object size and MIME type, then streams the completed object through incremental SHA-256 verification before marking it ready.
+- Upload reservations last 12 hours. The page must remain open during the current upload; cross-session resume is not yet implemented.
+- The 10 GB per-file ceiling does not increase account storage. The normal 2 GiB base quota and admin-approved 2 GiB grants remain independently enforced.
+- Expiry cleanup must abort the R2 multipart upload before quarantining the incomplete item and releasing its reservation.
