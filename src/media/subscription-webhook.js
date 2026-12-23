@@ -202,7 +202,7 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
     return json({ ok: true, eventType: event.type, ...result });
   } catch (error) {
     await env.DB.prepare(
-      "UPDATE media_storage_billing_events SET processing_status='retry',last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
+      "UPDATE media_storage_billing_events SET processing_status='retry',processing_started_at=NULL,last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
     ).bind(String(error?.code || "processing_failed").slice(0, 80), event.id).run();
     return json({ error: "Hosted-storage event processing failed. Stripe should retry." }, 503, { "retry-after": "30" });
   }
