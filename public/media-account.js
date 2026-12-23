@@ -162,7 +162,7 @@ function mediaElement(item){
     const publish=document.createElement("button");publish.type="button";publish.className="btn";publish.textContent="Request YouTube publication";
     publish.addEventListener("click",async()=>{
       if(!confirm("This sends a separate copy of this public video to the official Weekday Farbrengen YouTube channel. The YouTube copy will remain separate and may stay public even if you later make this hosted recording private or delete it. Continue?"))return;
-      const playlistTitle=prompt("Name your personal Weekday Farbrengen YouTube playlist (3–100 characters):","Weekday Farbrengen recordings");
+      const playlistTitle=prompt("Name your personal playlist (3–100 characters). Your existing playlist will be reused for future recordings:","Weekday Farbrengen recordings");
       if(playlistTitle===null)return;
       const title=prompt("YouTube video title (up to 100 characters):",item.display_name);
       if(title===null)return;
