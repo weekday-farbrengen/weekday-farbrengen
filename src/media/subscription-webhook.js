@@ -172,14 +172,19 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
     "INSERT OR IGNORE INTO media_storage_billing_events(stripe_event_id,event_type,object_id,processing_status,received_at) " +
     "VALUES(?,?,?,'received',?)"
   ).bind(event.id, event.type, typeof event.data.object.id === "string" ? event.data.object.id : null, nowIso).run();
+  const staleBefore = new Date(nowMs - 2 * 60 * 1000).toISOString();
   const claim = await env.DB.prepare(
-    "UPDATE media_storage_billing_events SET processing_status='processing',attempt_count=attempt_count+1 " +
-    "WHERE stripe_event_id=? AND processing_status IN ('received','retry')"
-  ).bind(event.id).run();
+    "UPDATE media_storage_billing_events SET processing_status='processing',attempt_count=attempt_count+1,processing_started_at=? " +
+    "WHERE stripe_event_id=? AND (processing_status IN ('received','retry') OR " +
+    "(processing_status='processing' AND processing_started_at<?))"
+  ).bind(nowIso, event.id, staleBefore).run();
   if (Number(claim.meta?.changes || 0) !== 1) {
     const previous = await env.DB.prepare(
       "SELECT processing_status FROM media_storage_billing_events WHERE stripe_event_id=?"
     ).bind(event.id).first();
+    if (previous?.processing_status === "processing") {
+      return json({ error: "This hosted-storage event is already being processed. Stripe should retry shortly." }, 503, { "retry-after": "30" });
+    }
     return json({ ok: true, duplicate: true, status: previous?.processing_status || "unknown" });
   }
 
@@ -187,12 +192,12 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
     const result = await processEvent({ env, event, nowIso });
     if (result.retry) {
       await env.DB.prepare(
-        "UPDATE media_storage_billing_events SET processing_status='retry',last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
+        "UPDATE media_storage_billing_events SET processing_status='retry',processing_started_at=NULL,last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
       ).bind(String(result.reason || "retry").slice(0, 80), event.id).run();
       return json({ error: "Hosted-storage event could not yet be reconciled. Stripe should retry." }, 503, { "retry-after": "30" });
     }
     await env.DB.prepare(
-      "UPDATE media_storage_billing_events SET processing_status=?,processed_at=?,last_error_code=NULL WHERE stripe_event_id=?"
+      "UPDATE media_storage_billing_events SET processing_status=?,processing_started_at=NULL,processed_at=?,last_error_code=NULL WHERE stripe_event_id=?"
     ).bind(result.ignored ? "ignored" : "processed", nowIso, event.id).run();
     return json({ ok: true, eventType: event.type, ...result });
   } catch (error) {
