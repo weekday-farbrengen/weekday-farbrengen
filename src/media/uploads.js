@@ -570,7 +570,7 @@ async function streamPublicMediaItem({ request, env, json }) {
     "Content-Type": item.content_type,
     "Content-Length": String(isPartial ? range.length : item.size_bytes),
     "Content-Disposition": (download ? "attachment" : "inline") + "; filename*=UTF-8''" + encodeURIComponent(safeName),
-    "Cache-Control": "public, max-age=3600",
+    "Cache-Control": "private, max-age=3600",
     "X-Content-Type-Options": "nosniff",
     "Accept-Ranges": "bytes"
   });
