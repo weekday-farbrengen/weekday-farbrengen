@@ -78,6 +78,7 @@ CREATE TABLE media_storage_billing_events (
     CHECK (processing_status IN ('received','processing','processed','ignored','retry')),
   attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
   received_at TEXT NOT NULL,
+  processing_started_at TEXT,
   processed_at TEXT,
   last_error_code TEXT
 );
