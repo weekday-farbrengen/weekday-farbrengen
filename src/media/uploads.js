@@ -1,6 +1,4 @@
 import { SESSION_COOKIE_NAME, hashOpaqueToken } from "./foundation.js";
-import { StreamingSha256 } from "./sha256-stream.js";
-
 export const MAX_MEDIA_UPLOAD_BYTES = 10 * 1000 ** 3;
 export const MULTIPART_PART_BYTES = 32 * 1024 * 1024;
 export const UPLOAD_RESERVATION_TTL_SECONDS = 12 * 60 * 60;
@@ -10,6 +8,7 @@ const ALLOWED_CONTENT_TYPES = new Set([
   "video/mp4", "video/webm", "video/quicktime"
 ]);
 const encoder = new TextEncoder();
+function hex(bytes) { return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join(""); }
 
 function readCookie(request, name) {
   for (const part of String(request.headers.get("cookie") || "").split(";")) {
@@ -32,13 +31,12 @@ export function validateUploadRequest(data) {
   const displayName = safeFileName(data.fileName);
   const contentType = typeof data.contentType === "string" ? data.contentType.trim().toLowerCase() : "";
   const sizeBytes = data.sizeBytes;
-  const sha256 = typeof data.sha256 === "string" ? data.sha256.toLowerCase() : "";
+  if (data.sha256 !== undefined && data.sha256 !== null && data.sha256 !== "") return null;
   const idempotencyKey = typeof data.idempotencyKey === "string" ? data.idempotencyKey : "";
   if (!displayName || !ALLOWED_CONTENT_TYPES.has(contentType)) return null;
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_MEDIA_UPLOAD_BYTES) return null;
-  if (sha256 && !/^[a-f0-9]{64}$/.test(sha256)) return null;
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey)) return null;
-  return { displayName, contentType, sizeBytes, sha256: sha256 || null, idempotencyKey };
+  return { displayName, contentType, sizeBytes, sha256: null, idempotencyKey };
 }
 
 async function authenticatedAccount(request, env, nowIso) {
@@ -131,7 +129,7 @@ async function uploadMediaPart({ request, env, json }) {
   const mediaItemId = pathParts[4], partNumber = Number(pathParts[6]);
   if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000) return json({ error: "Invalid upload part number." }, 400);
   const row = await env.DB.prepare(
-    "SELECT i.object_key,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.multipart_upload_id " +
+    "SELECT i.object_key,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
     "WHERE i.id=? AND i.account_id=? AND i.status='uploading'"
   ).bind(mediaItemId, account.id).first();
@@ -143,10 +141,20 @@ async function uploadMediaPart({ request, env, json }) {
   const declaredBytes = Number(request.headers.get("content-length") || 0);
   if (declaredBytes !== expectedBytes) return json({ error: "This upload part must have its exact expected Content-Length." }, 411);
   try {
-    // Pass the original request stream through so the R2 binding retains its known content length.
+    // Hash each bounded part with native Web Crypto rather than re-reading the
+    // entire completed multi-gigabyte object in one Worker invocation.
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength !== expectedBytes) return json({ error: "The uploaded part did not contain its exact expected number of bytes." }, 422);
+    const digest = hex(await crypto.subtle.digest("SHA-256", bytes));
     const multipart = env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id);
-    const uploaded = await multipart.uploadPart(partNumber, request.body);
-    return json({ ok: true, part: { partNumber, etag: uploaded.etag }, sizeBytes: expectedBytes });
+    const uploaded = await multipart.uploadPart(partNumber, bytes);
+    const saved = await env.DB.prepare(
+      "INSERT INTO media_upload_parts(id,reservation_id,media_item_id,account_id,part_number,size_bytes,sha256,etag,created_at,updated_at) " +
+      "SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND expires_at>?) " +
+      "ON CONFLICT(reservation_id,part_number) DO UPDATE SET size_bytes=excluded.size_bytes,sha256=excluded.sha256,etag=excluded.etag,updated_at=excluded.updated_at"
+    ).bind(crypto.randomUUID(), row.reservation_id, mediaItemId, account.id, partNumber, expectedBytes, digest, uploaded.etag, nowIso, nowIso, row.reservation_id, account.id, nowIso).run();
+    if (!saved?.meta?.changes) return json({ error: "The upload reservation expired before this part could be recorded. Start a new upload." }, 410);
+    return json({ ok: true, part: { partNumber, etag: uploaded.etag, sha256: digest }, sizeBytes: expectedBytes });
   } catch (error) {
     console.warn("Multipart media part failed", mediaItemId, partNumber, String(error?.message || "upload error").slice(0, 160));
     return json({ error: "This upload part did not finish. Please retry this part." }, 502);
@@ -161,8 +169,7 @@ async function completeUpload({ request, env, json }) {
   const parsed = await readJson(request, 64 * 1024);
   if (parsed.error) return json({ error: parsed.error === 413 ? "Request too large." : parsed.error === 415 ? "Send JSON." : "Invalid JSON." }, parsed.error);
   const mediaItemId = typeof parsed.data?.mediaItemId === "string" ? parsed.data.mediaItemId : "";
-  const parts = parsed.data?.parts;
-  if (!/^[0-9a-f-]{36}$/i.test(mediaItemId) || !Array.isArray(parts) || parts.length < 1 || parts.length > 10000) return json({ error: "Invalid upload completion request." }, 400);
+  if (!/^[0-9a-f-]{36}$/i.test(mediaItemId)) return json({ error: "Invalid upload completion request." }, 400);
   const row = await env.DB.prepare(
     "SELECT i.id,i.object_key,i.content_type,i.sha256,i.size_bytes,i.status AS item_status,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id WHERE i.id=? AND i.account_id=?"
@@ -172,11 +179,25 @@ async function completeUpload({ request, env, json }) {
   if (row.item_status !== "uploading") return json({ error: "This upload cannot be completed in its current state." }, 409);
   if (row.reservation_status !== "active" || row.expires_at <= nowIso || !row.multipart_upload_id) return json({ error: "Upload reservation expired. Start a new upload." }, 410);
   const expectedParts = Math.ceil(row.reserved_bytes / MULTIPART_PART_BYTES);
-  if (parts.length !== expectedParts || parts.some((part, index) => !part || part.partNumber !== index + 1 || typeof part.etag !== "string" || !part.etag || part.etag.length > 128)) return json({ error: "The uploaded parts are incomplete or out of order." }, 400);
+  const partResult = await env.DB.prepare(
+    "SELECT part_number,size_bytes,sha256,etag FROM media_upload_parts WHERE reservation_id=? AND media_item_id=? AND account_id=? ORDER BY part_number ASC"
+  ).bind(row.reservation_id, mediaItemId, account.id).all();
+  const verifiedParts = partResult?.results || [];
+  if (verifiedParts.length !== expectedParts || verifiedParts.some((part, index) => {
+    const expectedSize = Math.min(MULTIPART_PART_BYTES, row.reserved_bytes - index * MULTIPART_PART_BYTES);
+    return part.part_number !== index + 1 || part.size_bytes !== expectedSize ||
+      typeof part.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(part.sha256) ||
+      typeof part.etag !== "string" || !part.etag || part.etag.length > 128;
+  })) return json({ error: "The uploaded parts are incomplete or failed checksum verification." }, 400);
+  const manifestText = ["sha256-part-manifest-v1"].concat(verifiedParts.map(part =>
+    String(part.part_number) + ":" + String(part.size_bytes) + ":" + part.sha256
+  )).join("\n");
+  const actualChecksum = hex(await crypto.subtle.digest("SHA-256", encoder.encode(manifestText)));
+  const r2Parts = verifiedParts.map(part => ({ partNumber: part.part_number, etag: part.etag }));
   let object = await env.MEDIA_BUCKET.head(row.object_key);
   if (!object) {
     try {
-      await env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id).complete(parts);
+      await env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id).complete(r2Parts);
       object = await env.MEDIA_BUCKET.head(row.object_key);
     } catch (error) {
       console.warn("Multipart media completion failed", mediaItemId, String(error?.message || "completion error").slice(0, 160));
@@ -193,25 +214,10 @@ async function completeUpload({ request, env, json }) {
     ]);
     return json({ error: "The uploaded file did not pass verification. It was rejected." }, 422);
   }
-  const stored = await env.MEDIA_BUCKET.get(row.object_key);
-  if (!stored?.body) return json({ error: "The completed recording could not be verified. Please retry." }, 409);
-  const hasher = new StreamingSha256(), reader = stored.body.getReader();
-  try { while (true) { const { done, value } = await reader.read(); if (done) break; hasher.update(value); } }
-  finally { try { reader.releaseLock(); } catch {} }
-  const actualChecksum = hasher.digest();
-  if (row.sha256 && actualChecksum !== row.sha256) {
-    await env.MEDIA_BUCKET.delete(row.object_key);
-    await env.DB.batch([
-      env.DB.prepare("UPDATE media_upload_reservations SET status='failed',updated_at=? WHERE id=? AND status='active'").bind(nowIso, row.reservation_id),
-      env.DB.prepare("UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading'").bind(nowIso, mediaItemId, account.id),
-      auditStatement(env, { accountId: account.id, actorId: account.id, action: "upload.verification.failed", targetId: mediaItemId, outcome: "denied", requestId: request.headers.get("cf-ray") || "", metadata: { reason: "checksum_mismatch" } })
-    ]);
-    return json({ error: "The uploaded file did not pass checksum verification. It was rejected." }, 422);
-  }
   const results = await env.DB.batch([
-    env.DB.prepare("UPDATE media_items SET size_bytes=?,sha256=?,status='ready',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND expires_at>?)").bind(object.size, actualChecksum, nowIso, nowIso, mediaItemId, account.id, row.reservation_id, account.id, nowIso),
+    env.DB.prepare("UPDATE media_items SET size_bytes=?,sha256=?,checksum_type='sha256-part-manifest-v1',status='ready',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND expires_at>?)").bind(object.size, actualChecksum, nowIso, nowIso, mediaItemId, account.id, row.reservation_id, account.id, nowIso),
     env.DB.prepare("UPDATE media_upload_reservations SET status='completed',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='active' AND expires_at>? AND changes()=1").bind(nowIso, nowIso, row.reservation_id, account.id, nowIso),
-    auditStatement(env, { accountId: account.id, actorId: account.id, action: "upload.completed", targetId: mediaItemId, outcome: "success", requestId: request.headers.get("cf-ray") || "", metadata: { bytes: object.size, sha256: actualChecksum } })
+    auditStatement(env, { accountId: account.id, actorId: account.id, action: "upload.completed", targetId: mediaItemId, outcome: "success", requestId: request.headers.get("cf-ray") || "", metadata: { bytes: object.size, checksumType: "sha256-part-manifest-v1", sha256: actualChecksum } })
   ]);
   if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) {
     const current = await env.DB.prepare("SELECT i.size_bytes,i.status AS item_status,r.status AS reservation_status FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id WHERE i.id=? AND i.account_id=?").bind(mediaItemId, account.id).first();
