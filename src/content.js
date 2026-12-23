@@ -107,7 +107,7 @@ async function suggestionsRoute(req,env,u,adminCheck){
  }
  if(u.pathname==='/api/admin/content-suggestions'){
   if(!await adminCheck(req,env))return json({error:'Admin authorization required.'},401);
-  if(req.method==='GET'){const {results=[]}=await env.DB.prepare("SELECT * FROM content_suggestions ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 500").all();return json({items:results})}
+  if(req.method==='GET'){const {results=[]}=await env.DB.prepare("SELECT * FROM content_suggestions ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC").all();return json({items:results})}
   return json({error:'Method not allowed.'},405);
  }
  if(u.pathname.startsWith('/api/admin/content-suggestions/')){
