@@ -297,13 +297,15 @@ async function cancelUpload({ request, env, json }) {
   if (row.item_status === "ready" && row.reservation_status === "completed") {
     return json({ error: "This recording has already completed and cannot be canceled as an upload." }, 409);
   }
-  if (["canceled", "expired", "failed"].includes(row.reservation_status) || row.item_status === "quarantined") {
+  if (["canceled", "expired", "failed"].includes(row.reservation_status)) {
     return json({ ok: true, status: row.reservation_status, alreadyCanceled: true }, 200);
   }
-  if (row.item_status !== "uploading" || !["active", "canceling"].includes(row.reservation_status)) {
+  if (!["uploading", "quarantined"].includes(row.item_status) ||
+      (row.item_status === "quarantined" && row.reservation_status !== "canceling") ||
+      !["active", "canceling"].includes(row.reservation_status)) {
     return json({ error: "This upload cannot be canceled in its current state." }, 409);
   }
-  if (row.reservation_status === "active") {
+  if (row.reservation_status === "active" && row.item_status === "uploading") {
     const claimed = await env.DB.prepare(
       "UPDATE media_upload_reservations SET status='canceling',updated_at=? WHERE id=? AND account_id=? AND status='active' " +
       "AND EXISTS(SELECT 1 FROM media_items WHERE id=? AND account_id=? AND status='uploading')"
@@ -336,7 +338,8 @@ async function listActiveUploads({ request, env, json }) {
   const { results = [] } = await env.DB.prepare(
     "SELECT i.id AS media_item_id,i.display_name,i.content_type,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.created_at,r.status AS reservation_status " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
-    "WHERE i.account_id=? AND i.status='uploading' AND ((r.status='active' AND r.expires_at>?) OR r.status='canceling') " +
+    "WHERE i.account_id=? AND ((i.status='uploading' AND (r.status='canceling' OR (r.status='active' AND r.expires_at>?))) " +
+    "OR (i.status='quarantined' AND r.status='canceling')) " +
     "ORDER BY r.created_at DESC LIMIT 50"
   ).bind(account.id, nowIso).all();
   const uploads = [];
@@ -527,7 +530,8 @@ export async function purgeExpiredUploadReservations(env) {
   const { results = [] } = await env.DB.prepare(
     "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,r.multipart_upload_id,r.status AS reservation_status,r.expires_at,i.object_key " +
     "FROM media_upload_reservations r JOIN media_items i ON i.id=r.media_item_id AND i.account_id=r.account_id " +
-    "WHERE ((r.status='active' AND r.expires_at<=?) OR r.status='canceling') AND i.status='uploading' " +
+    "WHERE ((r.status='active' AND r.expires_at<=? AND i.status='uploading') " +
+    "OR (r.status='canceling' AND i.status IN ('uploading','quarantined'))) " +
     "ORDER BY r.expires_at LIMIT 100"
   ).bind(nowIso).all();
   for (const row of results) {
