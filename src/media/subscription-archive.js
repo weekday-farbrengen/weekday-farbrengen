@@ -491,6 +491,14 @@ async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
           await recordFailure(env, job, row, "resubscription_archive_pointer_missing", notifyAdmin);
           return false;
         }
+        if (source) {
+          await env.MEDIA_BUCKET.delete(row.source_object_key);
+          const remainingSource = await env.MEDIA_BUCKET.head(row.source_object_key);
+          if (remainingSource) {
+            await recordFailure(env, job, row, "superseded_active_copy_delete_not_confirmed", notifyAdmin);
+            return false;
+          }
+        }
         continue;
       }
       if (source) {
