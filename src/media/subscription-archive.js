@@ -545,9 +545,17 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
         "AND status IN ('checkout_pending','incomplete','trialing','active','cancel_pending') ORDER BY created_at DESC LIMIT 1"
       ).bind(job.account_id, job.subscription_id).first()
     ]);
-    if ((subscription && subscription.status !== "canceled") || replacement) {
+    if (subscription && subscription.status !== "canceled") {
       await cleanSupersededArchive(env, job, nowIso, notifyAdmin);
       processed++;
+      continue;
+    }
+    if (replacement && ["active","trialing"].includes(replacement.status)) {
+      await cleanSupersededArchive(env, job, nowIso, notifyAdmin);
+      processed++;
+      continue;
+    }
+    if (replacement && ["checkout_pending","incomplete","cancel_pending"].includes(replacement.status)) {
       continue;
     }
     const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
