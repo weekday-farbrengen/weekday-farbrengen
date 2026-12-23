@@ -39,7 +39,7 @@ async function activeUploadsRemain(env, accountId, nowIso) {
 }
 
 async function sendLifecycleNotice(env, job, day, sendEmail, notifyAdmin, nowIso) {
-  const column = day === 88 ? "day88_notice_at" : day === 89 ? "day89_notice_at" : "day90_notice_at";
+  const column = day === 0 ? "cancellation_notice_at" : day === 88 ? "day88_notice_at" : day === 89 ? "day89_notice_at" : "day90_notice_at";
   if (job[column]) return true;
   if (!sendEmail) return false;
   const account = await env.DB.prepare("SELECT email_normalized FROM media_accounts WHERE id=? AND status<>'closed'")
@@ -49,13 +49,15 @@ async function sendLifecycleNotice(env, job, day, sendEmail, notifyAdmin, nowIso
       "Archive job " + job.id + " has no deliverable account email. No active recording was deleted.");
     return false;
   }
-  const details = day === 88
-    ? "Your hosted-storage account is in its 90-day cancellation grace period. We are now creating a full-quality private archive copy of your retained recordings. Your active recordings remain available."
-    : day === 89
+  const details = day === 0
+    ? "Your hosted-storage subscription has been canceled and recurring billing has stopped. Your recordings remain available during the 90-day grace period. We will notify you before archive copying, verification, and any removal of active copies. Active recordings will not be deleted unless every archive object passes verification."
+    : day === 88
+      ? "Your hosted-storage account is in its 90-day cancellation grace period. We are now creating a full-quality private archive copy of your retained recordings. Your active recordings remain available."
+      : day === 89
       ? "The private archive copies have been created. We are now independently verifying their sizes and SHA-256 integrity evidence. No active recording will be deleted unless every archive object passes verification."
       : "The 90-day grace period has ended. The archive has passed verification. We are now removing active copies; your library records will continue pointing to the verified archive copies.";
   const sent = await sendEmail(env, account.email_normalized,
-    "Weekday Farbrengen hosted-storage archive notice — day " + day,
+    day === 0 ? "Your Weekday Farbrengen hosted-storage cancellation confirmation" : "Weekday Farbrengen hosted-storage archive notice — day " + day,
     details + "\n\nGrace-period deadline: " + job.grace_until + "\n\nWeekday Farbrengen");
   if (!sent) {
     console.error("Hosted-storage archive notice failed", job.id, day);
@@ -235,7 +237,7 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
   const currentJob = await env.DB.prepare(
     "SELECT status,day88_notice_at,day89_notice_at,day90_notice_at FROM media_archive_jobs WHERE id=?"
   ).bind(job.id).first();
-  if (!currentJob?.day88_notice_at || !currentJob?.day89_notice_at || !currentJob?.day90_notice_at) return false;
+  if (!currentJob?.cancellation_notice_at || !currentJob?.day88_notice_at || !currentJob?.day89_notice_at || !currentJob?.day90_notice_at) return false;
   if (!mayDeleteActiveMedia({
     archiveObjectCount: total,
     verifiedArchiveObjectCount: verified,
@@ -286,7 +288,7 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
   const nowIso = new Date(nowMs).toISOString();
   const { results: jobs = [] } = await env.DB.prepare(
     "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active') " +
-    "AND grace_until<=? ORDER BY grace_until LIMIT 20"
+    "AND (cancellation_notice_at IS NULL OR grace_until<=?) ORDER BY grace_until LIMIT 20"
   ).bind(new Date(nowMs + 2 * 24 * 60 * 60 * 1000).toISOString()).all();
   let processed = 0;
   for (const job of jobs) {
@@ -300,7 +302,9 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     }
     if (await activeUploadsRemain(env, job.account_id, nowIso)) continue;
     const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
-    if (phase !== "grace" && !await sendLifecycleNotice(env, job, 88, sendEmail, notifyAdmin, nowIso)) continue;
+    if (!job.cancellation_notice_at && !await sendLifecycleNotice(env, job, 0, sendEmail, notifyAdmin, nowIso)) continue;
+    if (phase === "grace") continue;
+    if (!job.day88_notice_at && !await sendLifecycleNotice(env, job, 88, sendEmail, notifyAdmin, nowIso)) continue;
     if (job.status === "scheduled" || job.status === "copying") {
       await syncArchiveObjects(env, job, nowIso);
       await copyPendingObjects(env, job, nowIso, notifyAdmin);
