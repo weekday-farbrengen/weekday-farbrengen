@@ -1,0 +1,120 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleYouTubeRoute, processYouTubePublications } from "../src/youtube.js";
+
+const json = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...headers } });
+
+function request(path, method = "GET", headers = {}, body) {
+  return new Request("https://farbrengen.test" + path, {
+    method, headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+test("YouTube admin endpoints require the admin bearer authorization", async () => {
+  const response = await handleYouTubeRoute({
+    request: request("/api/admin/youtube/status"),
+    env: { DB: {} }, json, admin: async () => false
+  });
+  assert.equal(response.status, 401);
+});
+
+test("YouTube OAuth start remains disabled until all required secrets exist", async () => {
+  const response = await handleYouTubeRoute({
+    request: request("/api/admin/youtube/oauth/start", "POST", { authorization: "Bearer admin" }, {}),
+    env: { YOUTUBE_OAUTH_CLIENT_ID: "client", YOUTUBE_OAUTH_CLIENT_SECRET: "secret" },
+    json, admin: async () => true
+  });
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /not configured/i);
+});
+
+test("public media owners cannot request YouTube publishing while the feature is disabled", async () => {
+  const response = await handleYouTubeRoute({
+    request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "POST", {}, {
+      title: "A public recording", confirmPublicCopy: true
+    }),
+    env: { MEDIA_UPLOADS_ENABLED: "false", YOUTUBE_PUBLISHING_ENABLED: "false" },
+    json
+  });
+  assert.equal(response.status, 503);
+});
+
+test("YouTube publication requests require explicit consent before creating a queue item", async () => {
+  const token = "a".repeat(64);
+  const calls = [];
+  const env = {
+    MEDIA_UPLOADS_ENABLED: "true",
+    YOUTUBE_PUBLISHING_ENABLED: "true",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                calls.push({ sql, args });
+                if (sql.includes("youtube_channel_connection")) return { id: "primary" };
+                if (sql.includes("media_sessions")) return { id: "account-1", email_normalized: "person@example.com" };
+                if (sql.includes("FROM media_items")) return {
+                  id: "12345678-1234-4234-8234-123456789abc",
+                  display_name: "Public farbrengen.mp4", content_type: "video/mp4", visibility: "public", status: "ready"
+                };
+                if (sql.includes("youtube_user_playlists")) return null;
+                return null;
+              },
+              async run() { return { meta: { changes: 1 } }; }
+            };
+          }
+        };
+      },
+      async batch(statements) { calls.push({ batch: statements }); return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }]; }
+    }
+  };
+  const response = await handleYouTubeRoute({
+    request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "POST",
+      { Cookie: "__Host-wf_media_session=" + token },
+      { title: "Public farbrengen", playlistTitle: "My Farbrengen Recordings", confirmPublicCopy: false }),
+    env, json
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /confirm/i);
+  assert.equal(calls.some(call => call.batch), false);
+});
+
+test("YouTube publication is not accepted until the official channel is connected", async () => {
+  const response = await handleYouTubeRoute({
+    request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "POST"),
+    env: {
+      MEDIA_UPLOADS_ENABLED: "true", YOUTUBE_PUBLISHING_ENABLED: "true",
+      DB: { prepare(sql) { return { bind() { return { async first() { return null; } }; } }; } }
+    },
+    json
+  });
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /not connected/i);
+});
+
+test("YouTube OAuth callback rejects a state value that does not match the host-only cookie", async () => {
+  const response = await handleYouTubeRoute({
+    request: request("/api/admin/youtube/oauth/callback?code=abc&state=" + "a".repeat(64), "GET",
+      { Cookie: "__Host-wf_youtube_oauth_state=" + "b".repeat(64) }),
+    env: { DB: {} }, json
+  });
+  assert.equal(response.status, 400);
+  assert.match(response.headers.get("set-cookie") || "", /Max-Age=0/);
+  assert.match(await response.text(), /one-time authorization check failed/i);
+});
+
+test("YouTube publication worker does nothing unless publishing is explicitly enabled", async () => {
+  assert.equal(await processYouTubePublications({ MEDIA_UPLOADS_ENABLED: "false" }), 0);
+  assert.equal(await processYouTubePublications({ MEDIA_UPLOADS_ENABLED: "true", YOUTUBE_PUBLISHING_ENABLED: "false" }), 0);
+});
+
+test("Worker routes YouTube publishing and schedules the resumable worker", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const worker = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+  assert.match(worker, /handleYouTubeRoute/);
+  assert.match(worker, /processYouTubePublications/);
+  assert.match(worker, /processYouTubePublications\(env\)/);
+});
