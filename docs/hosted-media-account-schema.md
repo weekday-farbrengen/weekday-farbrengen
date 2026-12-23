@@ -15,7 +15,7 @@ Migration `0013_hosted_media_accounts.sql` is a metadata-only foundation for the
 - Auth challenges are purpose-limited to sign-in, expire, and can be consumed once. A later worker change must atomically consume the challenge before creating a session.
 - Session validation must check hash match, account status, expiry, and revocation on every authenticated request. Never trust cookie presence alone.
 - Sessions expire no later than the 30-day cookie lifetime. Later code should rotate/revoke sessions on account suspension or closure.
-- Storage grants count only when not revoked and not expired. The permanent 2 GiB included allowance remains application policy, not a mutable grant row.
+- Storage grants count only when not revoked and not expired. The 2 GB base allowance remains application policy, not a mutable grant row; paid hosted-storage subscriptions charge for the full allocation starting at this base amount.
 - No IP address, user-agent string, recording metadata, recording bytes, payment data, or credentials are stored by this migration.
 - The schema is not yet connected to routes, email delivery, R2, billing, or the production Worker.
 
