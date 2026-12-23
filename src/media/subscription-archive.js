@@ -423,22 +423,73 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
   return false;
 }
 
+async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
+  const { results: rows = [] } = await env.DB.prepare(
+    "SELECT o.*,i.object_key AS current_object_key FROM media_archive_objects o " +
+    "JOIN media_items i ON i.id=o.media_item_id AND i.account_id=? WHERE o.job_id=?"
+  ).bind(job.account_id, job.id).all();
+  for (const row of rows) {
+    try {
+      const activeKey = row.current_object_key === row.archive_object_key;
+      const source = await env.MEDIA_BUCKET.head(row.source_object_key);
+      const archive = await env.MEDIA_BUCKET.head(row.archive_object_key);
+      if (activeKey) {
+        if (!archive) {
+          await recordFailure(env, job, row, "resubscription_archive_pointer_missing", notifyAdmin);
+          return false;
+        }
+        continue;
+      }
+      if (source) {
+        if (archive) await env.MEDIA_BUCKET.delete(row.archive_object_key);
+        if (row.archive_upload_id && !archive) {
+          try {
+            await env.MEDIA_BUCKET.resumeMultipartUpload(row.archive_object_key, row.archive_upload_id).abort();
+          } catch {}
+        }
+        await env.DB.prepare(
+          "UPDATE media_archive_objects SET archive_upload_id=NULL,copy_parts_json=NULL,status=CASE WHEN status='deleted' THEN status ELSE 'failed' END," +
+          "last_error_code='superseded_before_active_delete' WHERE id=? AND job_id=?"
+        ).bind(row.id, job.id).run();
+      } else if (archive && ["verified","deleted"].includes(row.status)) {
+        await env.DB.prepare(
+          "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
+        ).bind(row.archive_object_key, nowIso, row.media_item_id, job.account_id, row.source_object_key).run();
+      } else {
+        await recordFailure(env, job, row, "source_missing_before_archive_was_verified", notifyAdmin);
+        return false;
+      }
+    } catch (error) {
+      await recordFailure(env, job, row, "superseded_archive_cleanup_failed", notifyAdmin);
+      return false;
+    }
+  }
+  await env.DB.prepare("UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE id=?")
+    .bind(nowIso, job.id).run();
+  return true;
+}
+
 /** Copy on day 88, SHA-256 verify on day 89, and only then remove active copies on day 90. */
 export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEmail, nowMs = Date.now() } = {}) {
   if (!env.MEDIA_BUCKET || !env.DB) return 0;
   const nowIso = new Date(nowMs).toISOString();
   const { results: jobs = [] } = await env.DB.prepare(
-    "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active') " +
+    "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded') " +
     "AND (cancellation_notice_at IS NULL OR grace_until<=?) ORDER BY grace_until LIMIT 20"
   ).bind(new Date(nowMs + 2 * 24 * 60 * 60 * 1000).toISOString()).all();
   let processed = 0;
   for (const job of jobs) {
+    if (job.status === "superseded") {
+      await cleanSupersededArchive(env, job, nowIso, notifyAdmin);
+      processed++;
+      continue;
+    }
     const subscription = await env.DB.prepare(
       "SELECT status FROM media_storage_subscriptions WHERE id=? AND account_id=?"
     ).bind(job.subscription_id, job.account_id).first();
     if (subscription && subscription.status !== "canceled") {
-      await env.DB.prepare("UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE id=?")
-        .bind(nowIso, job.id).run();
+      await cleanSupersededArchive(env, job, nowIso, notifyAdmin);
+      processed++;
       continue;
     }
     const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
