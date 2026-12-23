@@ -23,6 +23,7 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
   const DB = {
     prepare(sql) {
       return { bind(...values) { const statement = { sql, values }; calls.prepared.push(statement); return {
+        sql, values,
         first: async () => {
           if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return account;
           if (sql.includes("FROM media_items i JOIN media_upload_reservations")) return mediaRow;
