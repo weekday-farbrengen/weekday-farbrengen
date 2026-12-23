@@ -21,14 +21,14 @@
 <div class="record-privacy">
 <strong>Important privacy information</strong>
 <p>Hosted media is an optional service separate from browser-only recording. Recordings stored in a hosted account are not end-to-end private: authorized Weekday Farbrengen site operators may be able to access hosted recordings for service, support, security, and legal purposes.</p>
-<p><strong>Hosted uploads and the media library are not enabled yet.</strong> This page currently sets up account access only. You can continue using the device-only recorder; it does not upload recordings.</p>
+<p id="media-feature-notice"><strong>Hosted uploads are optional.</strong> Files uploaded here are stored in your private account and may be accessible to authorized site operators as explained above. Device-only recording remains available separately.</p>
 </div>
 <div id="media-request-panel" class="record-result">
 <h2>Set up or access your account</h2>
 <form id="media-auth-form">
 <label for="media-email">Email address</label>
 <input id="media-email" name="email" type="email" autocomplete="email" maxlength="254" required>
-<label class="record-warning"><input id="media-consent" type="checkbox" required><span>I understand that hosted recordings would be stored on the service and may be accessible to authorized site operators. I am choosing to create a hosted-media account. I understand uploads are not available yet.</span></label>
+<label class="record-warning"><input id="media-consent" type="checkbox" required><span>I understand that hosted recordings are stored on the service and may be accessible to authorized site operators. I am choosing to create a hosted-media account and understand that hosted uploads are optional.</span></label>
 <button id="media-request-button" class="btn" type="submit">Email me a sign-in link</button>
 </form>
 <p id="media-auth-status" role="status" aria-live="polite"></p>
@@ -36,7 +36,30 @@
 <div id="media-session-panel" class="record-result" hidden>
 <h2>You are signed in</h2>
 <p id="media-session-email"></p>
-<p>Hosted uploads and the media library are not enabled yet. Your account is ready for the next implementation stage.</p>
+<p id="media-account-intro">Your hosted media account is ready.</p>
+<div id="media-library-panel" hidden>
+  <h3>Upload a recording</h3>
+  <p>Audio and video files up to 100 MB per upload. Your included storage is 2 GB.</p>
+  <form id="media-upload-form">
+    <label for="media-file">Choose an audio or video file</label>
+    <input id="media-file" type="file" accept="audio/*,video/*" required>
+    <button id="media-upload-button" class="btn" type="submit">Upload recording</button>
+  </form>
+  <p id="media-upload-status" role="status" aria-live="polite"></p>
+  <h3>Your media library</h3>
+  <p id="media-quota"></p>
+  <section id="media-storage-request-panel" class="record-result">
+    <h4>Need more storage?</h4>
+    <p>You can ask an administrator to approve an additional 2 GiB. Requests are reviewed manually; submitting one does not automatically increase your limit.</p>
+    <form id="media-storage-request-form">
+      <label for="media-storage-reason">What do you need the additional space for?</label>
+      <textarea id="media-storage-reason" rows="3" minlength="10" maxlength="500" required></textarea>
+      <button id="media-storage-request-button" class="btn outline" type="submit">Request an additional 2 GiB</button>
+    </form>
+    <p id="media-storage-request-status" role="status" aria-live="polite"></p>
+  </section>
+  <div id="media-library-list" aria-live="polite"></div>
+</div>
 <button id="media-logout" class="btn outline" type="button">Sign out</button>
 </div>
 <div class="record-support">

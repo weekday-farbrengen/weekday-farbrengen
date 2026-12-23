@@ -6,6 +6,7 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys=ON")
 db.executescript((root / "migrations/0013_hosted_media_accounts.sql").read_text())
 db.executescript((root / "migrations/0014_hosted_media_uploads.sql").read_text())
+db.executescript((root / "migrations/0015_media_storage_requests.sql").read_text())
 
 now = "2026-12-20T12:00:00.000Z"
 db.execute(
@@ -16,6 +17,29 @@ db.execute(
     "INSERT INTO media_accounts(id,email_normalized,created_at,updated_at) VALUES(?,?,?,?)",
     ("acct_b", "b@example.com", now, now),
 )
+
+# A user may have only one pending 2 GiB storage request at a time.
+db.execute(
+    "INSERT INTO media_storage_requests(id,account_id,reason,created_at) VALUES(?,?,?,?)",
+    ("request_a", "acct_a", "Several long recordings need additional space.", now),
+)
+try:
+    db.execute(
+        "INSERT INTO media_storage_requests(id,account_id,reason,created_at) VALUES(?,?,?,?)",
+        ("request_a2", "acct_a", "Another request while the first is pending.", now),
+    )
+    raise AssertionError("duplicate pending storage request unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='request_a'").fetchone()[0] == 2147483648
+try:
+    db.execute(
+        "INSERT INTO media_storage_requests(id,account_id,requested_bytes,reason,created_at) VALUES(?,?,?,?,?)",
+        ("request_bad", "acct_b", 1024, "Invalid non-2-GiB increment.", now),
+    )
+    raise AssertionError("nonstandard storage increment unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
 
 # An intent creates an uploading item and reserves bytes before credentials can be issued.
 db.execute(

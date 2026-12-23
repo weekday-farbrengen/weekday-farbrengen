@@ -124,3 +124,197 @@ Add foreign keys and indexes for account/status/expiry lookups. Use migrations o
 ## 12. Explicit launch blockers
 
 Hosted mode must not launch until all of the following pass: account isolation tests; signed URL expiry/scope tests; over-quota and parallel upload tests; incomplete multipart cleanup; private/public access tests; upload type/size validation; payment webhook replay tests; cancellation and failed-payment tests; Day 88–90 archive/restore drills; data export/deletion tests; and a security review of admin access and privacy copy.
+
+## 13. Live streaming — Cloudflare Stream WebRTC + R2 recording (research-confirmed design)
+
+**Status:** Recommended architecture, not implemented or deployed. No Cloudflare live input, API token, Worker secret, or live-stream configuration has been created.
+
+### Live delivery
+
+- Use Cloudflare Stream Live WebRTC, not the RTMP/SRT live-input mode.
+- Create one Cloudflare Stream Live Input for each broadcast (or a securely managed reusable input if later justified).
+- The host broadcasts directly from the Weekday Farbrengen page using browser camera/microphone capture and WHIP.
+- Viewers watch from the Weekday Farbrengen page using WHEP.
+- Keep the WHIP publish URL secret. It is a broadcast credential and must be issued only to the authorized host; never place it in public HTML, logs, or viewer-facing API responses.
+- The Worker should authorize host access, create/manage the live input through a narrowly scoped Cloudflare API token, and provide only the authorized host's publish credential and the viewer playback endpoint.
+- Cloudflare Stream WebRTC currently supports browser-native broadcasting and playback, sub-second latency, and thousands of concurrent viewers.
+
+### Recording and permanent storage
+
+- Cloudflare Stream WebRTC does not currently support recording. This is intentional for this architecture and means it consumes no Cloudflare Stream stored-video minutes.
+- The host's browser must capture the same camera/microphone stream with the browser MediaRecorder API while simultaneously publishing its tracks to Cloudflare using WHIP.
+- The recording must be explicitly identified as a hosted recording before capture begins; it is not the browser-only/no-upload mode.
+- After the host ends the broadcast, the browser uploads the recording to the existing private R2 hosted-media flow. The R2 object remains private and account-scoped.
+- The current hosted-media upload implementation on this branch is limited to 100 MiB per file. A practical farbrengen recording can exceed that. Do not enable live recording until multipart/large-file R2 upload is implemented and tested, including interrupted-upload recovery, checksum verification, quota reservations, cleanup of abandoned multipart uploads, and mobile-browser behavior.
+- A browser-based recording is dependent on the host's browser/device remaining alive and the page remaining active. The UI must warn the host not to close the page, switch apps, lock the device, or allow the browser to be suspended until recording/upload completes. A final recording must not be marked saved until R2 verification succeeds.
+- Keep a recoverable local copy or offer an explicit download if the R2 upload fails. Never silently discard the local recording after a failed upload.
+
+### Billing and known WebRTC limitations
+
+- Cloudflare Stream WebRTC delivery is billed at $1 per 1,000 viewer-minutes. Ingest is free.
+- WebRTC live broadcasts are not recorded by Stream and therefore consume zero Stream stored-video minutes.
+- R2 is the permanent recording store; R2 storage and operation pricing applies separately. R2 internet egress is free.
+- Current Stream WebRTC limitations documented by Cloudflare: no live HLS/DASH playback or fallback, no recording, no simulcasting, no broadcast/player experience metrics, and no built-in live viewer counts.
+- Because there is no HLS/DASH fallback, test supported browsers and networks (especially Android Chrome and iOS Safari) before release. Plan for a clear offline/reconnecting state.
+- If public live viewer counts are required, implement independent application-level presence/counting with privacy and abuse safeguards, or omit the count for the first release.
+
+### Implementation and verification gates
+
+1. Add the live-broadcast data model and authenticated host/admin lifecycle endpoints; store Cloudflare input identifiers and safe metadata only, never publish credentials in D1 logs or client bundles.
+2. Add a host page that captures media once, publishes via WHIP, and records simultaneously with MediaRecorder.
+3. Add a viewer page using WHEP, with connection/offline/reconnect states and no exposed host publish URL.
+4. Implement R2 multipart upload for large recordings with bounded parts, short-lived scoped credentials, server-side completion verification, checksum/size validation, quota reservation, abort/expiry cleanup, and resumability.
+5. Do not mark the hosted recording ready until the R2 object is verified and the library metadata is committed.
+6. Test real host and viewer devices, host disconnect/reconnect behavior, browser tab/background/screen-lock behavior, upload interruption/retry, quota exhaustion, and account isolation in Preview.
+7. Confirm current Cloudflare WebRTC billing and R2 rates before launch. No production live input or deployment without explicit approval.
+
+## 14. Alternative live delivery research — MediaMTX relay + Mux
+
+**Status:** Feasibility research only. No MediaMTX server, Mux account, API key, Worker secret, DNS record, or live-stream integration has been created. This is an alternative to the Cloudflare Stream WebRTC delivery design in Section 13; the two are not deployed together.
+
+### Proposed data path
+
+- The host remains on the Weekday Farbrengen page. The browser captures camera/microphone and publishes using WebRTC to a dedicated MediaMTX relay server.
+- MediaMTX exposes the incoming stream locally over RTSP. A server-side FFmpeg process reads that stream and pushes RTMP/RTMPS to Mux's ingest endpoint.
+- Mux delivers adaptive HLS playback to viewers embedded on the Weekday Farbrengen viewer page.
+- In parallel, the host browser records locally using MediaRecorder and uploads the finished recording to the existing private R2 hosted-media library. Mux must not be treated as the permanent library of record.
+- The Weekday Farbrengen Worker remains responsible for account/session authorization, broadcast lifecycle, short-lived relay publish authorization, signed Mux viewer playback tokens, and R2 upload authorization. It does not carry media packets.
+
+MediaMTX documents browser WebRTC publishing and RTSP reading; FFmpeg documents RTSP input and RTMP output. Mux documents RTMP/RTMPS ingest and HLS playback. Mux does not accept direct WebRTC ingest. This makes the relay chain technically feasible using supported protocols, but a complete browser-to-Mux end-to-end test has not been performed.
+
+### Relay requirements and risks
+
+- MediaMTX + FFmpeg require a continuously available server process with public WebRTC connectivity. This is a separate VPS/compute service, not a Cloudflare Worker. Cloudflare Worker routes should not be used as the media relay.
+- The browser publisher should negotiate H.264 video where supported. MediaMTX WebRTC supports H.264 and Opus; Mux's recommended RTMP input is H.264 video + AAC audio. FFmpeg will likely need to transcode Opus audio to AAC. If the browser negotiates VP8 instead of H.264, FFmpeg must also transcode video to H.264, increasing CPU requirements and risk.
+- Target initial output: 720p, 30 fps, H.264 Main, AAC audio, 2-second keyframes, around 3.5 Mbps video bitrate. Validate actual Android Chrome codec negotiation, audio synchronization, CPU use, reconnects, and stream stability before adopting this profile.
+- A TURN relay may be needed for restrictive mobile/carrier/firewall networks. Its traffic and availability are additional costs/operational responsibilities.
+- Use MediaMTX external HTTP/JWT authentication for publish authorization. The Worker should issue a short-lived, broadcast-specific credential; never expose the Mux RTMP stream key to the browser. The relay should only publish a stream after an authenticated host session and should stop FFmpeg when that broadcast ends.
+- Mux viewer playback should use signed playback policy and short-lived JWTs minted server-side after Weekday Farbrengen viewer authorization. Do not use a public playback ID for private broadcasts.
+- Mux standard live latency is typically 25–30 seconds; reduced latency is around 12–20 seconds; low-latency mode can be around 5 seconds but varies. This is less suitable for interactive back-and-forth than Cloudflare WebRTC.
+- The host browser still must remain active for local recording and the R2 upload. Screen lock, app switching, browser suspension, and connection loss remain risks. Preserve local recovery until R2 checksum/size verification succeeds.
+
+### Mux charges and R2-only library concern
+
+At the currently published pay-as-you-go rates for 720p Plus live video:
+
+- Input starts at $0.025 per broadcast minute.
+- Storage starts at $0.0024 per stored minute per month.
+- The first 100,000 delivered minutes each month are free.
+- Pay-as-you-go includes a $20 monthly usage credit.
+- Mux automatically creates an on-demand asset when a live stream starts; each broadcast session can create another asset. Therefore, this design can create a second recording at Mux even though R2 is intended to be the permanent library.
+
+Illustrative estimate: four 2-hour broadcasts per month = 480 input minutes, about $12.00 in 720p Plus input, and about $1.15/month of storage for 480 minutes retained for a full month, before delivery (assuming delivery remains within the 100,000-minute free allowance). The $20 monthly usage credit may offset these Mux charges, subject to the account's actual billing terms and any other usage. If Mux assets are deleted after the R2 copy is verified, storage should be prorated; deletion timing and actual billing behavior must be tested. Do not assume that Mux recording can be disabled until the API behavior is confirmed.
+
+Relay hosting, bandwidth, backups, monitoring, and any TURN service are separate from Mux charges. As a rough traffic illustration, one 3.5 Mbps 2-hour broadcast sent from the relay to Mux transfers about 3.15 GB; four such broadcasts transfer about 12.6 GB, excluding protocol overhead and any TURN relay traffic. A real VPS quote and measured codec/CPU test are required before estimating monthly relay cost.
+
+### Recommendation and decision gate
+
+This is a credible alternative if the goal is to keep the host browser-based while using Mux's 100,000 free monthly delivery minutes. It is not yet proven to be cheaper overall: the fixed relay/VPS cost, input, duplicate Mux recording storage, TURN, and engineering/maintenance must be included. Mux's free delivery allowance does not mean free live input or free relay infrastructure.
+
+Before selecting it, build a disposable proof of concept outside Production and verify: browser WebRTC publish → MediaMTX → FFmpeg → Mux RTMP ingest → signed embedded playback; 720p H.264/AAC output; Android Chrome; restrictive-network/TURN behavior; reconnect and stop lifecycle; signed viewer access; Mux asset cleanup after R2 verification; and measured relay CPU/bandwidth. Do not provision paid infrastructure or create Mux credentials without an explicit separate approval. No Production or Staging deployment, D1 migration, or R2 configuration change is authorized by this research.
+
+
+## 15. Preferred live-streaming candidate — RealtimeKit browser host → Mux playback → R2 archive
+
+**Status:** Preferred architecture candidate for a proof of concept; not implemented, provisioned, or deployed. This section supersedes Sections 13 and 14 as the current preferred direction for evaluation. Those sections remain useful records of alternatives. No Cloudflare Stream product is required in this design.
+
+### Decision and media path
+
+1. The host opens a Weekday Farbrengen host page and grants camera/microphone access.
+2. The Weekday Farbrengen Worker authenticates the host, creates a RealtimeKit meeting, and adds the host with a publisher role. The browser receives only a short-lived RealtimeKit participant token.
+3. RealtimeKit routes the host's browser media. The meeting recording configuration directs:
+   - a live RTMP output to a Mux Live Stream; and
+   - the recording file to the private R2 bucket using RealtimeKit's supported external storage configuration.
+4. Mux transcodes and delivers adaptive HLS playback. Viewers stay on Weekday Farbrengen; they do not join the RealtimeKit meeting.
+5. Mux's live playback ID is exposed only through the site's authorized viewer API. Use signed playback policy/tokens for private events; never expose the Mux stream key.
+6. When the event ends, RealtimeKit's recording-completed event and Mux's live-stream/asset webhooks notify the Worker. The Worker verifies the R2 object (expected path, size, media type, checksum where available), associates it with the correct account and broadcast in D1, and marks it ready only after verification.
+7. Once R2 is verified and playback/asset lifecycle is complete, delete the temporary Mux VOD asset if it is not intended to remain in Mux. R2 remains the permanent Weekday Farbrengen library of record.
+
+The Cloudflare RealtimeKit meeting API exposes both `live_streaming_config.rtmp_url` and `storage_config` in its recording configuration. Its recording guide explicitly supports R2 as an external storage destination. Mux accepts RTMP/RTMPS ingest and provides HLS playback. These documented components make the path plausible without a separate VPS/MediaMTX/FFmpeg relay, but the combined RTMP-plus-R2 recording workflow still needs an end-to-end test.
+
+### Why this is preferred over the earlier alternatives
+
+- No Cloudflare Stream live-delivery minutes and no Stream simulcast-delivery charge.
+- No separate always-on VPS, MediaMTX service, or FFmpeg relay to maintain.
+- Host broadcasts from the Weekday Farbrengen page rather than requiring OBS or a separate phone app.
+- Mux handles one-to-many viewer delivery; viewers do not consume RealtimeKit participant minutes.
+- RealtimeKit can send the recording to the R2 bucket directly, avoiding a large browser upload and avoiding a long-lived duplicate Mux archive after verification.
+- The architecture keeps the existing Worker/D1/R2 account, quota, access, audit, and library rules.
+
+### Important qualifications and launch gates
+
+- RealtimeKit's documented export price groups recording, RTMP, and HLS export at $0.010/min after 100 included export minutes/month. It is not yet verified whether simultaneous recording-to-R2 plus RTMP output is metered once per meeting minute or as separate exports. Budget a range until the first real billable test confirms the meter.
+- RealtimeKit recording configuration supports an external storage destination, including R2, but the exact R2 endpoint, credentials, path, filename, permissions, completion callback, and checksum workflow must be tested. Use a dedicated R2 API token restricted to the test/target bucket; never place its credentials in browser code or logs.
+- A bucket-scoped R2 token does not itself provide per-account object-prefix isolation. The Worker must generate unpredictable per-broadcast paths, validate webhook-to-broadcast association, and keep the bucket private. RealtimeKit's write credential is a service credential and should be rotated if exposed.
+- The Worker must not return the Mux stream key or RealtimeKit management token to the browser. Create the Mux Live Stream server-side; use a server-held RTMP URL/key in the RealtimeKit meeting configuration. The browser gets only its RealtimeKit participant token and the public/authorized viewer state.
+- Test Mux signed playback and ensure a private broadcast cannot be watched using an unauthenticated/public playback policy.
+- Mux creates an on-demand asset for a live stream when broadcasting begins. Confirm the asset is complete, confirm R2 is verified, then delete the Mux asset if R2 is the only intended permanent copy. Verify deletion and actual prorated storage billing.
+- Mux standard HLS latency is typically 20+ seconds; low-latency LL-HLS can be about 4–7 seconds, varying by network and location. This is suitable for a one-to-many talk, not a real-time two-way conversation with viewers.
+- Confirm RealtimeKit's current service availability, limits, supported browser/device matrix, recording duration, and support posture before production use.
+- The current hosted-media upload implementation in PR #35 is limited to 100 MiB per file. This direct RealtimeKit-to-R2 path may avoid the browser upload limit for live recordings, but the resulting R2 object still needs to fit the account's quota and library metadata rules. Do not silently bypass quota reservations or account ownership checks.
+- RealtimeKit's direct recording-to-R2 flow is not yet integrated with the hosted library. Implement a safe import/verification path or use a dedicated ingestion bucket/prefix and an idempotent Worker job before users can rely on it.
+- Keep a local/independent fallback recording plan for failed recording export or R2 upload; a live stream being viewable does not prove the archive was saved.
+
+### Cost model — illustrative monthly usage
+
+Assumptions: four broadcasts/month, each two hours (480 total broadcast minutes); one host per event; 720p Mux Plus; 100 viewers watching each event for the full two hours (48,000 Mux viewer-minutes total); recording bitrate around 3.5 Mbps; R2 Standard storage; no existing Mux usage consuming the monthly credit.
+
+| Component | Published rate / allowance | Estimate for this scenario |
+|---|---|---:|
+| RealtimeKit host participant | 10,000 audio/video participant-minutes included; then $0.002/min | $0.00 (480 host-minutes) |
+| RealtimeKit export | 100 export minutes included; then $0.010/min | $3.80 if the combined recording+RTMP export is counted once; budget up to $7.60 if the two outputs are metered separately |
+| Mux live input | 720p Plus starts at $0.025/min | $12.00 |
+| Mux viewer delivery | First 100,000 delivery minutes/month free; then starts at $0.0008/min at 720p | $0.00 (48,000 minutes) |
+| Mux temporary VOD storage | $0.0024/min-month at 720p Plus; no minimum storage charge for Plus | Up to $1.15 if all 480 minutes remain stored for a full month; much less if deleted promptly after R2 verification |
+| R2 permanent storage | $0.015/GB-month; first 10 GB-month included; internet egress free | Four 2-hour files at ~3.5 Mbps are ~12.6 GB total, about $0.19/month gross before the 10 GB allowance (about $0.04/month beyond it if the allowance is otherwise unused) |
+| Weekday Farbrengen Worker/D1 | Existing infrastructure; incremental usage depends on current plan and request volume | No separate live-video bandwidth charge; allow for ordinary Worker/D1 usage and monitoring |
+
+**Estimated incremental monthly cost at 100 full-session viewers:** approximately **$3.80–$7.60** for RealtimeKit export, plus negligible R2 storage; Mux's estimated $12 input and up to $1.15 temporary storage are within its published $20/month pay-as-you-go usage credit if that credit is available and not consumed by other Mux usage. Without the Mux credit, add approximately $13.15. This estimate excludes taxes, existing account usage, and any optional services.
+
+Viewer-scale sensitivity at the same 480 total live minutes, 720p delivery, and assuming the Mux $20 credit is available:
+
+| Average concurrent viewers across all events | Mux viewer-minutes | Mux delivery before credit | Approx. Mux usage (input + max one-month storage + delivery) | Approx. total including RealtimeKit export after Mux credit |
+|---:|---:|---:|---:|---:|
+| 100 | 48,000 | $0 | $13.15 | $3.80–$7.60 |
+| 250 | 120,000 | $16 | $29.15 | $12.95–$16.75 |
+| 500 | 240,000 | $112 | $125.15 | $108.95–$112.75 |
+| 1,000 | 480,000 | $304 | $317.15 | $300.95–$304.75 |
+
+The sensitivity table assumes Plus 720p delivery at the first published paid tier ($0.0008/min), full-month Mux storage, and the $20 credit offsetting Mux usage only. Actual invoices vary with actual watch minutes, resolution mix, storage duration, other account usage, and the credit balance.
+
+### Complexity by component
+
+Scale: 1 = straightforward; 5 = difficult/high-risk.
+
+| Component | Complexity | Main work |
+|---|---:|---|
+| Worker authorization and broadcast lifecycle | 3/5 | Create/stop meetings, validate host ownership, issue short-lived participant tokens, store IDs/status in D1, rate-limit and audit |
+| Host page and RealtimeKit browser SDK | 4/5 | Mobile camera/mic permissions, preflight, reconnects, host controls, SDK lifecycle, Android Chrome/iOS Safari testing |
+| RealtimeKit-to-Mux RTMP export | 3/5 | Server-side Mux stream creation, secure RTMP target configuration, live status and webhook handling |
+| RealtimeKit recording directly to R2 | 4/5 | S3-compatible credentials, private bucket path, object verification, retry/failure recovery, R2-to-library metadata import |
+| Mux viewer page and access control | 3/5 | HLS player, signed playback tokens, private/public policy, offline/reconnecting state, event status |
+| Quota, billing, and hosted library integration | 4/5 | Apply existing 2 GiB grants, reserve quota, verify actual object size, avoid double counting, keep account isolation |
+| Monitoring, cleanup, and support | 3/5 | Alerts, webhook retries, delete temporary Mux assets after verified archive, reconcile missing/failed recordings |
+
+### Proof-of-concept sequence
+
+1. Create a non-production RealtimeKit app and a dedicated test R2 bucket/prefix; do not alter Production.
+2. Create one Mux test Live Stream using signed playback; keep its stream key server-side.
+3. From a test Worker endpoint, create a RealtimeKit meeting with one host participant and configure both RTMP output to Mux and recording storage to R2.
+4. Broadcast from Android Chrome and desktop Chrome; watch the Mux player from a separate device/network.
+5. End the broadcast. Confirm the R2 object exists, is private, has the expected size and playable media, and can be imported into the hosted library without violating quota/account ownership.
+6. Confirm Mux's live asset completes, R2 is verified, then delete the Mux asset and verify it no longer incurs ongoing storage.
+7. Review RealtimeKit and Mux usage dashboards/invoices to establish whether combined recording+RTMP is one export meter or two.
+8. Test network interruption, host reconnect, phone screen lock/app switch, R2 failure, webhook retry, duplicate webhook, and a failed archive. Never mark a recording ready until R2 verification succeeds.
+9. Only after Preview tests and security review, propose a separate Production rollout for explicit approval.
+
+### Sources reviewed
+
+- Cloudflare RealtimeKit overview and browser SDK model: https://developers.cloudflare.com/realtime/realtimekit/
+- Cloudflare RealtimeKit pricing: https://developers.cloudflare.com/realtime/realtimekit/platform/pricing/
+- Cloudflare RealtimeKit custom cloud storage / R2 support: https://developers.cloudflare.com/realtime/realtimekit/recording-guide/custom-cloud-storage/
+- Cloudflare RealtimeKit meeting API recording and RTMP configuration: https://developers.cloudflare.com/api/resources/realtime_kit/subresources/meetings/methods/create/
+- Mux live streaming setup, RTMP ingest, playback, and automatic live asset lifecycle: https://www.mux.com/docs/guides/start-live-streaming
+- Mux pricing: https://www.mux.com/docs/pricing/overview
+- Mux live streaming latency and lack of direct WebRTC ingest: https://www.mux.com/docs/guides/live-streaming-faqs
+- R2 pricing: https://developers.cloudflare.com/r2/pricing/

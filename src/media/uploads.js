@@ -1,6 +1,6 @@
 import { SESSION_COOKIE_NAME, hashOpaqueToken } from "./foundation.js";
 
-export const MAX_MEDIA_UPLOAD_BYTES = 250 * 1024 * 1024;
+export const MAX_MEDIA_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const UPLOAD_URL_TTL_SECONDS = 5 * 60;
 export const UPLOAD_RESERVATION_TTL_SECONDS = 15 * 60;
 
@@ -247,9 +247,85 @@ async function completeUpload({ request, env, json }) {
   return json({ ok: true, mediaItemId, sizeBytes: object.size, status: "ready" }, 200);
 }
 
+
+async function listMediaItems({ request, env, json }) {
+  const nowIso = new Date().toISOString();
+  const account = await authenticatedAccount(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
+    return json({ error: "Hosted uploads and the media library are not enabled yet." }, 503);
+  }
+  const { results = [] } = await env.DB.prepare(
+    "SELECT id,display_name,content_type,size_bytes,visibility,status,created_at,completed_at " +
+    "FROM media_items WHERE account_id=? AND status='ready' ORDER BY created_at DESC LIMIT 100"
+  ).bind(account.id).all();
+  const quota = await env.DB.prepare(
+    "SELECT 2147483648 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) AS quota_bytes, " +
+    "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes"
+  ).bind(account.id, nowIso, account.id).first();
+  return json({
+    ok: true,
+    items: results,
+    quota: { totalBytes: quota?.quota_bytes || 2147483648, usedBytes: quota?.used_bytes || 0 }
+  });
+}
+
+async function streamMediaItem({ request, env, json }) {
+  const nowIso = new Date().toISOString();
+  const account = await authenticatedAccount(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
+    return json({ error: "Hosted media is not enabled yet." }, 503);
+  }
+  const pathParts = new URL(request.url).pathname.split("/");
+  const id = pathParts[pathParts.length - 2];
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Invalid media item." }, 400);
+  const item = await env.DB.prepare(
+    "SELECT object_key,display_name,content_type,size_bytes FROM media_items WHERE id=? AND account_id=? AND status='ready'"
+  ).bind(id, account.id).first();
+  if (!item) return json({ error: "Media item not found." }, 404);
+  // Let R2 parse a single byte range so browsers can seek without buffering the full recording.
+  // Per Cloudflare's R2 Workers API, If-Range means ignore Range and return the full object.
+  const rangeHeaders = request.headers.has("If-Range") ? undefined : request.headers;
+  let object;
+  try {
+    object = await env.MEDIA_BUCKET.get(item.object_key, { range: rangeHeaders });
+  } catch (error) {
+    if (error instanceof Error && error.message.endsWith("(10039)")) {
+      const head = await env.MEDIA_BUCKET.head(item.object_key);
+      if (!head) return json({ error: "The stored media file is unavailable." }, 404);
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": "bytes */" + head.size, "Accept-Ranges": "bytes", "Cache-Control": "private, no-store" }
+      });
+    }
+    throw error;
+  }
+  if (!object) return json({ error: "The stored media file is unavailable." }, 404);
+  const download = new URL(request.url).searchParams.get("download") === "1";
+  const safeName = item.display_name.replace(/[\u0000-\u001f\u007f"\\]/g, "_").slice(0, 180) || "recording";
+  const range = object.range;
+  const isPartial = !!(range && typeof range.offset === "number" &&
+    typeof range.length === "number" && range.length > 0 && range.length < object.size);
+  const headers = new Headers({
+    "Content-Type": item.content_type,
+    "Content-Length": String(isPartial ? range.length : item.size_bytes),
+    "Content-Disposition": (download ? "attachment" : "inline") + "; filename*=UTF-8''" + encodeURIComponent(safeName),
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Accept-Ranges": "bytes"
+  });
+  if (isPartial) {
+    headers.set("Content-Range", "bytes " + range.offset + "-" + (range.offset + range.length - 1) + "/" + object.size);
+  }
+  return new Response(object.body, { status: isPartial ? 206 : 200, headers });
+}
+
 export async function handleMediaUploadRoute(context) {
   const { request } = context;
   const url = new URL(request.url);
+  if (url.pathname === "/api/media/items" && request.method === "GET") return listMediaItems(context);
+  if (/^\/api\/media\/items\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && request.method === "GET") return streamMediaItem(context);
   if (url.pathname === "/api/media/uploads/intents" && request.method === "POST") return createUploadIntent(context);
   if (url.pathname === "/api/media/uploads/complete" && request.method === "POST") return completeUpload(context);
   return null;

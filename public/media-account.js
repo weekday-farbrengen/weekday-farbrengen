@@ -22,6 +22,7 @@ function showSignedIn(email){
   requestPanel.hidden=true;
   sessionPanel.hidden=false;
   emailLabel.textContent="Signed in as "+email+".";
+  loadLibrary();
 }
 async function checkSession(){
   try{
@@ -70,3 +71,74 @@ logoutButton.addEventListener("click",async()=>{
   finally{logoutButton.disabled=false}
 });
 completeSignIn().then(checkSession);
+
+const libraryPanel=document.getElementById("media-library-panel");
+const uploadForm=document.getElementById("media-upload-form");
+const uploadButton=document.getElementById("media-upload-button");
+const uploadStatus=document.getElementById("media-upload-status");
+const libraryList=document.getElementById("media-library-list");
+const quotaLabel=document.getElementById("media-quota");
+const storageRequestForm=document.getElementById("media-storage-request-form");
+const storageRequestButton=document.getElementById("media-storage-request-button");
+const storageRequestStatus=document.getElementById("media-storage-request-status");
+const MAX_UPLOAD_BYTES=100*1024*1024;
+const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";return (value/(1024*1024)).toFixed(1)+" MB"};
+function mediaApi(path,options={}){return api(path,options)}
+function mediaElement(item){
+  const card=document.createElement("article");
+  card.className="record-result";
+  const heading=document.createElement("h4");heading.textContent=item.display_name;card.append(heading);
+  const meta=document.createElement("p");meta.textContent=formatBytes(item.size_bytes)+" · "+item.content_type+" · "+new Date(item.created_at).toLocaleString();card.append(meta);
+  const source="/api/media/items/"+encodeURIComponent(item.id)+"/content";
+  if(item.content_type.startsWith("audio/")){
+    const player=document.createElement("audio");player.controls=true;player.preload="none";player.src=source;player.style.width="100%";card.append(player);
+  }else if(item.content_type.startsWith("video/")){
+    const player=document.createElement("video");player.controls=true;player.preload="none";player.src=source;player.style.width="100%";player.style.maxHeight="360px";card.append(player);
+  }
+  const link=document.createElement("a");link.href=source+"?download=1";link.textContent="Download";link.setAttribute("download",item.display_name);card.append(link);
+  return card;
+}
+async function loadLibrary(){
+  try{
+    const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
+    libraryPanel.hidden=false;
+    const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2147483648;
+    quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+".";
+    await loadStorageRequest();
+    libraryList.replaceChildren();
+    if(!result.items.length){const empty=document.createElement("p");empty.textContent="Your library is empty. Upload a recording to get started.";libraryList.append(empty)}
+    for(const item of result.items)libraryList.append(mediaElement(item));
+  }catch(error){
+    if(error.message.includes("not enabled")){libraryPanel.hidden=true;document.getElementById("media-account-intro").textContent="Your account is ready. Hosted uploads and the media library are not enabled on this environment yet."}
+    else{uploadStatus.textContent=error.message}
+  }
+}
+async function loadStorageRequest(){if(!storageRequestStatus)return;try{const r=await mediaApi("/api/media/storage-requests",{method:"GET",headers:{}});const q=r.request;if(q?.status==="pending"){storageRequestStatus.textContent="Your request for an additional 2 GiB is awaiting administrator review.";storageRequestButton.disabled=true}else if(q?.status==="approved"){storageRequestStatus.textContent="Your most recent 2 GiB storage request was approved.";storageRequestButton.disabled=false}else if(q?.status==="rejected"){storageRequestStatus.textContent="Your most recent storage request was not approved. You may submit a new request if your needs change.";storageRequestButton.disabled=false}else{storageRequestStatus.textContent="";storageRequestButton.disabled=false}}catch(e){storageRequestStatus.textContent=e.message}}storageRequestForm?.addEventListener("submit",async e=>{e.preventDefault();if(!storageRequestForm.reportValidity())return;storageRequestButton.disabled=true;storageRequestStatus.textContent="Sending your request...";try{const reason=document.getElementById("media-storage-reason").value;await mediaApi("/api/media/storage-requests",{method:"POST",body:JSON.stringify({reason})});storageRequestForm.reset();storageRequestStatus.textContent="Your request for an additional 2 GiB was sent for administrator review."}catch(e){storageRequestStatus.textContent=e.message||"Could not submit your request.";storageRequestButton.disabled=false}});
+async function digestFile(file){
+  const bytes=await file.arrayBuffer();
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  return {bytes,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")};
+}
+uploadForm?.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const file=document.getElementById("media-file").files[0];
+  if(!file)return;
+  if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 100 MB.";return}
+  const type=file.type.toLowerCase();
+  if(!["audio/mpeg","audio/mp4","audio/webm","audio/wav","audio/x-wav","video/mp4","video/webm","video/quicktime"].includes(type)){uploadStatus.textContent="This audio or video format is not supported.";return}
+  uploadButton.disabled=true;
+  try{
+    uploadStatus.textContent="Preparing secure upload…";
+    const {bytes,sha256}=await digestFile(file);
+    const intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,sha256,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
+    uploadStatus.textContent="Uploading recording…";
+    const put=await fetch(intent.uploadUrl,{method:"PUT",headers:intent.requiredHeaders,body:bytes});
+    if(!put.ok)throw new Error("The storage upload failed ("+put.status+"). Please try again.");
+    uploadStatus.textContent="Verifying uploaded file…";
+    await mediaApi("/api/media/uploads/complete",{method:"POST",body:JSON.stringify({mediaItemId:intent.mediaItemId})});
+    uploadForm.reset();
+    uploadStatus.textContent="Upload complete. Your recording is now in your private library.";
+    await loadLibrary();
+  }catch(error){uploadStatus.textContent=error.message||"Upload failed. Please try again."}
+  finally{uploadButton.disabled=false}
+});
