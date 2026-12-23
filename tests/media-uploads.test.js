@@ -10,16 +10,24 @@ const valid = { fileName: "Farbrengen recording.mp4", contentType: "video/mp4", 
 const token = "a".repeat(64);
 const account = { id: "11111111-1111-4111-8111-111111111111", email_normalized: "tester@example.com" };
 const itemId = "22222222-2222-4222-8222-222222222222";
+const reservationId = "33333333-3333-4333-8333-333333333333";
 const objectKey = "accounts/" + account.id + "/items/" + itemId;
+const etag = "e".repeat(32);
+const digest = "a".repeat(64);
 function json(data, status = 200) { return new Response(JSON.stringify(data), { status }); }
 function row(overrides = {}) {
   return { id: itemId, object_key: objectKey, content_type: "video/mp4", sha256: null, size_bytes: 0,
-    item_status: "uploading", reservation_id: "33333333-3333-4333-8333-333333333333",
+    item_status: "uploading", reservation_id: reservationId,
     reserved_bytes: valid.sizeBytes, expires_at: new Date(Date.now() + 60000).toISOString(),
     reservation_status: "active", multipart_upload_id: "mock-upload-id", ...overrides };
 }
-function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } }, headSequence = null, batchChanges = 1 } = {}) {
-  const calls = { batches: 0, batchStatements: [], prepared: [], events: [], deletes: [], heads: [], partNumbers: [], completed: 0, aborted: 0, created: 0 };
+function part(overrides = {}) {
+  return { part_number: 1, size_bytes: valid.sizeBytes, sha256: digest, etag, ...overrides };
+}
+function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } },
+  headSequence = null, batchChanges = 1, uploadedParts = [] } = {}) {
+  const calls = { batches: 0, batchStatements: [], prepared: [], events: [], deletes: [], heads: [],
+    partNumbers: [], completed: 0, aborted: 0, created: 0, parts: uploadedParts, partInsertValues: null };
   const DB = {
     prepare(sql) {
       return { bind(...values) { const statement = { sql, values }; calls.prepared.push(statement); return {
@@ -30,7 +38,17 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
           if (sql.startsWith("SELECT id FROM media_upload_reservations")) return null;
           return null;
         },
-        run: async () => ({ meta: { changes: 1 } })
+        all: async () => ({ results: calls.parts.slice().sort((a,b) => a.part_number-b.part_number) }),
+        run: async () => {
+          if (sql.includes("INSERT INTO media_upload_parts")) {
+            calls.partInsertValues = values;
+            const record = { part_number: values[4], size_bytes: values[5], sha256: values[6], etag: values[7] };
+            const existing = calls.parts.findIndex(p => p.part_number === record.part_number);
+            if (existing >= 0) calls.parts[existing] = record;
+            else calls.parts.push(record);
+          }
+          return { meta: { changes: 1 } };
+        }
       }; } };
     },
     batch: async statements => { calls.batches++; calls.events.push("quota-reservation-batch"); calls.batchStatements = statements; return statements.map(() => ({ meta: { changes: batchChanges } })); }
@@ -40,15 +58,13 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
     resumeMultipartUpload: (key, uploadId) => ({
       uploadPart: async (number, body) => {
         calls.partNumbers.push(number);
-        const reader = body.getReader(); let bytes = 0;
-        while (true) { const { done, value } = await reader.read(); if (done) break; bytes += value.byteLength; }
-        return { partNumber: number, etag: "e".repeat(32), size: bytes };
+        const bytes = body instanceof ArrayBuffer ? body.byteLength : body.byteLength;
+        return { partNumber: number, etag, size: bytes };
       },
-      complete: async parts => { calls.completed++; },
+      complete: async parts => { calls.completed++; calls.completedParts = parts; },
       abort: async () => { calls.aborted++; }
     }),
     head: async key => { calls.heads.push(key); return headSequence ? headSequence.shift() : object; },
-    get: async key => ({ body: new Blob([new Uint8Array(1024)]).stream() }),
     delete: async key => { calls.deletes.push(key); }
   };
   return { calls, env: { DB, MEDIA_BUCKET, MEDIA_UPLOADS_ENABLED: enabled ? "true" : "false" } };
@@ -68,6 +84,7 @@ test("10 GB cap, multipart chunk sizing, and upload validation are bounded", () 
   assert.ok(validateUploadRequest({ ...valid, sizeBytes: MAX_MEDIA_UPLOAD_BYTES }));
   assert.equal(validateUploadRequest({ ...valid, sizeBytes: MAX_MEDIA_UPLOAD_BYTES + 1 }), null);
   assert.equal(validateUploadRequest({ ...valid, contentType: "text/html" }), null);
+  assert.equal(validateUploadRequest({ ...valid, sha256: digest }), null, "client-supplied whole-file hashes are not accepted for the part-manifest format");
 });
 
 test("upload intent requires authentication and remains disabled until explicitly enabled", async () => {
@@ -121,50 +138,60 @@ test("upload intent creates a quota-reserved R2 multipart upload", async () => {
 
 test("completion is idempotent after the item and reservation are ready", async () => {
   const mock=mockEnv({mediaRow:row({item_status:"ready",reservation_status:"completed",size_bytes:1024})});
-  const response=await context("/api/media/uploads/complete",mock.env,{body:{mediaItemId:itemId,parts:[{partNumber:1,etag:"e".repeat(32)}]}});
+  const response=await context("/api/media/uploads/complete",mock.env,{body:{mediaItemId:itemId}});
   assert.equal(response.status,200);
   assert.equal((await response.json()).alreadyCompleted,true);
   assert.equal(mock.calls.heads.length,0);
 });
 
-test("part upload is authenticated, account-scoped, and enforces exact bytes", async () => {
+test("part upload is authenticated, account-scoped, size-checked, hashed, and persisted server-side", async () => {
   const mock = mockEnv();
   const headers = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token, "content-length": "1024" });
   const request = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", { method: "PUT", headers, body: new Uint8Array(1024) });
   const response = await handleMediaUploadRoute({ request, env: mock.env, json });
   assert.equal(response.status, 200);
+  const result = await response.json();
   assert.deepEqual(mock.calls.partNumbers, [1]);
+  assert.equal(result.part.partNumber, 1);
+  assert.match(result.part.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(mock.calls.parts.length, 1);
+  assert.equal(mock.calls.parts[0].sha256, result.part.sha256);
+  assert.equal(mock.calls.parts[0].etag, etag);
+  assert.equal(mock.calls.partInsertValues[1], reservationId);
   const badHeaders = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token, "content-length": "1023" });
   const bad = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", { method: "PUT", headers: badHeaders, body: new Uint8Array(1023) });
   const rejected = await handleMediaUploadRoute({ request: bad, env: mock.env, json });
   assert.equal(rejected.status, 411);
 });
 
-test("completion rejects missing parts and expired reservations before storage access", async () => {
+test("completion rejects missing or incorrect-sized server-recorded parts before storage access", async () => {
   const missing = mockEnv();
-  const noParts = await context("/api/media/uploads/complete", missing.env, { body: { mediaItemId: itemId, parts: [] } });
+  const noParts = await context("/api/media/uploads/complete", missing.env, { body: { mediaItemId: itemId } });
   assert.equal(noParts.status, 400);
-  const expired = mockEnv({ mediaRow: row({ expires_at: "2000-01-01T00:00:00.000Z" }) });
-  const response = await context("/api/media/uploads/complete", expired.env, { body: { mediaItemId: itemId, parts: [{ partNumber: 1, etag: "e".repeat(32) }] } });
-  assert.equal(response.status, 410);
-  assert.equal(expired.calls.heads.length, 0);
+  const wrongSize = mockEnv({ uploadedParts: [part({ size_bytes: 1023 })] });
+  const response = await context("/api/media/uploads/complete", wrongSize.env, { body: { mediaItemId: itemId } });
+  assert.equal(response.status, 400);
+  assert.equal(wrongSize.calls.heads.length, 0);
 });
 
-test("completion computes a server-side SHA-256 and finalizes only verified objects", async () => {
-  const mock = mockEnv({ headSequence: [null, { size: 1024, httpMetadata: { contentType: "video/mp4" } }] });
-  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId, parts: [{ partNumber: 1, etag: "e".repeat(32) }] } });
+test("completion uses the server-recorded manifest and does not re-read the full object", async () => {
+  const mock = mockEnv({ uploadedParts: [part()], headSequence: [null, { size: 1024, httpMetadata: { contentType: "video/mp4" } }] });
+  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId } });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).status, "ready");
   assert.equal(mock.calls.heads.length, 2);
   assert.equal(mock.calls.completed, 1);
+  assert.deepEqual(mock.calls.completedParts, [{ partNumber: 1, etag }]);
   const finalization=mock.calls.prepared.find(statement=>statement.sql.includes("UPDATE media_items SET size_bytes"));
+  assert.ok(finalization.sql.includes("checksum_type='sha256-part-manifest-v1'"));
   assert.ok(finalization.sql.includes("EXISTS(SELECT 1 FROM media_upload_reservations"));
+  assert.match(finalization.values[1], /^[a-f0-9]{64}$/);
   assert.deepEqual(mock.calls.deletes, []);
 });
 
-test("checksum mismatch quarantines and deletes the completed object", async () => {
-  const mock = mockEnv({ mediaRow: row({ sha256: "ab".repeat(32) }), headSequence: [null, { size: 1024, httpMetadata: { contentType: "video/mp4" } }] });
-  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId, parts: [{ partNumber: 1, etag: "e".repeat(32) }] } });
+test("completed object with the wrong size or content type is quarantined", async () => {
+  const mock = mockEnv({ uploadedParts: [part()], headSequence: [null, { size: 1023, httpMetadata: { contentType: "video/mp4" } }] });
+  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId } });
   assert.equal(response.status, 422);
   assert.deepEqual(mock.calls.deletes, [objectKey]);
 });
