@@ -89,7 +89,7 @@ CREATE TABLE media_archive_jobs (
   grace_until TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN (
     'scheduled','copying','verifying','verified','deleting_active',
-    'completed','blocked','failed'
+    'completed','blocked','failed','superseded'
   )),
   started_at TEXT,
   verified_at TEXT,
