@@ -618,7 +618,7 @@ export async function handleYouTubeRoute(context) {
   }
   if (url.pathname === "/api/admin/youtube/publications" && request.method === "GET") return listAdminPublications(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}$/i.test(url.pathname)) return reviewPublication(context);
-  if (/^\\/api\\/admin\\/youtube\\/publications\\/[0-9a-f-]{36}\\/retry$/i.test(url.pathname)) return retryFailedPublication(context);
+  if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}\/retry$/i.test(url.pathname)) return retryFailedPublication(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/youtube-publication$/i.test(url.pathname) && request.method === "POST") {
     return requestPublication(context);
   }
