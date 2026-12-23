@@ -361,10 +361,10 @@ async function loadBilling(){
     latestBillingQuote=q;
     const existing=q.existingSubscription;
     billingQuote.hidden=false;
-    billingQuote.textContent="Approved allocation: "+q.storageBlocks+" × 2 GB = "+formatBytes(q.allocatedBytes)+". Monthly price: "+money(q.totalAmountCents)+".";
+    billingQuote.textContent="Approved allocation: "+q.storageBlocks+" × 2 GB = "+formatBytes(q.allocatedBytes)+". Price: "+money(q.unitAmountCents)+" per 2 GB each month. One monthly payment: "+money(q.totalAmountCents)+".";
     if(!existing){
       billingConsentRow.hidden=false;
-      billingConsentText.textContent="I authorize a recurring charge of "+money(q.totalAmountCents)+" every month for "+q.storageBlocks+" × 2 GB of hosted storage, starting with the first 2 GB.";
+      billingConsentText.textContent="I authorize one recurring monthly payment of "+money(q.totalAmountCents)+" for "+q.storageBlocks+" × 2 GB of hosted storage at "+money(q.unitAmountCents)+" per 2 GB block, including the first 2 GB.";
       billingCheckout.hidden=false;
       billingUpgrade.hidden=true;
     }else if(existing.pending_storage_blocks){
@@ -374,7 +374,7 @@ async function loadBilling(){
       billingMessage.textContent="A storage increase to "+existing.pending_storage_blocks+" × 2 GB is pending Stripe billing confirmation. The extra capacity is not available yet.";
     }else if(["active","trialing"].includes(existing.status)&&q.storageBlocks>Number(existing.storage_blocks)){
       billingConsentRow.hidden=false;
-      billingConsentText.textContent="I authorize the recurring monthly price to increase to "+money(q.totalAmountCents)+" for "+q.storageBlocks+" × 2 GB. The increase takes effect after the next monthly invoice is paid; no immediate prorated charge is requested.";
+      billingConsentText.textContent="I authorize one recurring monthly payment of "+money(q.totalAmountCents)+" for "+q.storageBlocks+" × 2 GB at "+money(q.unitAmountCents)+" per 2 GB block. The increase takes effect after the next monthly invoice is paid; no immediate prorated charge is requested.";
       billingCheckout.hidden=true;
       billingUpgrade.hidden=false;
     }else{

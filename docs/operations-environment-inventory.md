@@ -54,13 +54,13 @@ The hosted-storage implementation uses its own D1 billing tables, consent record
 | Configuration | State |
 |---|---|
 | Existing `STRIPE_SECRET_KEY` | Used by the existing Stripe integration; secret value intentionally omitted |
-| `STRIPE_HOSTED_STORAGE_PRICE_ID` | Not configured in this work; no hosted-storage Price created |
+| `STRIPE_HOSTED_STORAGE_PRICE_ID` | Not configured; code now requires an active USD monthly Price of exactly $0.76 per 2 GB block |
 | `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET` | Not configured in this work |
 | `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID` | Not configured; dedicated restricted Billing Portal configuration required |
-| Hosted-storage checkout / recurring charges | Not enabled or tested |
+| Hosted-storage checkout / recurring charges | Not enabled or tested; code price rule is $0.76 per 2 GB block/month |
 | Customer card data | Remains with Stripe; never stored in D1 |
 
-Recommended proposed price remains $2.99 per 2 GB per month, subject to explicit approval and final cost review. The code enforces a $0.40 per-block minimum based on known direct costs and a 10% gross margin; shared overhead remains additional.
+Approved customer price rule: $0.76 per 2 GB block per month, including the first 2 GB once subscribed. One Stripe subscription line item uses quantity equal to the total approved 2 GB blocks, producing one combined monthly invoice/payment. Code enforces exactly 76 cents per unit and a $0.47 minimum guard using the $0.10 Cloudflare planning allocation plus the $0.30 fixed Stripe fee and 3.6% variable Stripe fees for a 10% gross margin. The Stripe Price object/ID is not created/configured; hosted-storage checkout and Production billing remain disabled.
 
 ## 4. R2 and media storage
 

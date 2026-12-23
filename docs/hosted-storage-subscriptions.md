@@ -1,6 +1,6 @@
 # Hosted Storage Subscriptions — Implementation and Cost Model
 
-**Status:** Implementation in progress on `feat/hosted-storage-subscriptions`. No Production billing, Stripe Price, webhook endpoint, hosted upload setting, secret, or R2 configuration has been enabled or changed by this work.
+**Status:** Hosted-storage billing and archive implementation is merged and deployed. This change sets the recurring unit price to exactly **$0.76 per 2 GB block per month** in code. The Stripe Price object/ID, hosted-storage webhook secret, and dedicated portal configuration remain external setup items. Production hosted uploads and billing remain disabled.
 
 ## Billing separation
 
@@ -14,7 +14,7 @@ Hosted-storage billing uses its own D1 records and webhook route. It does not re
 - Stripe webhook route: `POST /api/webhooks/stripe/hosted-storage`.
 - Account endpoints: `GET /api/media/billing/status`, `GET /api/media/billing/quote`, `POST /api/media/billing/checkout`, `POST /api/media/billing/upgrade`, `POST /api/media/billing/portal`, and `POST /api/media/billing/cancel`.
 
-The hosted-storage endpoint requires a separate Stripe webhook signing secret named `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`. The recurring monthly Stripe Price is configured through `STRIPE_HOSTED_STORAGE_PRICE_ID`; it must be an active fixed USD monthly Price. Neither value has been configured here.
+The hosted-storage endpoint requires a separate Stripe webhook signing secret named `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`. The recurring monthly Stripe Price is configured through `STRIPE_HOSTED_STORAGE_PRICE_ID`; it must be an active fixed USD monthly Price of exactly **$0.76 per 2 GB block**. The code rejects a Price with any other unit amount. The Price object/ID and webhook secret have not been configured here.
 
 Checkout and upgrades are rejected unless `MEDIA_UPLOADS_ENABLED=true` in that environment. Production hosted uploads remain disabled. No customer can be charged by this implementation until the required configuration and release gates are separately completed.
 
@@ -22,7 +22,8 @@ Checkout and upgrades are rejected unless `MEDIA_UPLOADS_ENABLED=true` in that e
 
 - One block is exactly 2,000,000,000 bytes (decimal 2 GB).
 - Non-paying accounts retain the included 2 GB plus any separately approved grants.
-- A paid subscription quantity is the entire approved allocation divided into 2 GB blocks. The first 2 GB is billed too.
+- A paid subscription quantity is the entire approved allocation divided into 2 GB blocks. The first 2 GB is billed too, at **$0.76/month**, just like every additional 2 GB block.
+- The recurring unit price is **$0.76 per 2 GB block per month**. The subscription uses one Stripe Price line item with quantity equal to the total number of approved 2 GB blocks. The customer receives one combined monthly invoice/payment for the full allocation, not a separate charge for each block.
 - Initial checkout requires explicit affirmative consent to the displayed full monthly total.
 - An admin-approved increment for a paid subscriber does not silently increase their bill or paid quota. The user must consent to the new full monthly amount. The Stripe quantity update uses no immediate proration; the larger paid allocation is applied only after the next monthly invoice is confirmed paid.
 - New uploads are blocked when an existing subscription is past due, unpaid, paused, or canceled. Existing recordings remain downloadable during the grace period.
@@ -63,41 +64,54 @@ A 2,000,000,000-byte upload using 32 MiB parts needs 60 parts, plus one multipar
 
 The first 10 GB-month and operation allowances are shared across the Cloudflare account, not granted separately to each Weekday Farbrengen account. Actual R2 invoice allocation depends on total account usage.
 
-### Stripe at the proposed $2.99 monthly price
+### Stripe at the approved $0.76 monthly price per 2 GB block
 
-Stripe's published U.S. domestic-card Payments fee is 2.9% + $0.30 per successful card charge. Stripe Billing pay-as-you-go adds 0.7% of subscription billing volume.
+Stripe's published U.S. domestic-card Payments fee is 2.9% + $0.30 per successful card charge. Stripe Billing pay-as-you-go adds 0.7% of subscription billing volume. The $0.30 fixed fee is charged once per successful monthly payment, not once per 2 GB block.
 
-For one 2 GB block billed at $2.99:
+The internal Cloudflare planning allocation is **$0.10 per 2 GB block per month**, including the shared Workers Paid/D1/R2 allowance. This is a budgeting assumption, not a measured per-customer invoice amount.
+
+For one 2 GB block billed at $0.76:
 
 | Line item | Calculation | Cost |
 |---|---:|---:|
-| Stripe Payments percentage | $2.99 × 2.9% | $0.08671 |
-| Stripe Payments fixed charge | Per successful card charge | $0.30000 |
-| Stripe Billing | $2.99 × 0.7% | $0.02093 |
-| R2 storage after free tier, current | 2 GB × $0.015 | $0.03000 |
-| **Known direct monthly cost** |  | **$0.43764** |
-| Revenue |  | $2.99000 |
-| **Remaining before shared overhead** | $2.99 − $0.43764 | **$2.55236** |
+| Cloudflare planning allocation | Working estimate | $0.10000 |
+| Stripe Payments percentage | $0.76 × 2.9% | $0.02204 |
+| Stripe Payments fixed charge | One per monthly payment | $0.30000 |
+| Stripe Billing | $0.76 × 0.7% | $0.00532 |
+| **Total modeled cost** |  | **$0.42736** |
+| Revenue |  | $0.76000 |
+| **Remaining before other unknown costs** | $0.76 − $0.42736 | **$0.33264** |
 
-At the new R2 rate, the known direct monthly cost becomes $0.44464 and the remaining amount is $2.54536.
+For multiple blocks in one subscription, Stripe's fixed $0.30 fee is charged once for the combined monthly payment:
 
-This means the known direct-cost gross margin at $2.99 is approximately 85.36% at the current R2 rate, or 85.13% at the new rate. These figures are not a final all-in margin: Worker/D1 plan allocation, email, monitoring, taxes, support, refunds, disputes, and any other shared service costs still need actual usage data.
+| Paid allocation | One monthly payment | Stripe Payments + Billing | Cloudflare estimate | Total modeled cost | Remaining |
+|---|---:|---:|---:|---:|---:|
+| 2 GB (1 block) | $0.76 | $0.32736 | $0.10 | $0.42736 | $0.33264 |
+| 4 GB (2 blocks) | $1.52 | $0.35472 | $0.20 | $0.55472 | $0.96528 |
+| 6 GB (3 blocks) | $2.28 | $0.38208 | $0.30 | $0.68208 | $1.59792 |
+| 8 GB (4 blocks) | $3.04 | $0.40944 | $0.40 | $0.80944 | $2.23056 |
 
-Using only these known direct costs, the mathematical floor for a 10% gross margin on a one-block $2 GB subscription is about $0.39/month at the current R2 rate and $0.40/month at the new rate. These are not recommended prices: they exclude shared Worker/D1, email, monitoring, support, taxes, refunds, and disputes. The proposed $2.99 price provides substantially more headroom.
+Each additional 2 GB block on an existing subscription adds $0.76 revenue, approximately $0.02736 in variable Stripe percentage fees, and $0.10 in modeled Cloudflare cost. The fixed $0.30 card fee is not repeated for each added block.
 
-For additional 2 GB blocks on the same subscription, the $0.30 fixed card fee is not repeated for every block. At $2.99 per block, the marginal known cost of each additional block is approximately $0.13764 at the current R2 rate ($0.03 storage + 3.6% variable Stripe fees), or $0.14464 at the new rate.
+These are modeled amounts, not final all-in margins. Taxes, email beyond the free allowance, monitoring, support, refunds, disputes, archive retention, and shared service overages remain additional or unmeasured.
 
 ### Shared Worker and D1 overhead
 
 Cloudflare's published Workers Paid plan has a $5/month account minimum and includes 10 million Worker requests and 30 million CPU milliseconds monthly. Additional requests are $0.30 per million and additional CPU is $0.02 per million CPU milliseconds. D1 on Workers Paid includes 25 billion rows read, 50 million rows written, and 5 GB of database storage monthly; overages are $0.001 per million rows read, $1.00 per million rows written, and $0.75 per GB-month above the included storage. These are shared account allowances, not per-customer allowances. No defensible per-2-GB Worker/D1 allocation is available until actual customer request volume, CPU use, row reads/writes, and database storage are measured.
 
-## Proposed public price (not yet configured)
+## Approved price rule and external Stripe setup
 
-The implementation rejects a configured Stripe Price below **$0.40 per 2 GB per month**, a conservative floor calculated from 4 cents of R2 storage, the 30-cent card fee, 3.6% combined Stripe percentage fees, and a 10% gross margin. This guard covers known direct costs only; shared overhead is additional. The proposed starting rate remains **$2.99 per 2 GB per month**. It is a proposal, not an activated Stripe Price. The recurring amount must be disclosed and affirmatively accepted before Checkout. The 10% requirement is a minimum gross margin after attributable costs, not a 10% markup; use:
+The approved recurring customer price is **$0.76 per 2 GB block per month**, including the first 2 GB once an account moves from the free allowance to a paid subscription. The non-paying account retains its included 2 GB free allowance.
 
-`customer price = attributable cost / 0.90`
+The application requires the configured Stripe Price to be an active fixed USD monthly Price with a unit amount of exactly **76 cents**. A different unit amount is rejected. The application calculates the full monthly total as:
 
-For Stripe card subscriptions, include both the 2.9% + $0.30 Payments fee and the 0.7% Billing fee in attributable costs. Do not finalize the price until shared Worker/D1/email/archive usage and the actual R2 account free-tier balance are measured.
+`$0.76 × number of approved 2 GB blocks`
+
+Checkout creates one subscription line item whose quantity is the full block count. An increase updates that quantity only after the customer explicitly consents to the new total; the added allocation becomes usable only after the next monthly invoice is confirmed paid. The $0.30 fixed Stripe card fee applies once to the combined monthly payment, not once per block.
+
+The code's minimum-price guard now uses the working $0.10 Cloudflare allocation plus the $0.30 fixed card fee, with 3.6% combined variable Stripe fees and a 10% minimum gross margin. This produces a $0.47 per-block minimum. The configured $0.76 price is above that guard. The $0.10 Cloudflare amount is an internal planning estimate and must be reconciled against actual account usage.
+
+**Not yet configured:** Create an active Stripe recurring Price for $0.76 USD/month per unit, then set `STRIPE_HOSTED_STORAGE_PRICE_ID` to its Price ID in the appropriate environment. The dedicated hosted-storage webhook secret and Billing Portal configuration must also be set up and tested. This code change does not create a Stripe Price, configure Stripe, enable Production billing, or charge customers.
 
 ## Release gates still required
 

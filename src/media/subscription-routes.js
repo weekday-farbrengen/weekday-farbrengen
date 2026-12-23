@@ -2,6 +2,7 @@ import { SESSION_COOKIE_NAME, hashOpaqueToken } from "./foundation.js";
 import {
   HOSTED_STORAGE_BLOCK_BYTES,
   HOSTED_STORAGE_CONSENT_VERSION,
+  HOSTED_STORAGE_UNIT_PRICE_CENTS,
   calculateHostedStorageAmount,
   minimumPriceForGrossMargin,
   storageBlocksForAllocation
@@ -85,9 +86,15 @@ async function loadMonthlyPrice(env, fetchImpl) {
       price.recurring?.interval !== "month" || (price.recurring?.interval_count !== undefined && price.recurring.interval_count !== 1) || price.recurring?.usage_type === "metered" || price.billing_scheme === "tiered" || price.transform_quantity) {
     throw new Error("Hosted-storage Price must be an active fixed monthly USD Stripe Price.");
   }
-  const minimumDirectPriceCents = minimumPriceForGrossMargin({ fixedCostsCents: 34 });
+  // Internal planning allocation: $0.10 Cloudflare per 2 GB block plus Stripe's
+  // $0.30 fixed domestic-card fee. The 3.6% variable Stripe fees are handled
+  // by minimumPriceForGrossMargin. This remains an estimate, not a live bill.
+  const minimumDirectPriceCents = minimumPriceForGrossMargin({ fixedCostsCents: 40 });
   if (price.unit_amount < minimumDirectPriceCents) {
-    throw new Error("The configured hosted-storage Price is below the $0.40 minimum direct-cost price required for a 10% gross margin. Shared overhead is additional.");
+    throw new Error("The configured hosted-storage Price is below the $0.47 minimum based on the current Cloudflare allocation and Stripe fixed fee, with a 10% gross margin.");
+  }
+  if (price.unit_amount !== HOSTED_STORAGE_UNIT_PRICE_CENTS) {
+    throw new Error("The hosted-storage monthly Price must be exactly $0.76 per 2 GB block.");
   }
   return { priceId, unitAmountCents: price.unit_amount };
 }

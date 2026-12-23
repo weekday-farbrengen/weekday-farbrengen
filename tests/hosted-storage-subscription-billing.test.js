@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   HOSTED_STORAGE_BLOCK_BYTES,
   HOSTED_STORAGE_CONSENT_VERSION,
+  HOSTED_STORAGE_UNIT_PRICE_CENTS,
   HOSTED_STORAGE_GRACE_DAYS,
   storageBlocksForAllocation,
   calculateHostedStorageAmount,
@@ -22,16 +23,19 @@ test("hosted storage is sold in exact decimal 2 GB blocks", () => {
 });
 
 test("paid subscription charges for the first block and every approved increment", () => {
-  assert.deepEqual(calculateHostedStorageAmount({ unitAmountCents: 299, storageBlocks: 1 }), {
-    unitAmountCents: 299, storageBlocks: 1, totalAmountCents: 299, currency: "usd", interval: "month"
+  assert.equal(HOSTED_STORAGE_UNIT_PRICE_CENTS, 76);
+  assert.deepEqual(calculateHostedStorageAmount({ unitAmountCents: HOSTED_STORAGE_UNIT_PRICE_CENTS, storageBlocks: 1 }), {
+    unitAmountCents: 76, storageBlocks: 1, totalAmountCents: 76, currency: "usd", interval: "month"
   });
-  assert.equal(calculateHostedStorageAmount({ unitAmountCents: 299, storageBlocks: 4 }).totalAmountCents, 1196);
+  assert.equal(calculateHostedStorageAmount({ unitAmountCents: HOSTED_STORAGE_UNIT_PRICE_CENTS, storageBlocks: 2 }).totalAmountCents, 152);
+  assert.equal(calculateHostedStorageAmount({ unitAmountCents: HOSTED_STORAGE_UNIT_PRICE_CENTS, storageBlocks: 3 }).totalAmountCents, 228);
+  assert.equal(calculateHostedStorageAmount({ unitAmountCents: HOSTED_STORAGE_UNIT_PRICE_CENTS, storageBlocks: 4 }).totalAmountCents, 304);
 });
 
 test("minimum price calculation preserves 10 percent gross margin after percent and fixed fees", () => {
-  // 3.6% combined Stripe Payments + Billing fees; 30 cents fixed card fee
-  // plus 3 cents direct R2 storage = 33 cents fixed cost.
-  assert.equal(minimumPriceForGrossMargin({ fixedCostsCents: 33, percentFeesBps: 360, marginBps: 1000 }), 39);
+  // 3.6% combined Stripe Payments + Billing fees; $0.10 Cloudflare
+  // allocation plus Stripe's $0.30 fixed card fee = 40 cents fixed cost.
+  assert.equal(minimumPriceForGrossMargin({ fixedCostsCents: 40, percentFeesBps: 360, marginBps: 1000 }), 47);
   assert.throws(() => minimumPriceForGrossMargin({ fixedCostsCents: 10, percentFeesBps: 9000, marginBps: 1000 }));
 });
 
@@ -67,5 +71,5 @@ test("active media cannot be deleted until every archive object is verified and 
 });
 
 test("consent version is explicit and stable", () => {
-  assert.equal(HOSTED_STORAGE_CONSENT_VERSION, "2026-12-23-v1");
+  assert.equal(HOSTED_STORAGE_CONSENT_VERSION, "2026-12-23-v2");
 });
