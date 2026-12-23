@@ -55,7 +55,7 @@ test('suggestion migration and review endpoints are implemented',()=>{
  assert.ok(source.includes('/api/admin/content-suggestions'));
  assert.ok(source.includes("status='converted'"));
 });
-test('direct resource relationship binds sort order before resource ID',()=>{
+test('admin suggestions queue has no arbitrary record cap',()=>{\n const source=readFileSync(new URL('../src/content.js',import.meta.url),'utf8');\n const query=source.match(/SELECT \\* FROM content_suggestions ORDER BY[^']*/);\n assert.ok(query);\n assert.doesNotMatch(query[0],/LIMIT/i);\n});\ntest('direct resource relationship binds sort order before resource ID',()=>{
  const source=readFileSync(new URL('../src/content.js',import.meta.url),'utf8');
  assert.ok(source.includes('.bind(id,i,resourceIds[i])'));
 });
