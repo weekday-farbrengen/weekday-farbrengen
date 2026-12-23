@@ -26,7 +26,7 @@ async function getReport(db,month){
  const manualRevenue=entries.filter(x=>x.entry_kind==='revenue').reduce((s,x)=>s+Number(x.amount_cents),0);
  const adjustments=entries.filter(x=>x.entry_kind==='adjustment').reduce((s,x)=>s+Number(x.amount_cents),0);
  const stripeGross=Number(paymentsResult?.gross_cents||0),stripeNet=stripeGross-Number(refundsResult?.refunded_cents||0),minutes=Number(broadcastResult?.live_minutes||0),charges=Number(paymentsResult?.successful_charges||0);
- const providerEstimate=minutes*(guard.mux_live_input_cents_per_minute+guard.realtimekit_export_cents_per_minute+guard.realtimekit_participant_cents_per_minute);
+ const providerEstimate=minutes*(guard.mux_live_input_cents_per_minute+guard.realtimekit_export_cents_per_minute+guard.realtimekit_participant_cents_per_minute+guard.mux_delivery_cents_per_viewer_minute);
  const stripeEstimate=Math.max(0,stripeGross)*(guard.stripe_percent_fee/100)+charges*guard.stripe_fixed_fee_cents_per_charge;
  const livestreamRevenue=stripeNet;
  const revenue=livestreamRevenue+manualRevenue;
