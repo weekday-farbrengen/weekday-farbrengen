@@ -75,7 +75,7 @@ test("YouTube publication requests require explicit consent before creating a qu
     request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "POST",
       { Cookie: "__Host-wf_media_session=" + token },
       { title: "Public farbrengen", playlistTitle: "My Farbrengen Recordings", confirmPublicCopy: false }),
-    env, json
+    env, json, body: async req => req.json()
   });
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /confirm/i);
