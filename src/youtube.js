@@ -196,7 +196,7 @@ async function youtubeStatus({ env, json }) {
     channel: row ? { id: row.channel_id, title: row.channel_title, connectedAt: row.connected_at } : null });
 }
 
-async function requestPublication({ request, env, json, notifyAdmin = async () => {} }) {
+async function requestPublication({ request, env, json, notifyAdmin = async () => {}, body }) {
   if (!featureEnabled(env)) return json({ error: "YouTube publishing is not enabled on this environment." }, 503);
   if (!await env.DB.prepare("SELECT id FROM youtube_channel_connection WHERE id='primary'").first()) {
     return json({ error: "The official YouTube channel is not connected yet." }, 503);
@@ -213,7 +213,7 @@ async function requestPublication({ request, env, json, notifyAdmin = async () =
     return json({ error: "Only your completed public video recordings can be submitted." }, 404);
   }
   let data = {};
-  try { data = await request.json(); } catch { return json({ error: "Send a valid JSON request." }, 400); }
+  try { data = await body(request); } catch { return json({ error: "Send a valid JSON request." }, 400); }
   const title = String(data.title || item.display_name).trim();
   const description = String(data.description || "").trim();
   const playlistTitleInput = String(data.playlistTitle || "").trim();
@@ -274,6 +274,9 @@ async function reviewPublication({ request, env, json, body, sendEmail }) {
     "JOIN media_items mi ON mi.id=p.media_item_id AND mi.account_id=p.account_id WHERE p.id=?"
   ).bind(match[1]).first();
   if (!row || row.status !== "pending_review") return json({ error: "Pending YouTube publication request not found." }, 404);
+  if (data.status === "approved" && !featureEnabled(env)) {
+    return json({ error: "Enable YouTube publishing on this environment before approving uploads." }, 503);
+  }
   if (data.status === "approved" && !await env.DB.prepare("SELECT id FROM youtube_channel_connection WHERE id='primary'").first()) {
     return json({ error: "Connect the official YouTube channel before approving publication requests." }, 503);
   }
@@ -314,7 +317,7 @@ async function youtubeJson(response) {
   if (!response.ok) {
     const code = data.error?.errors?.[0]?.reason || data.error?.status || "youtube_http_" + response.status;
     throw youtubeError(String(code).slice(0, 100), "YouTube API request failed (" + response.status + ").",
-      response.status === 408 || response.status === 429 || response.status >= 500);
+      response.status === 401 || response.status === 408 || response.status === 429 || response.status >= 500 || ["quotaExceeded","dailyLimitExceeded","rateLimitExceeded"].includes(code));
   }
   return data;
 }
@@ -442,7 +445,7 @@ async function uploadYouTubeChunk(env, job, accessToken, uploadUrl) {
     const match = range.match(/bytes=0-(\d+)/i);
     const confirmed = match ? Number(match[1]) + 1 : end + 1;
     await env.DB.prepare(
-      "UPDATE youtube_publications SET bytes_uploaded=?,attempt_count=attempt_count+1,updated_at=? WHERE id=?"
+      "UPDATE youtube_publications SET bytes_uploaded=?,updated_at=? WHERE id=?"
     ).bind(confirmed, new Date().toISOString(), job.id).run();
     return;
   }
