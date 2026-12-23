@@ -258,6 +258,7 @@ async function cleanupCancelingUpload(env, row, nowIso) {
   }
   const finalStatus = row.expires_at <= nowIso ? "expired" : "canceled";
   const action = finalStatus === "expired" ? "upload.reservation.expired" : "upload.canceled";
+  const actorType = finalStatus === "expired" ? "system" : "account";
   const results = await env.DB.batch([
     env.DB.prepare(
       "UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading' " +
@@ -269,8 +270,8 @@ async function cleanupCancelingUpload(env, row, nowIso) {
     ).bind(finalStatus, nowIso, row.reservation_id, row.account_id, row.media_item_id, row.account_id),
     env.DB.prepare(
       "INSERT INTO media_audit_log(id,account_id,actor_type,action,target_type,target_id,outcome,metadata_json,created_at) " +
-      "SELECT ?,?,'account',?,'media_item',?,'success','{}',? WHERE changes()=1"
-    ).bind(crypto.randomUUID(), row.account_id, action, row.media_item_id, nowIso),
+      "SELECT ?,?,?,?,'media_item',?,'success','{}',? WHERE changes()=1"
+    ).bind(crypto.randomUUID(), row.account_id, actorType, action, row.media_item_id, nowIso),
     env.DB.prepare(
       "DELETE FROM media_upload_parts WHERE reservation_id=? AND EXISTS(" +
       "SELECT 1 FROM media_upload_reservations WHERE id=? AND status IN ('canceled','expired'))"
@@ -529,7 +530,6 @@ export async function purgeExpiredUploadReservations(env) {
     "WHERE ((r.status='active' AND r.expires_at<=?) OR r.status='canceling') AND i.status='uploading' " +
     "ORDER BY r.expires_at LIMIT 100"
   ).bind(nowIso).all();
-  let cleanedCount = 0;
   for (const row of results) {
     if (row.reservation_status === "active") {
       const claimed = await env.DB.prepare(
@@ -537,7 +537,7 @@ export async function purgeExpiredUploadReservations(env) {
       ).bind(nowIso, row.reservation_id, nowIso).run();
       if (claimed?.meta?.changes !== 1) continue;
     }
-    if (await cleanupCancelingUpload(env, row, nowIso)) cleanedCount++;
+    await cleanupCancelingUpload(env, row, nowIso);
   }
-  return cleanedCount;
+  return results.length;
 }
