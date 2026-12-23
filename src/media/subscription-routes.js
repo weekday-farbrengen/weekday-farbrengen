@@ -82,7 +82,7 @@ async function loadMonthlyPrice(env, fetchImpl) {
   const price = await stripeRequest({ env, path: "/prices/" + encodeURIComponent(priceId), method: "GET", fetchImpl });
   if (price.id !== priceId || price.active !== true || price.currency !== "usd" ||
       !Number.isSafeInteger(price.unit_amount) || price.unit_amount < 1 ||
-      price.recurring?.interval !== "month" || (price.recurring?.interval_count !== undefined && price.recurring.interval_count !== 1) || price.recurring?.usage_type === "metered") {
+      price.recurring?.interval !== "month" || (price.recurring?.interval_count !== undefined && price.recurring.interval_count !== 1) || price.recurring?.usage_type === "metered" || price.billing_scheme === "tiered" || price.transform_quantity) {
     throw new Error("Hosted-storage Price must be an active fixed monthly USD Stripe Price.");
   }
   const minimumDirectPriceCents = minimumPriceForGrossMargin({ fixedCostsCents: 34 });
