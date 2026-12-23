@@ -104,7 +104,7 @@ async function quote(env, accountId, nowIso, fetchImpl) {
 
 /** Separate recurring hosted-storage subscription endpoints. No livestream billing records are used. */
 export async function handleHostedStorageSubscriptionRoute({
-  request, env, json, fetchImpl = fetch, nowMs = Date.now()
+  request, env, json, sendEmail, fetchImpl = fetch, nowMs = Date.now()
 }) {
   const url = new URL(request.url);
   const isQuote = url.pathname === "/api/media/billing/quote" && request.method === "GET";
@@ -375,7 +375,14 @@ export async function handleHostedStorageSubscriptionRoute({
         "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
         "VALUES(?,?,?, ?,?,'scheduled',?,?)"
       ).bind(crypto.randomUUID(), account.id, row.id, nowIso, graceUntil, nowIso, nowIso).run();
-      return json({ canceled: true, graceUntil });
+      let notificationSent = false;
+      if (sendEmail) {
+        notificationSent = await sendEmail(env, account.email_normalized, "Your Weekday Farbrengen hosted-storage subscription was canceled",
+          "Your recurring hosted-storage billing has stopped. Your recordings remain available during the 90-day grace period. The current archive deadline is " +
+          graceUntil + ". On day 88 we will create an archive copy, on day 89 verify it, and on day 90 remove active copies only if every archive object passes verification. " +
+          "If any verification or deletion step fails, your active recordings will be retained and an administrator alerted.\n\nWeekday Farbrengen");
+      }
+      return json({ canceled: true, graceUntil, notificationSent });
     } catch {
       return json({ error: "Cancellation could not be confirmed. No archive or deletion was started." }, 502);
     }
