@@ -83,12 +83,18 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
     if (!customer || customer.stripe_customer_id !== customerId) return { ignored: true };
     const result = await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?,updated_at=? " +
-      "WHERE id=? AND account_id=? AND checkout_session_id=? AND status='checkout_pending'"
+      "WHERE id=? AND account_id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?)"
     ).bind(subscriptionId, ["paid","no_payment_required"].includes(object.payment_status) ? "active" : "incomplete", nowIso, localId, accountId, object.id).run();
     if (Number(result.meta?.changes || 0) !== 1) {
       const existing = await env.DB.prepare("SELECT id,stripe_subscription_id FROM media_storage_subscriptions WHERE id=? AND account_id=?")
         .bind(localId, accountId).first();
       if (!existing || existing.stripe_subscription_id !== subscriptionId) return { retry: true, reason: "checkout_record_not_found" };
+    }
+    if (typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
+      await env.DB.prepare(
+        "UPDATE media_storage_billing_consents SET checkout_session_id=?,revoked_at=NULL " +
+        "WHERE id=? AND account_id=? AND stripe_customer_id=?"
+      ).bind(object.id, object.metadata.consent_id, accountId, customerId).run();
     }
     return { processed: true, subscriptionId };
   }
@@ -152,8 +158,13 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
     if (!SAFE_ID.test(localId || "")) return { ignored: true };
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status='incomplete_expired',updated_at=? " +
-      "WHERE id=? AND status='checkout_pending' AND checkout_session_id=?"
+      "WHERE id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?)"
     ).bind(nowIso, localId, object.id).run();
+    if (typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
+      await env.DB.prepare(
+        "UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL"
+      ).bind(nowIso, object.metadata.consent_id, object.metadata.weekday_farbrengen_account_id).run();
+    }
     return { processed: true, status: "incomplete_expired" };
   }
   return { ignored: true };
