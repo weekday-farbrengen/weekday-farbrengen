@@ -102,14 +102,15 @@ async function refreshUploadQuota(){
 async function checkSelectedFile(file){
   const generation=++quotaCheckGeneration;
   selectedResumeUpload=null;
-  if(!file){uploadStatus.textContent="";uploadButton.disabled=false;if(uploadCancelButton)uploadCancelButton.hidden=true;return}
+  if(uploadCancelButton)uploadCancelButton.hidden=true;
+  if(!file){uploadStatus.textContent="";uploadButton.disabled=false;return}
   if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 10 GB.";uploadButton.disabled=true;return}
   uploadButton.disabled=true;
   uploadStatus.textContent="Checking for an unfinished upload before checking available storage…";
   try{
     const active=await mediaApi("/api/media/uploads/active",{method:"GET",headers:{}});
     if(generation!==quotaCheckGeneration)return;
-    const matches=(active.uploads||[]).filter(item=>item.fileName===file.name&&item.contentType===file.type.toLowerCase()&&item.sizeBytes===file.size&&Date.parse(item.reservationExpiresAt)>Date.now());
+    const matches=(active.uploads||[]).filter(item=>item.fileName===file.name&&item.contentType===file.type.toLowerCase()&&item.sizeBytes===file.size&&(item.status==="canceling"||Date.parse(item.reservationExpiresAt)>Date.now()));
     if(matches.length){
       selectedResumeUpload=matches[0];
       if(uploadCancelButton)uploadCancelButton.hidden=false;
