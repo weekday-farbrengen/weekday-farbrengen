@@ -313,6 +313,7 @@ const billingRefresh=document.getElementById("media-billing-refresh");
 const billingCheckout=document.getElementById("media-billing-checkout");
 const billingUpgrade=document.getElementById("media-billing-upgrade");
 const billingCancel=document.getElementById("media-billing-cancel");
+const billingPortal=document.getElementById("media-billing-portal");
 const billingMessage=document.getElementById("media-billing-message");
 let latestBillingQuote=null;
 let latestBillingSubscription=null;
@@ -330,6 +331,7 @@ async function loadBilling(){
   billingCheckout.hidden=true;
   billingUpgrade.hidden=true;
   billingCancel.hidden=true;
+  billingPortal.hidden=true;
   latestBillingQuote=null;
   latestBillingSubscription=null;
   try{
@@ -347,6 +349,7 @@ async function loadBilling(){
         billingMessage.textContent="Recurring billing has stopped. Your recordings are retained during the 90-day grace period while the archive is prepared and verified.";
       }
       if(["active","trialing","past_due","unpaid","paused"].includes(s.status))billingCancel.hidden=false;
+      if(["active","trialing","past_due","unpaid","paused"].includes(s.status))billingPortal.hidden=false;
     }else{
       billingCurrent.textContent="No paid hosted-storage subscription. Your account has the included 2 GB allowance; approved additional capacity is included in the paid allocation when you subscribe.";
     }
@@ -421,4 +424,14 @@ billingCancel?.addEventListener("click",async()=>{
     await loadBilling();
   }catch(error){billingMessage.textContent=error.message}
   finally{billingCancel.disabled=false}
+});
+
+billingPortal?.addEventListener("click",async()=>{
+  billingPortal.disabled=true;
+  billingMessage.textContent="Opening Stripe's secure billing portal…";
+  try{
+    const result=await mediaApi("/api/media/billing/portal",{method:"POST",body:JSON.stringify({})});
+    location.assign(result.portalUrl);
+  }catch(error){billingMessage.textContent=error.message}
+  finally{billingPortal.disabled=false}
 });
