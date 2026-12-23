@@ -1,6 +1,9 @@
 import { hostedStorageArchivePhase, mayDeleteActiveMedia } from "./subscription-billing.js";
+import { StreamingSha256 } from "./sha256-stream.js";
 
 const MAX_OBJECTS_PER_RUN = 8;
+const MAX_VERIFY_PARTS_PER_RUN = 4;
+const VERIFY_CHUNK_BYTES = 32 * 1024 * 1024;
 const ARCHIVE_PREFIX = "archives/hosted-media";
 
 function sha256Hex(bytes) {
@@ -132,31 +135,99 @@ async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
   return false;
 }
 
-async function verifyPartManifest(env, row, item, archiveObject) {
+async function verifyPartManifest(env, row, item, nowIso) {
   const { results: parts = [] } = await env.DB.prepare(
     "SELECT part_number,size_bytes,sha256 FROM media_upload_parts WHERE media_item_id=? AND account_id=? ORDER BY part_number"
   ).bind(item.id, item.account_id).all();
   if (!parts.length || parts.some((part, index) => part.part_number !== index + 1 ||
-      !Number.isSafeInteger(part.size_bytes) || part.size_bytes < 1 || part.size_bytes > 33554432 ||
-      !/^[a-f0-9]{64}$/.test(part.sha256 || ""))) return false;
+      !Number.isSafeInteger(part.size_bytes) || part.size_bytes < 1 || part.size_bytes > VERIFY_CHUNK_BYTES ||
+      !/^[a-f0-9]{64}$/.test(part.sha256 || ""))) return "failed";
   const totalBytes = parts.reduce((sum, part) => sum + part.size_bytes, 0);
-  if (totalBytes !== item.size_bytes) return false;
+  if (totalBytes !== item.size_bytes) return "failed";
   const manifestText = ["sha256-part-manifest-v1"].concat(parts.map(part =>
     String(part.part_number) + ":" + String(part.size_bytes) + ":" + part.sha256
   )).join("\n");
-  if (await sha256Hex(new TextEncoder().encode(manifestText)) !== item.sha256) return false;
+  if (await sha256Hex(new TextEncoder().encode(manifestText)) !== item.sha256) return "failed";
 
-  let offset = 0;
-  for (const part of parts) {
+  let offset = Number(row.verification_offset || 0);
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > totalBytes) return "failed";
+  let cumulative = 0, index = 0;
+  while (index < parts.length && cumulative < offset) {
+    cumulative += parts[index].size_bytes;
+    index++;
+  }
+  if (cumulative !== offset) return "failed";
+
+  let checked = 0;
+  while (index < parts.length && checked < MAX_VERIFY_PARTS_PER_RUN) {
+    const part = parts[index];
     const object = await env.MEDIA_BUCKET.get(row.archive_object_key, {
       range: { offset, length: part.size_bytes }
     });
-    if (!object) return false;
-    const bytes = await object.arrayBuffer();
-    if (bytes.byteLength !== part.size_bytes || await sha256Hex(bytes) !== part.sha256) return false;
+    if (!object) return "failed";
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    if (bytes.byteLength !== part.size_bytes || await sha256Hex(bytes) !== part.sha256) return "failed";
     offset += part.size_bytes;
+    index++;
+    checked++;
   }
-  return true;
+  if (offset < totalBytes) {
+    await env.DB.prepare(
+      "UPDATE media_archive_objects SET verification_offset=?,last_error_code=NULL WHERE id=? AND status='copied'"
+    ).bind(offset, row.id).run();
+    return "progress";
+  }
+  return "verified";
+}
+
+function restoreStreamingHasher(snapshot) {
+  const hasher = new StreamingSha256();
+  if (!snapshot) return hasher;
+  const state = JSON.parse(snapshot);
+  if (!Array.isArray(state.state) || state.state.length !== 8 ||
+      !Array.isArray(state.buffer) || state.buffer.length !== 64 ||
+      !Number.isSafeInteger(state.bufferLength) || state.bufferLength < 0 || state.bufferLength > 63 ||
+      typeof state.bytesHashed !== "string" || !/^\d+$/.test(state.bytesHashed)) {
+    throw new Error("invalid_sha256_checkpoint");
+  }
+  hasher.state = Uint32Array.from(state.state);
+  hasher.buffer = Uint8Array.from(state.buffer);
+  hasher.bufferLength = state.bufferLength;
+  hasher.bytesHashed = BigInt(state.bytesHashed);
+  return hasher;
+}
+
+function saveStreamingHasher(hasher) {
+  return JSON.stringify({
+    state: Array.from(hasher.state),
+    buffer: Array.from(hasher.buffer),
+    bufferLength: hasher.bufferLength,
+    bytesHashed: hasher.bytesHashed.toString()
+  });
+}
+
+async function verifyFullFile(env, row, item) {
+  const hasher = restoreStreamingHasher(row.verification_state_json);
+  let offset = Number(row.verification_offset || 0);
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > item.size_bytes ||
+      hasher.bytesHashed !== BigInt(offset)) return "failed";
+  let chunks = 0;
+  while (offset < item.size_bytes && chunks < MAX_VERIFY_PARTS_PER_RUN) {
+    const length = Math.min(VERIFY_CHUNK_BYTES, item.size_bytes - offset);
+    const object = await env.MEDIA_BUCKET.get(row.archive_object_key, { range: { offset, length } });
+    if (!object) return "failed";
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    if (bytes.byteLength !== length) return "failed";
+    hasher.update(bytes);
+    offset += bytes.byteLength;
+    chunks++;
+  }
+  if (offset === item.size_bytes) return hasher.digest() === item.sha256 ? "verified" : "failed";
+  await env.DB.prepare(
+    "UPDATE media_archive_objects SET verification_offset=?,verification_state_json=?,last_error_code=NULL " +
+    "WHERE id=? AND status='copied'"
+  ).bind(offset, saveStreamingHasher(hasher), row.id).run();
+  return "progress";
 }
 
 async function verifyArchiveObject(env, row, nowIso, notifyAdmin) {
@@ -165,7 +236,7 @@ async function verifyArchiveObject(env, row, nowIso, notifyAdmin) {
   ).bind(row.media_item_id, row.account_id).first();
   if (!item) {
     await recordFailure(env, { id: row.job_id, account_id: row.account_id }, row, "media_item_missing", notifyAdmin);
-    return false;
+    return "failed";
   }
   const [source, archive] = await Promise.all([
     env.MEDIA_BUCKET.head(row.source_object_key),
@@ -173,30 +244,32 @@ async function verifyArchiveObject(env, row, nowIso, notifyAdmin) {
   ]);
   if (!source || !archive || source.size !== item.size_bytes || archive.size !== item.size_bytes) {
     await recordFailure(env, { id: row.job_id, account_id: row.account_id }, row, "archive_object_integrity_mismatch", notifyAdmin);
-    return false;
+    return "failed";
   }
 
-  let verified = false;
-  if (item.checksum_type === "sha256-part-manifest-v1") {
-    verified = await verifyPartManifest(env, row, item, archive);
-  } else if (item.checksum_type === "sha256-full-file-v1" && item.size_bytes <= 33554432) {
-    const object = await env.MEDIA_BUCKET.get(row.archive_object_key);
-    if (object) {
-      const bytes = await object.arrayBuffer();
-      verified = bytes.byteLength === item.size_bytes && await sha256Hex(bytes) === item.sha256;
+  let result = "failed";
+  try {
+    if (item.checksum_type === "sha256-part-manifest-v1") {
+      result = await verifyPartManifest(env, row, item, nowIso);
+    } else if (item.checksum_type === "sha256-full-file-v1" && /^[a-f0-9]{64}$/.test(item.sha256 || "")) {
+      result = await verifyFullFile(env, row, item);
     }
-  }
-  if (!verified) {
+  } catch (error) {
     await recordFailure(env, { id: row.job_id, account_id: row.account_id }, row,
-      item.checksum_type === "sha256-full-file-v1" && item.size_bytes > 33554432
-        ? "full_file_checksum_too_large_for_safe_worker_verification"
-        : "archive_sha256_verification_failed", notifyAdmin);
-    return false;
+      String(error?.message || "archive_checksum_error").slice(0, 80), notifyAdmin);
+    return "failed";
   }
-  await env.DB.prepare(
-    "UPDATE media_archive_objects SET status='verified',verified_at=?,last_error_code=NULL WHERE id=? AND status='copied'"
-  ).bind(nowIso, row.id).run();
-  return true;
+  if (result === "failed") {
+    await recordFailure(env, { id: row.job_id, account_id: row.account_id }, row, "archive_sha256_verification_failed", notifyAdmin);
+    return "failed";
+  }
+  if (result === "verified") {
+    await env.DB.prepare(
+      "UPDATE media_archive_objects SET status='verified',verified_at=?,verification_state_json=NULL,last_error_code=NULL " +
+      "WHERE id=? AND status='copied'"
+    ).bind(nowIso, row.id).run();
+  }
+  return result;
 }
 
 async function verifyCopiedObjects(env, job, nowIso, notifyAdmin) {
@@ -204,7 +277,8 @@ async function verifyCopiedObjects(env, job, nowIso, notifyAdmin) {
     "SELECT * FROM media_archive_objects WHERE job_id=? AND status='copied' ORDER BY id LIMIT ?"
   ).bind(job.id, MAX_OBJECTS_PER_RUN).all();
   for (const row of rows) {
-    if (!await verifyArchiveObject(env, row, nowIso, notifyAdmin)) return false;
+    const result = await verifyArchiveObject(env, row, nowIso, notifyAdmin);
+    if (result === "failed" || result === "progress") return false;
   }
   const state = await env.DB.prepare(
     "SELECT COUNT(*) AS total,SUM(CASE WHEN status='verified' THEN 1 ELSE 0 END) AS verified," +
