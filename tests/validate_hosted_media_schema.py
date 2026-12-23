@@ -11,6 +11,7 @@ db.executescript((root / "migrations/0031_media_multipart_uploads.sql").read_tex
 db.executescript((root / "migrations/0032_media_upload_part_checksums.sql").read_text())
 db.executescript((root / "migrations/0034_media_upload_cancellation.sql").read_text())
 db.executescript((root / "migrations/0035_public_media_view_counts.sql").read_text())
+db.executescript((root / "migrations/0036_youtube_publishing.sql").read_text())
 
 now = "2026-12-20T12:00:00.000Z"
 db.execute(
@@ -176,6 +177,51 @@ assert db.execute("SELECT public_view_count FROM media_items WHERE id='item_a'")
 assert db.execute("SELECT COUNT(*) FROM media_public_views WHERE media_item_id='item_a'").fetchone()[0] == 1
 
 
+# YouTube publishing requires an explicit owner request and stores one playlist per account.
+db.execute(
+    "INSERT INTO youtube_user_playlists(account_id,playlist_id,title,created_at,updated_at) VALUES(?,?,?,?,?)",
+    ("acct_a", None, "My Farbrengen Recordings", now, now),
+)
+db.execute(
+    """INSERT INTO youtube_publications
+       (id,account_id,media_item_id,status,title,description,playlist_title,consent_version,consented_at,requested_at,created_at,updated_at)
+       VALUES(?,?,?,'pending_review',?,?,?,?,?,?,?,?)""",
+    ("youtube_pub_a", "acct_a", "item_a", "Public farbrengen recording", "",
+     "My Farbrengen Recordings", "2026-12-23-v1", now, now, now, now),
+)
+assert db.execute("SELECT status FROM youtube_publications WHERE id='youtube_pub_a'").fetchone()[0] == "pending_review"
+try:
+    db.execute(
+        """INSERT INTO youtube_publications
+           (id,account_id,media_item_id,status,title,description,playlist_title,consent_version,consented_at,requested_at,created_at,updated_at)
+           VALUES(?,?,?,'published',?,?,?,?,?,?,?,?)""",
+        ("youtube_pub_dup", "acct_a", "item_a", "Duplicate", "", "My Farbrengen Recordings",
+         "2026-12-23-v1", now, now, now, now),
+    )
+    raise AssertionError("duplicate publication for one recording unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+try:
+    db.execute(
+        """INSERT INTO youtube_publications
+           (id,account_id,media_item_id,status,title,description,playlist_title,consent_version,consented_at,requested_at,created_at,updated_at)
+           VALUES(?,?,?,'unknown',?,?,?,?,?,?,?,?)""",
+        ("youtube_pub_bad", "acct_a", "item_b", "Invalid status", "", "My Farbrengen Recordings",
+         "2026-12-23-v1", now, now, now, now),
+    )
+    raise AssertionError("invalid YouTube publication status unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
+db.execute(
+    "INSERT INTO youtube_oauth_states(state_hash,expires_at,created_at) VALUES(?,?,?)",
+    ("c" * 64, "2026-12-20T12:10:00.000Z", now),
+)
+assert db.execute("SELECT COUNT(*) FROM youtube_oauth_states").fetchone()[0] == 1
+db.execute(
+    "INSERT INTO youtube_worker_lock(id,lease_token,lease_until) VALUES('primary','lease','2026-12-20T12:05:00.000Z')"
+)
+assert db.execute("SELECT lease_token FROM youtube_worker_lock WHERE id='primary'").fetchone()[0] == "lease"
+
 # A cancellation awaiting storage confirmation must continue reserving its bytes,
 # even after the original upload TTL has elapsed.
 db.execute(
@@ -212,7 +258,7 @@ except sqlite3.IntegrityError:
 
 # Deleting an account cascades private metadata and reservations.
 db.execute("DELETE FROM media_accounts WHERE id='acct_a'")
-for table in ("media_items", "media_upload_reservations", "media_upload_parts", "media_public_views"):
+for table in ("media_items", "media_upload_reservations", "media_upload_parts", "media_public_views", "youtube_user_playlists", "youtube_publications"):
     assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 print("Hosted media upload schema checks passed.")
