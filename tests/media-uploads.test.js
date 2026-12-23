@@ -81,6 +81,15 @@ test("upload intent requires authentication and remains disabled until explicitl
   assert.equal(disabled.calls.batches,0);
 });
 
+test("insufficient full-file quota rejects the intent before R2 multipart creation", async () => {
+  const mock=mockEnv({mediaRow:null,batchChanges:0});
+  const oversizedForQuota={...valid,sizeBytes:2147483649};
+  const response=await context("/api/media/uploads/intents",mock.env,{body:oversizedForQuota});
+  assert.equal(response.status,409);
+  assert.equal(mock.calls.created,0);
+  assert.equal(mock.calls.batches,1);
+});
+
 test("an authenticated account cannot upload parts for another account's item", async () => {
   const mock=mockEnv({mediaRow:null});
   const headers=new Headers({cookie:SESSION_COOKIE_NAME+"="+token,"content-length":"1024"});
