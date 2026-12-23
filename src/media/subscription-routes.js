@@ -382,6 +382,12 @@ export async function handleHostedStorageSubscriptionRoute({
           graceUntil + ". On day 88 we will create an archive copy, on day 89 verify it, and on day 90 remove active copies only if every archive object passes verification. " +
           "If any verification or deletion step fails, your active recordings will be retained and an administrator alerted.\n\nWeekday Farbrengen");
       }
+      if (notificationSent) {
+        await env.DB.prepare(
+          "UPDATE media_archive_jobs SET cancellation_notice_at=?,updated_at=? " +
+          "WHERE account_id=? AND subscription_id=? AND grace_started_at=? AND cancellation_notice_at IS NULL"
+        ).bind(nowIso, nowIso, account.id, row.id, nowIso).run();
+      }
       return json({ canceled: true, graceUntil, notificationSent });
     } catch {
       return json({ error: "Cancellation could not be confirmed. No archive or deletion was started." }, 502);
