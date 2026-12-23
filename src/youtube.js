@@ -318,8 +318,10 @@ async function youtubeJson(response) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const code = data.error?.errors?.[0]?.reason || data.error?.status || "youtube_http_" + response.status;
-    throw youtubeError(String(code).slice(0, 100), "YouTube API request failed (" + response.status + ").",
+    const error = youtubeError(String(code).slice(0, 100), "YouTube API request failed (" + response.status + ").",
       response.status === 401 || response.status === 408 || response.status === 429 || response.status >= 500 || ["quotaExceeded","dailyLimitExceeded","rateLimitExceeded"].includes(code));
+    error.httpStatus = response.status;
+    throw error;
   }
   return data;
 }
@@ -526,6 +528,10 @@ async function processOneYouTubePublication(env) {
     await uploadYouTubeChunk(env, { ...job, bytes_uploaded: fresh?.bytes_uploaded || 0 }, accessToken, uploadUrl);
     return true;
   } catch (error) {
+    if (error.httpStatus === 401) {
+      await env.DB.prepare("UPDATE youtube_channel_connection SET access_token_expires_at='1970-01-01T00:00:00.000Z',updated_at=? WHERE id='primary'")
+        .bind(new Date().toISOString()).run();
+    }
     const retryable = error.retryable === true;
     const attempts = Number(job.attempt_count || 0) + 1;
     const delay = Math.min(6 * 60 * 60 * 1000, 60_000 * (2 ** Math.min(attempts, 8)));
