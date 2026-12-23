@@ -338,6 +338,10 @@ export async function handleHostedStorageSubscriptionRoute({
   }
 
   if (isPortal) {
+    const portalConfigurationId = env.STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID;
+    if (!/^bpc_[A-Za-z0-9]+$/.test(portalConfigurationId || "")) {
+      return json({ error: "A dedicated hosted-storage Stripe Billing Portal configuration is not set up yet." }, 503);
+    }
     const customer = await env.DB.prepare(
       "SELECT stripe_customer_id FROM media_storage_billing_customers WHERE account_id=?"
     ).bind(account.id).first();
@@ -346,7 +350,7 @@ export async function handleHostedStorageSubscriptionRoute({
       const session = await stripeRequest({
         env, path: "/billing_portal/sessions", fetchImpl,
         idempotencyKey: "hosted-storage-portal:" + account.id + ":" + Math.floor(nowMs / 60000),
-        params: { customer: customer.stripe_customer_id, return_url: url.origin + "/media-account.html" }
+        params: { customer: customer.stripe_customer_id, configuration: portalConfigurationId, return_url: url.origin + "/media-account.html" }
       });
       if (typeof session.url !== "string" || !session.url.startsWith("https://")) {
         throw new Error("Stripe did not return a valid billing portal URL.");
