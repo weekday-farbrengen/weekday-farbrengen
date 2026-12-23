@@ -227,6 +227,42 @@ async function completeUpload({ request, env, json }) {
   return json({ ok: true, mediaItemId, sizeBytes: object.size, status: "ready" }, 200);
 }
 
+async function listActiveUploads({ request, env, json }) {
+  const nowIso = new Date().toISOString();
+  const account = await authenticatedAccount(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
+  const { results = [] } = await env.DB.prepare(
+    "SELECT i.id AS media_item_id,i.display_name,i.content_type,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.created_at " +
+    "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
+    "WHERE i.account_id=? AND i.status='uploading' AND r.status='active' AND r.expires_at>? " +
+    "ORDER BY r.created_at DESC LIMIT 50"
+  ).bind(account.id, nowIso).all();
+  const uploads = [];
+  for (const row of results) {
+    const { results: parts = [] } = await env.DB.prepare(
+      "SELECT part_number,size_bytes,sha256 FROM media_upload_parts WHERE reservation_id=? AND media_item_id=? AND account_id=? ORDER BY part_number ASC"
+    ).bind(row.reservation_id, row.media_item_id, account.id).all();
+    const partCount = Math.ceil(row.reserved_bytes / MULTIPART_PART_BYTES);
+    uploads.push({
+      mediaItemId: row.media_item_id,
+      fileName: row.display_name,
+      contentType: row.content_type,
+      sizeBytes: row.reserved_bytes,
+      partSizeBytes: MULTIPART_PART_BYTES,
+      partCount,
+      reservationExpiresAt: row.expires_at,
+      createdAt: row.created_at,
+      completedParts: parts.filter(part =>
+        Number.isSafeInteger(part.part_number) && part.part_number >= 1 && part.part_number <= partCount &&
+        part.size_bytes === Math.min(MULTIPART_PART_BYTES, row.reserved_bytes - (part.part_number - 1) * MULTIPART_PART_BYTES) &&
+        typeof part.sha256 === "string" && /^[a-f0-9]{64}$/.test(part.sha256)
+      ).map(part => ({ partNumber: part.part_number, sizeBytes: part.size_bytes, sha256: part.sha256 }))
+    });
+  }
+  return json({ uploads });
+}
+
 async function listMediaItems({ request, env, json }) {
   const nowIso = new Date().toISOString();
   const account = await authenticatedAccount(request, env, nowIso);
@@ -374,6 +410,7 @@ export async function handleMediaUploadRoute(context) {
   if (url.pathname === "/api/media/items" && request.method === "GET") return listMediaItems(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && request.method === "GET") return streamMediaItem(context);
   if (/^\/api\/media\/public\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && ["GET", "HEAD"].includes(request.method)) return streamPublicMediaItem(context);
+  if (url.pathname === "/api/media/uploads/active" && request.method === "GET") return listActiveUploads(context);
   if (url.pathname === "/api/media/uploads/intents" && request.method === "POST") return createUploadIntent(context);
   if (url.pathname === "/api/media/uploads/complete" && request.method === "POST") return completeUpload(context);
   if (/^\/api\/media\/uploads\/[0-9a-f-]{36}\/parts\/\d+$/i.test(url.pathname) && request.method === "PUT") return uploadMediaPart(context);
