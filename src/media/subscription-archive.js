@@ -511,6 +511,12 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
   const nowIso = new Date(nowMs).toISOString();
   let jobs = [];
   try {
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
+      "SELECT lower(hex(randomblob(16))),s.account_id,s.id,s.grace_started_at,s.grace_until,'scheduled',?,? " +
+      "FROM media_storage_subscriptions s WHERE s.status='canceled' AND s.grace_started_at IS NOT NULL " +
+      "AND s.grace_until IS NOT NULL AND NOT EXISTS (SELECT 1 FROM media_archive_jobs j WHERE j.subscription_id=s.id)"
+    ).bind(nowIso, nowIso).run();
     const result = await env.DB.prepare(
       "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded') " +
       "AND (status='superseded' OR cancellation_notice_at IS NULL OR grace_until<=?) ORDER BY grace_until LIMIT 5"
