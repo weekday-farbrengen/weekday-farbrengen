@@ -1,10 +1,10 @@
 import { hostedStorageArchivePhase, mayDeleteActiveMedia } from "./subscription-billing.js";
 import { StreamingSha256 } from "./sha256-stream.js";
 
-const MAX_OBJECTS_PER_RUN = 8;
-const MAX_COPY_PARTS_PER_RUN = 4;
+const MAX_OBJECTS_PER_RUN = 2;
+const MAX_COPY_PARTS_PER_RUN = 1;
 const COPY_PART_BYTES = 32 * 1024 * 1024;
-const MAX_VERIFY_PARTS_PER_RUN = 4;
+const MAX_VERIFY_PARTS_PER_RUN = 1;
 const MAX_VERIFY_FULL_CHUNKS_PER_RUN = 1;
 const VERIFY_CHUNK_BYTES = 32 * 1024 * 1024;
 const ARCHIVE_PREFIX = "archives/hosted-media";
@@ -511,7 +511,7 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
   const nowIso = new Date(nowMs).toISOString();
   const { results: jobs = [] } = await env.DB.prepare(
     "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded') " +
-    "AND (status='superseded' OR cancellation_notice_at IS NULL OR grace_until<=?) ORDER BY grace_until LIMIT 20"
+    "AND (status='superseded' OR cancellation_notice_at IS NULL OR grace_until<=?) ORDER BY grace_until LIMIT 5"
   ).bind(new Date(nowMs + 2 * 24 * 60 * 60 * 1000).toISOString()).all();
   let processed = 0;
   for (const job of jobs) {
