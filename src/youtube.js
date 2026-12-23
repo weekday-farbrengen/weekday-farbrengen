@@ -286,6 +286,9 @@ export async function handleYouTubeRoute(context) {
   if (url.pathname === "/api/admin/youtube/oauth/callback" && request.method === "GET") {
     return completeOAuth({ request, env, fetchImpl: context.fetchImpl || fetch });
   }
+  if (url.pathname.startsWith("/api/admin/") && !await context.admin?.(request, env)) {
+    return context.json({ error: "Admin authorization required." }, 401);
+  }
   if (url.pathname === "/api/admin/youtube/oauth/start" && request.method === "POST") return startOAuth(context);
   if (url.pathname === "/api/admin/youtube/status" && request.method === "GET") return youtubeStatus(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}$/i.test(url.pathname)) return reviewPublication(context);
