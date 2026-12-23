@@ -21,7 +21,7 @@ function makeEnv({ enabled = true, accountSignedIn = true, item = null, items = 
           return {
             first: async () => {
               if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return accountSignedIn ? account : null;
-              if (sql.includes("SELECT MIN(2000000000") || sql.includes("SELECT 2000000000")) return { quota_bytes: 2000000000, used_bytes: 512 };
+              if (sql.includes("AS quota_bytes")) return { quota_bytes: 2000000000, used_bytes: 512 };
               if (sql.includes("FROM media_items WHERE id=? AND account_id=?")) return item;
               return null;
             },
