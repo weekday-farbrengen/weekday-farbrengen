@@ -103,6 +103,12 @@ jobs:
           assert db.execute("SELECT COUNT(*) FROM hachlotos WHERE slug IN ('extra-kitzur-month','extra-kitzur-year') AND published=1").fetchone()[0] == 2
           assert db.execute("SELECT COUNT(*) FROM hachlotos WHERE slug IN ('mivtza-purim','mivtza-chanukah') AND published=1").fetchone()[0] == 2
           assert db.execute("SELECT COUNT(*) FROM hachlotos WHERE slug='tzedakah-box-home' AND published=1").fetchone()[0] == 0
+          assert db.execute("SELECT published FROM hachlotos WHERE slug='extra-tzedakah-erev-shabbos'").fetchone()[0] == 0
+          assert db.execute("SELECT published FROM hachlotos WHERE slug='m20-extra-tzedakah-erev-shabbos'").fetchone()[0] == 1
+          assert db.execute("SELECT published FROM hachlotos WHERE slug='limud-harambam'").fetchone()[0] == 0
+          assert db.execute("SELECT published FROM hachlotos WHERE slug='selected-n2-rambam'").fetchone()[0] == 0
+          assert db.execute("SELECT published FROM hachlotos WHERE slug='selected-n6-shas'").fetchone()[0] == 0
+          assert db.execute("SELECT published FROM hachlotos WHERE slug='selected-m10-learning-pattern'").fetchone()[0] == 0
           assert db.execute('SELECT status FROM content_suggestions WHERE id=?', ('s1',)).fetchone()[0] == 'pending'
           db.execute("INSERT INTO hachlotos(id,slug,title,created_at,updated_at) VALUES(?,?,?,?,?)", ('h1','commitment','Commitment',now,now))
           db.execute("INSERT INTO resource_groups(id,slug,title,created_at,updated_at) VALUES(?,?,?,?,?)", ('g1','learning','Learning',now,now))
