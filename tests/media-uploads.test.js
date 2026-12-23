@@ -369,3 +369,25 @@ test("canceling cleanup does not release quota when multipart initialization has
   assert.equal(calls.batches,0);
   assert.equal(calls.heads,0);
 });
+
+test("canceling cleanup can finish after R2 confirms the multipart upload is already gone", async () => {
+  const calls={batches:0,deleted:[]};
+  const pending={reservation_id:reservationId,account_id:account.id,media_item_id:itemId,
+    multipart_upload_id:"already-aborted-upload",object_key:objectKey,reservation_status:"canceling",
+    expires_at:new Date(Date.now()+60000).toISOString()};
+  const env={
+    DB:{
+      prepare(){return{bind(){return{all:async()=>({results:[pending]})}}}},
+      batch:async statements=>{calls.batches++;return statements.map(()=>({meta:{changes:1}}))}
+    },
+    MEDIA_BUCKET:{
+      resumeMultipartUpload:()=>({abort:async()=>{throw new Error("NoSuchUpload: upload not found")}}),
+      head:async()=>null,
+      delete:async key=>{calls.deleted.push(key)}
+    }
+  };
+  const processed=await purgeExpiredUploadReservations(env);
+  assert.equal(processed,1);
+  assert.equal(calls.batches,1);
+  assert.deepEqual(calls.deleted,[]);
+});
