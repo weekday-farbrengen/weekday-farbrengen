@@ -125,3 +125,13 @@ Not completed by this deployment:
 8. Explicit approval to enable Production hosted uploads and billing.
 
 **Operational rule:** a successful GitHub deployment is not proof that Cloudflare feature behavior, Stripe billing, media playback, or device compatibility has been tested. Update this inventory after every environment, resource, migration, secret-name, deployment, or release-gate change.
+
+## 9. Admin financial cost guard
+
+- Dedicated authenticated Admin Portal page: **Financial cost guard**.
+- Migration `0039_admin_financial_cost_guard.sql` adds the monthly expense/revenue ledger, month-end reconciliation status, and editable guard assumptions.
+- Monthly report includes livestream payment-event receipts, manual revenue/expense/adjustment entries, estimated Mux input + RealtimeKit export/host-participant usage, estimated Stripe processing fees, net result, net margin, and a 30-minute livestream cushion estimate.
+- Default livestream unit assumptions: $2.50 per 30 minutes; Mux input 2.5 cents/minute; RealtimeKit export 1 cent/minute; host participant 0.2 cents/minute; Mux delivery 0.08 cents/viewer-minute; Stripe 2.9% + $0.30 per successful charge. The unit cushion includes one viewer. Estimated provider subtotal in monthly reports excludes actual audience delivery because viewer-minutes are not captured in the broadcast database.
+- Manual ledger categories cover Mux, RealtimeKit, R2, Workers, D1, email, Stripe, taxes, refunds, support and other items. Non-livestream revenue (including hosted-storage receipts) must be entered from reconciled Stripe reports.
+- **Not a verified live financial feed:** external provider invoices, shared Cloudflare account costs, audience delivery, hosted-storage invoice revenue, tax/refund/dispute costs and other unmeasured costs require monthly reconciliation entries. A month is marked provisional until an admin confirms external invoice reconciliation; confirmation is an attestation, not an audit.
+- Production billing and hosted uploads are unaffected and remain gated by existing release requirements.
