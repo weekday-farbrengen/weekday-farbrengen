@@ -235,7 +235,7 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
     return false;
   }
   const currentJob = await env.DB.prepare(
-    "SELECT status,day88_notice_at,day89_notice_at,day90_notice_at FROM media_archive_jobs WHERE id=?"
+    "SELECT status,cancellation_notice_at,day88_notice_at,day89_notice_at,day90_notice_at FROM media_archive_jobs WHERE id=?"
   ).bind(job.id).first();
   if (!currentJob?.cancellation_notice_at || !currentJob?.day88_notice_at || !currentJob?.day89_notice_at || !currentJob?.day90_notice_at) return false;
   if (!mayDeleteActiveMedia({
