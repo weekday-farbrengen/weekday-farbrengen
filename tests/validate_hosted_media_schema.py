@@ -23,7 +23,7 @@ db.execute(
     ("acct_b", "b@example.com", now, now),
 )
 
-# A user may have only one pending 2 GiB storage request at a time.
+# A user may have only one pending 2 GB storage request at a time.
 db.execute(
     "INSERT INTO media_storage_requests(id,account_id,reason,created_at) VALUES(?,?,?,?)",
     ("request_a", "acct_a", "Several long recordings need additional space.", now),
@@ -36,11 +36,11 @@ try:
     raise AssertionError("duplicate pending storage request unexpectedly succeeded")
 except sqlite3.IntegrityError:
     pass
-assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='request_a'").fetchone()[0] == 2147483648
+assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='request_a'").fetchone()[0] == 2000000000
 try:
     db.execute(
         "INSERT INTO media_storage_requests(id,account_id,requested_bytes,reason,created_at) VALUES(?,?,?,?,?)",
-        ("request_bad", "acct_b", 1024, "Invalid non-2-GiB increment.", now),
+        ("request_bad", "acct_b", 1024, "Invalid non-2-GB increment.", now),
     )
     raise AssertionError("nonstandard storage increment unexpectedly succeeded")
 except sqlite3.IntegrityError:
