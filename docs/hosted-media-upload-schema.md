@@ -5,7 +5,7 @@
 This stage defines metadata required for the private hosted-media upload flow:
 
 - `media_items` binds each opaque object key to one owning account and records display metadata, verified byte size, visibility, lifecycle state, and a SHA-256 digest whose meaning is identified by `checksum_type` (`sha256-full-file-v1` or `sha256-part-manifest-v1`).
-- `media_upload_reservations` reserves a positive byte count before an upload is authorized. Active, unexpired reservations and active reservations with `cancel_requested_at` set must count against quota alongside committed media bytes. A `canceling` reservation remains charged until storage cleanup is confirmed.
+- `media_upload_reservations` reserves a positive byte count before an upload is authorized. Active, unexpired reservations and active reservations with `cancel_requested_at` set must count against quota alongside committed media bytes. A reservation with cancellation requested remains charged until storage cleanup is confirmed.
 - `media_upload_parts` stores the server-verified SHA-256, byte size, and R2 ETag for each part, keyed by reservation and part number. Completion uses this trusted manifest rather than browser-supplied ETags. The R2 ETag is used only as R2's multipart assembly token; it is not treated as SHA-256 or as a whole-file digest.
 - `media_audit_log` records minimal actor/action/target/outcome metadata for security-sensitive operations. Do not put bearer tokens, signed URLs, raw email tokens, filenames containing sensitive data, or media content in audit metadata.
 
@@ -40,7 +40,7 @@ The Worker now contains passwordless-session-gated multipart upload routes:
 - `POST /api/media/uploads/complete`: ignores browser-supplied ETags, loads the complete ordered part manifest from D1, validates each part's number/size/digest/ETag, assembles R2 from those stored ETags, verifies actual object size and content type, and stores a SHA-256 digest of the canonical part manifest. This is explicitly `sha256-part-manifest-v1`, not a whole-file SHA-256.
 - `GET /api/media/uploads/active`: lists account-scoped active or canceling uploads and verified part hashes for recovery; it never returns R2 ETags or object keys.
 - `POST /api/media/uploads/:id/cancel`: atomically blocks further part writes/completion, aborts R2, checks for a racing uncommitted object, and releases the reservation only after cleanup is confirmed.
-- Scheduled cleanup retries expired uploads and cancellations with `cancel_requested_at` set; canceling reservations continue counting against quota until cleanup succeeds.
+- Scheduled cleanup retries expired uploads and cancellations with `cancel_requested_at` set; reservations with cancellation requested continue counting against quota until cleanup succeeds.
 
 ### Large-upload constraints
 - Maximum single-file size: 10 GB (decimal).
