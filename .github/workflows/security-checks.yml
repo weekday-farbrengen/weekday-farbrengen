@@ -53,7 +53,7 @@ jobs:
           import sqlite3
           db = sqlite3.connect(':memory:')
           db.executescript(open('migrations/0039_admin_financial_cost_guard.sql', encoding='utf-8').read())
-          assert db.execute("SELECT COUNT(*) FROM admin_cost_guard_settings").fetchone()[0] == 9
+          assert db.execute("SELECT COUNT(*) FROM admin_cost_guard_settings").fetchone()[0] == 10
           db.execute("INSERT INTO admin_cost_entries(id,period_month,category,vendor,description,amount_cents,entry_kind,created_at) VALUES(?,?,?,?,?,?,?,?)", ('e1','2026-12','workers','Cloudflare','Monthly allocation',500,'expense','2026-12-23T00:00:00.000Z'))
           assert db.execute("SELECT SUM(amount_cents) FROM admin_cost_entries WHERE period_month='2026-12'").fetchone()[0] == 500
           try:
