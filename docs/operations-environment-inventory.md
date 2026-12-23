@@ -92,7 +92,26 @@ Only configuration names and status may be recorded here; never values.
 - Cloudflare API token/account ID: supplied to deployment workflow through GitHub secrets; values omitted.
 - No new hosted-storage Stripe Price ID, webhook secret, or portal configuration was created in this work.
 
-## 7. Release acceptance status
+## 7. Mandatory Release Acceptance Checklist
+
+| # | Acceptance item | Current status |
+|---:|---|---|
+| 1 | Finish required checks and merge PR #36 | Complete |
+| 2 | Review/reconcile PR #37 and obtain approval before merging | Complete |
+| 3 | Deploy and verify Staging, including required migrations | Not complete; Staging migration and live verification remain pending |
+| 4 | Complete Stripe test payments and webhook delivery | Not complete; hosted-storage Price, webhook secret, and portal configuration are not set up |
+| 5 | Verify Mux and RealtimeKit streaming together | Not complete |
+| 6 | Verify recording imports, R2 storage, and playback | Not complete |
+| 7 | Test Android, iPhone/iOS Safari, and desktop browsers | Not complete |
+| 8 | Replace the old 100 MiB direct-upload cap with tested 10 GB capability | Code merged in PR #38; real Cloudflare and browser verification remains pending |
+| 9 | Keep account quota separate from per-file size; use decimal 2 GB base/increments | Decimal GB correction merged in PR #48; live quota reconciliation remains pending |
+| 10 | Complete public view counts and YouTube publishing | Public view counts deployed in PR #45; YouTube publishing code merged in PR #46 but remains disabled pending Google setup and real testing |
+| 11 | Only enable Production hosted mode after all release gates pass | Production code is deployed, but hosted uploads remain disabled; explicit approval is still required |
+| 12 | Verify hosted-storage subscriptions, payment failure/cancellation, and protected archive lifecycle | Code merged/deployed in PR #49; Stripe test flows, real R2 archive/restore/delete drills, and archive-retention policy remain pending |
+
+## 8. Release acceptance status
+
+
 
 Not completed by this deployment:
 
