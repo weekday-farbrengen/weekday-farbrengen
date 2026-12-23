@@ -2,6 +2,8 @@ import { hostedStorageArchivePhase, mayDeleteActiveMedia } from "./subscription-
 import { StreamingSha256 } from "./sha256-stream.js";
 
 const MAX_OBJECTS_PER_RUN = 8;
+const MAX_COPY_PARTS_PER_RUN = 4;
+const COPY_PART_BYTES = 32 * 1024 * 1024;
 const MAX_VERIFY_PARTS_PER_RUN = 4;
 const MAX_VERIFY_FULL_CHUNKS_PER_RUN = 1;
 const VERIFY_CHUNK_BYTES = 32 * 1024 * 1024;
@@ -105,21 +107,87 @@ async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
         await recordFailure(env, job, row, "source_missing_or_size_mismatch", notifyAdmin);
         return false;
       }
-      let destination = await env.MEDIA_BUCKET.head(row.archive_object_key);
-      if (!destination) {
-        await env.MEDIA_BUCKET.copy(row.archive_object_key, row.current_object_key);
-        destination = await env.MEDIA_BUCKET.head(row.archive_object_key);
+      const destination = await env.MEDIA_BUCKET.head(row.archive_object_key);
+      if (destination) {
+        if (destination.size !== row.size_bytes) {
+          await recordFailure(env, job, row, "archive_destination_size_mismatch", notifyAdmin);
+          return false;
+        }
+        await env.DB.prepare(
+          "UPDATE media_archive_objects SET status='copied',source_etag=?,archive_etag=?,copied_at=?," +
+          "archive_upload_id=NULL,copy_parts_json=NULL,copy_offset=size_bytes,last_error_code=NULL " +
+          "WHERE id=? AND job_id=? AND status='pending'"
+        ).bind(source.etag || null, destination.etag || null, nowIso, row.id, job.id).run();
+        continue;
       }
-      if (!destination || destination.size !== row.size_bytes) {
-        await recordFailure(env, job, row, "archive_copy_size_mismatch", notifyAdmin);
-        return false;
+
+      let uploadId = row.archive_upload_id;
+      let parts = [];
+      try { parts = row.copy_parts_json ? JSON.parse(row.copy_parts_json) : []; }
+      catch { throw new Error("invalid_archive_copy_checkpoint"); }
+      if (!Array.isArray(parts) || parts.some((part, index) =>
+          part.partNumber !== index + 1 || typeof part.etag !== "string" || !part.etag)) {
+        throw new Error("invalid_archive_copy_parts");
       }
-      await env.DB.prepare(
-        "UPDATE media_archive_objects SET status='copied',source_etag=?,archive_etag=?,copied_at=?,last_error_code=NULL " +
-        "WHERE id=? AND job_id=? AND status='pending'"
-      ).bind(source.etag || null, destination.etag || null, nowIso, row.id, job.id).run();
+      let offset = Number(row.copy_offset || 0);
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset > row.size_bytes ||
+          parts.reduce((sum, part) => sum + Number(part.sizeBytes || 0), 0) !== offset) {
+        throw new Error("invalid_archive_copy_offset");
+      }
+
+      let upload;
+      if (!uploadId) {
+        const options = {};
+        if (source.httpMetadata) options.httpMetadata = source.httpMetadata;
+        if (source.customMetadata) options.customMetadata = source.customMetadata;
+        upload = await env.MEDIA_BUCKET.createMultipartUpload(row.archive_object_key, options);
+        uploadId = upload.uploadId;
+        if (typeof uploadId !== "string" || !uploadId) throw new Error("archive_multipart_create_failed");
+        await env.DB.prepare(
+          "UPDATE media_archive_objects SET archive_upload_id=?,copy_offset=0,copy_parts_json='[]' " +
+          "WHERE id=? AND job_id=? AND status='pending' AND archive_upload_id IS NULL"
+        ).bind(uploadId, row.id, job.id).run();
+        offset = 0;
+        parts = [];
+      } else {
+        upload = env.MEDIA_BUCKET.resumeMultipartUpload(row.archive_object_key, uploadId);
+      }
+
+      let copiedParts = 0;
+      while (offset < row.size_bytes && copiedParts < MAX_COPY_PARTS_PER_RUN) {
+        const length = Math.min(COPY_PART_BYTES, row.size_bytes - offset);
+        const sourcePart = await env.MEDIA_BUCKET.get(row.current_object_key, {
+          range: { offset, length }
+        });
+        if (!sourcePart) throw new Error("archive_source_range_missing");
+        const bytes = await sourcePart.arrayBuffer();
+        if (bytes.byteLength !== length) throw new Error("archive_source_range_size_mismatch");
+        const partNumber = parts.length + 1;
+        const uploaded = await upload.uploadPart(partNumber, bytes);
+        if (!uploaded || uploaded.partNumber !== partNumber || typeof uploaded.etag !== "string") {
+          throw new Error("archive_multipart_part_failed");
+        }
+        parts.push({ partNumber, etag: uploaded.etag, sizeBytes: length });
+        offset += length;
+        await env.DB.prepare(
+          "UPDATE media_archive_objects SET copy_offset=?,copy_parts_json=? WHERE id=? AND job_id=? AND status='pending'"
+        ).bind(offset, JSON.stringify(parts), row.id, job.id).run();
+        copiedParts++;
+      }
+
+      if (offset === row.size_bytes) {
+        const completed = await upload.complete(parts.map(part => ({ partNumber: part.partNumber, etag: part.etag })));
+        const finalObject = await env.MEDIA_BUCKET.head(row.archive_object_key);
+        if (!completed || !finalObject || finalObject.size !== row.size_bytes) {
+          throw new Error("archive_multipart_completion_unverified");
+        }
+        await env.DB.prepare(
+          "UPDATE media_archive_objects SET status='copied',source_etag=?,archive_etag=?,copied_at=?," +
+          "archive_upload_id=NULL,copy_parts_json=NULL,last_error_code=NULL WHERE id=? AND job_id=? AND status='pending'"
+        ).bind(source.etag || null, finalObject.etag || null, nowIso, row.id, job.id).run();
+      }
     } catch (error) {
-      await recordFailure(env, job, row, "r2_copy_failed", notifyAdmin);
+      await recordFailure(env, job, row, String(error?.message || "r2_archive_multipart_failed").slice(0, 80), notifyAdmin);
       return false;
     }
   }
