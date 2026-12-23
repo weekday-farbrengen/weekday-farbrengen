@@ -20,7 +20,7 @@ function row(overrides = {}) {
   return { id: itemId, media_item_id: itemId, object_key: objectKey, content_type: "video/mp4", sha256: null, size_bytes: 0,
     item_status: "uploading", reservation_id: reservationId,
     reserved_bytes: valid.sizeBytes, expires_at: new Date(Date.now() + 60000).toISOString(),
-    reservation_status: "active", multipart_upload_id: "mock-upload-id", ...overrides };
+    reservation_status: "active", cancel_requested_at: null, multipart_upload_id: "mock-upload-id", ...overrides };
 }
 function part(overrides = {}) {
   return { part_number: 1, size_bytes: valid.sizeBytes, sha256: digest, etag, ...overrides };
@@ -35,7 +35,7 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
         sql, values,
         first: async () => {
           if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return account;
-          if (sql.startsWith("SELECT status FROM media_upload_reservations")) return { status: "active" };
+          if (sql.startsWith("SELECT status,cancel_requested_at FROM media_upload_reservations")) return { status: "active", cancel_requested_at: null };
           if (sql.includes("FROM media_items i JOIN media_upload_reservations")) return mediaRow;
           if (sql.startsWith("SELECT id FROM media_upload_reservations")) return null;
           return null;
@@ -297,11 +297,11 @@ test("upload cancellation aborts storage, quarantines the item, releases quota, 
   assert.equal((await response.json()).status,"canceled");
   assert.equal(mock.calls.aborted,1);
   assert.deepEqual(mock.calls.deletes,[]);
-  const reservationUpdate=mock.calls.prepared.find(statement=>statement.sql.includes("SET status='canceling'"));
+  const reservationUpdate=mock.calls.prepared.find(statement=>statement.sql.includes("SET cancel_requested_at=?"));
   assert.ok(reservationUpdate);
   const [itemUpdate,reservationFinish,audit,partsDelete]=mock.calls.batchStatements;
   assert.ok(itemUpdate.sql.includes("status='quarantined'"));
-  assert.equal(reservationFinish.values[0],"canceled");
+  assert.equal(reservationFinish.values[0],"cancelled");
   assert.equal(audit.values[3],"upload.canceled");
   assert.ok(partsDelete.sql.includes("DELETE FROM media_upload_parts"));
 });
@@ -346,13 +346,13 @@ test("quota reservation SQL continues counting canceling uploads", async () => {
   const mock=mockEnv({mediaRow:null});
   await context("/api/media/uploads/intents",mock.env,{body:valid});
   const insert=mock.calls.batchStatements[0];
-  assert.ok(insert.sql.includes("status='canceling' OR (status='active'"));
+  assert.ok(insert.sql.includes("cancel_requested_at IS NOT NULL"));
 });
 
 test("canceling cleanup does not release quota when multipart initialization has not persisted its R2 upload ID", async () => {
   const calls={batches:0,heads:0};
   const pending={reservation_id:reservationId,account_id:account.id,media_item_id:itemId,
-    multipart_upload_id:null,object_key:objectKey,reservation_status:"canceling",
+    multipart_upload_id:null,object_key:objectKey,reservation_status:"active",cancel_requested_at:new Date().toISOString(),
     expires_at:new Date(Date.now()+60000).toISOString()};
   const env={
     DB:{
@@ -373,7 +373,7 @@ test("canceling cleanup does not release quota when multipart initialization has
 test("canceling cleanup can finish after R2 confirms the multipart upload is already gone", async () => {
   const calls={batches:0,deleted:[]};
   const pending={reservation_id:reservationId,account_id:account.id,media_item_id:itemId,
-    multipart_upload_id:"already-aborted-upload",object_key:objectKey,reservation_status:"canceling",
+    multipart_upload_id:"already-aborted-upload",object_key:objectKey,reservation_status:"active",cancel_requested_at:new Date().toISOString(),
     expires_at:new Date(Date.now()+60000).toISOString()};
   const env={
     DB:{
