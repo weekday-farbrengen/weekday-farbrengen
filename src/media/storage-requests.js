@@ -1,6 +1,6 @@
 import { SESSION_COOKIE_NAME, hashOpaqueToken } from "./foundation.js";
 
-const STORAGE_INCREMENT_BYTES = 2 * 1024 * 1024 * 1024;
+const STORAGE_INCREMENT_BYTES = 2_000_000_000;
 const encoder = new TextEncoder();
 
 function readCookie(request, name) {
@@ -76,7 +76,7 @@ export async function handleMediaStorageRequestRoute({ request, env, json, notif
 
   try {
     await notifyAdmin(env, "media_storage_request", "Additional hosted storage requested",
-      "Account: " + account.email_normalized + "\nRequested increment: 2 GiB\nReason: " + reason + "\nRequest ID: " + id);
+      "Account: " + account.email_normalized + "\nRequested increment: 2 GB\nReason: " + reason + "\nRequest ID: " + id);
   } catch {
     // The durable request remains visible in the admin queue even if notification delivery fails.
   }
@@ -109,7 +109,7 @@ export async function handleMediaStorageAdminRoute({ request, env, json, body, s
   if (data.status === "approved") {
     statements.push(env.DB.prepare(
       "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at) " +
-      "SELECT ?,account_id,?,'Admin-approved additional 2 GiB','admin',? FROM media_storage_requests " +
+      "SELECT ?,account_id,?,'Admin-approved additional 2 GB','admin',? FROM media_storage_requests " +
       "WHERE id=? AND status='approved' AND reviewed_by=?"
     ).bind(crypto.randomUUID(), STORAGE_INCREMENT_BYTES, nowIso, id, reviewMarker));
   }
@@ -129,7 +129,7 @@ export async function handleMediaStorageAdminRoute({ request, env, json, body, s
     emailSent = await sendEmail(env, pending.email_normalized,
       data.status === "approved" ? "Your Weekday Farbrengen storage request was approved" : "Your Weekday Farbrengen storage request was reviewed",
       data.status === "approved"
-        ? "Your request was approved. An additional 2 GiB has been added to your hosted media account.\n\nWeekday Farbrengen"
+        ? "Your request was approved. An additional 2 GB has been added to your hosted media account.\n\nWeekday Farbrengen"
         : "Your request for additional hosted media storage was not approved. Your current files remain available. You may contact the site administrator if you have questions.\n\nWeekday Farbrengen");
   }
   return json({ ok: true, status: data.status, grantBytes: data.status === "approved" ? STORAGE_INCREMENT_BYTES : 0, emailSent });
