@@ -152,8 +152,8 @@ async function initYouTubeManager(panel,headers){
   try{
    const popup=window.open('about:blank','_blank');
    const result=await api('/api/admin/youtube/oauth/start',{method:'POST',headers,body:'{}'});
-   if(popup){popup.opener=null;popup.location=result.authorizationUrl;status.textContent='Complete Google authorization in the new window, then choose Refresh status & queue.';}
-   else{status.textContent='The browser blocked the authorization window. Use the authorization link below.';const link=document.createElement('a');link.href=result.authorizationUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Continue to Google authorization';section.append(link);}
+   if(popup){popup.opener=null;popup.location=result.authorizationUrl;status.textContent='Complete Google authorization in the new window, then choose Refresh status & queue. Authorized redirect URI: '+result.redirectUri;}
+   else{status.textContent='The browser blocked the authorization window. Use the authorization link below. Authorized redirect URI: '+result.redirectUri;const link=document.createElement('a');link.href=result.authorizationUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Continue to Google authorization';section.append(link);}
   }catch(error){status.textContent='Could not start YouTube connection: '+error.message}
   finally{connect.disabled=false}
  });
