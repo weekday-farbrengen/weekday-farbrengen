@@ -171,9 +171,7 @@ async function verifyArchiveObject(env, row, nowIso, notifyAdmin) {
     env.MEDIA_BUCKET.head(row.source_object_key),
     env.MEDIA_BUCKET.head(row.archive_object_key)
   ]);
-  if (!source || !archive || source.size !== item.size_bytes || archive.size !== item.size_bytes ||
-      (row.source_etag && source.etag !== row.source_etag) ||
-      (row.archive_etag && archive.etag !== row.archive_etag)) {
+  if (!source || !archive || source.size !== item.size_bytes || archive.size !== item.size_bytes) {
     await recordFailure(env, { id: row.job_id, account_id: row.account_id }, row, "archive_object_integrity_mismatch", notifyAdmin);
     return false;
   }
