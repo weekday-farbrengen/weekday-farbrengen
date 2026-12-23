@@ -194,7 +194,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
   if (isListPublicRecordings) {
     const { results = [] } = await env.DB.prepare(
       "SELECT b.id,b.recording_media_item_id AS media_item_id,b.started_at,b.ended_at," +
-      "mi.display_name,c.id AS circle_id,c.name AS circle_name,c.neighborhood AS circle_neighborhood " +
+      "mi.display_name,mi.public_view_count,c.id AS circle_id,c.name AS circle_name,c.neighborhood AS circle_neighborhood " +
       "FROM live_broadcasts b " +
       "JOIN media_items mi ON mi.id=b.recording_media_item_id AND mi.account_id=b.account_id " +
       "JOIN circles c ON c.id=b.circle_id " +
@@ -208,6 +208,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
         id: row.id,
         mediaItemId: row.media_item_id,
         displayName: row.display_name,
+        viewCount: Number(row.public_view_count || 0),
         startedAt: row.started_at,
         endedAt: row.ended_at,
         circle: {
