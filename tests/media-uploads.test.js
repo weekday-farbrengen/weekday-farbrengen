@@ -301,7 +301,7 @@ test("upload cancellation aborts storage, quarantines the item, releases quota, 
   const [itemUpdate,reservationFinish,audit,partsDelete]=mock.calls.batchStatements;
   assert.ok(itemUpdate.sql.includes("status='quarantined'"));
   assert.equal(reservationFinish.values[0],"canceled");
-  assert.ok(audit.sql.includes("upload.canceled"));
+  assert.equal(audit.values[3],"upload.canceled");
   assert.ok(partsDelete.sql.includes("DELETE FROM media_upload_parts"));
 });
 
