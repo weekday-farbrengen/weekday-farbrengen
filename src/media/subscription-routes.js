@@ -410,7 +410,7 @@ export async function handleHostedStorageSubscriptionRoute({
       }
       return json({ canceled: true, graceUntil: actualGraceUntil, notificationSent });
     } catch {
-      return json({ error: "Cancellation could not be confirmed. No archive or deletion was started." }, 502);
+      return json({ error: "Cancellation or local confirmation could not be completed. New uploads remain paused while Stripe is reconciled; existing downloads remain available. No active recording is deleted by this request." }, 503);
     }
   }
   return null;
