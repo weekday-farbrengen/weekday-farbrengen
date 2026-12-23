@@ -353,7 +353,7 @@ async function purgeExpiredRecords(env){
  await env.DB.batch(statements);
 }
 export default {async scheduled(event,env,ctx){
- const tasks=[enforceLivestreamDeadlines(env),processPendingRecordingImports(env),cleanupCompletedMuxAssets(env),processPendingLivestreamSettlements(env,{notifyCustomer:sendEmail}),processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail}),processLivestreamEmailOutbox(env,{sendEmail}),processYouTubePublications(env),processHostedStorageArchiveJobs(env,{notifyAdmin})];
+ const tasks=[enforceLivestreamDeadlines(env),processPendingRecordingImports(env),cleanupCompletedMuxAssets(env),processPendingLivestreamSettlements(env,{notifyCustomer:sendEmail}),processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail}),processLivestreamEmailOutbox(env,{sendEmail}),processYouTubePublications(env),processHostedStorageArchiveJobs(env,{notifyAdmin,sendEmail})];
  if(event?.cron==="17 4 * * *")tasks.push(purgeExpiredRecords(env),purgeExpiredUploadReservations(env));
  const task=Promise.all(tasks);
  if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
