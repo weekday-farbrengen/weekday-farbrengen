@@ -123,6 +123,8 @@ CREATE TABLE media_archive_objects (
   source_etag TEXT,
   archive_etag TEXT,
   checksum_sha256 TEXT,
+  verification_offset INTEGER NOT NULL DEFAULT 0 CHECK (verification_offset >= 0),
+  verification_state_json TEXT,
   status TEXT NOT NULL CHECK (status IN ('pending','copied','verified','delete_pending','deleted','failed')),
   copied_at TEXT,
   verified_at TEXT,
