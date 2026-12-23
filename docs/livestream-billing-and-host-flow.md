@@ -158,6 +158,7 @@ This makes Stripe technically suitable but comparatively expensive for very smal
 ## Hosted-media quota awareness — 2026-12-22
 
 - Preflight and draft creation now query the existing media account quota: included 2 GB plus unexpired admin grants, minus ready media item bytes and active upload reservations.
+- Capacity units are decimal GB (2 GB = 2,000,000,000 bytes). Accounts without a paid storage subscription receive the base 2 GB allowance; once subscribed, monthly billing covers the full allocation beginning with that first 2 GB.
 - When the host chooses public or private recording, the setup is blocked if no hosted-media capacity remains. Choosing “do not record” does not require media storage. The host page displays available capacity and links to the existing media account/storage request page.
 - This is a current-capacity check, not a reservation and not a guarantee that the full recording will fit. The actual file size depends on provider encoding and broadcast duration. The eventual start endpoint must calculate/confirm the expected recording size and atomically reserve storage before payment/start; that reservation lifecycle is not implemented yet.
 - Added route tests for available quota reporting, full-storage blocking, no-recording behavior, and draft rejection when storage is full.
