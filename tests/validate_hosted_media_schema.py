@@ -159,7 +159,8 @@ db.execute(
        (id,account_id,media_item_id,idempotency_key,reserved_bytes,status,cancel_requested_at,expires_at,created_at,updated_at)
        VALUES(?,?,?,?,?,'active',?,?,?,?)""",
     ("res_canceling", "acct_a", "item_b", "canceling-key-0001", 100,
-     "2026-12-19T11:59:00.000Z", "2026-12-19T12:00:00.000Z", now, now),
+     "2026-12-19T11:59:00.000Z", "2026-12-19T12:00:00.000Z",
+     "2026-12-19T11:00:00.000Z", now),
 )
 canceling_reserved = db.execute(
     "SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)",
