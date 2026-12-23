@@ -117,7 +117,7 @@ async function verifyPartManifest(env, row, item, archiveObject) {
     const object = await env.MEDIA_BUCKET.get(row.archive_object_key, {
       range: { offset, length: part.size_bytes }
     });
-    if (!object || object.size !== part.size_bytes) return false;
+    if (!object) return false;
     const bytes = await object.arrayBuffer();
     if (bytes.byteLength !== part.size_bytes || await sha256Hex(bytes) !== part.sha256) return false;
     offset += part.size_bytes;
