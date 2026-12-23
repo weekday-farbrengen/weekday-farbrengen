@@ -21,12 +21,13 @@
 
 ## Important behavior and limitations
 
-- The browser can now recover an active upload after a reload or interrupted session: it lists the account's active uploads, matches the selected file by exact name/type/size, re-hashes each previously received local part, and skips only parts whose SHA-256 matches the server-persisted digest. A mismatched part is uploaded again and replaces its manifest record. The page must remain open while each resumed session is actively transferring.
+- The browser can recover an active upload after a reload or interrupted session: it lists the account's active uploads, matches the selected file by exact name/type/size, re-hashes each previously received local part, and skips only parts whose SHA-256 matches the server-persisted digest. A mismatched part is uploaded again and replaces its manifest record. The page must remain open while each resumed session is actively transferring.
+- Users can cancel an unfinished upload. The Worker first atomically sets `cancel_requested_at` while keeping the reservation's existing `active` status, which blocks part writes and completion while keeping the reserved bytes counted against quota. It then aborts the R2 multipart upload, checks for an object assembled by a racing completion request, and deletes only an uncommitted object. The library item is quarantined, the reservation becomes `cancelled` (or `expired` if its TTL elapsed), and part-manifest rows are removed only after storage cleanup is confirmed. If abort fails and no object is visible, the reservation remains active with `cancel_requested_at` set and remains charged against quota until retry/cleanup succeeds.
 - Each part is proxied through the Worker rather than sent directly to R2. The 32 MiB part size stays below the documented 100 MB request-body limit for Free/Pro Workers. The Worker buffers only one part at a time, so memory use is bounded by the part size plus runtime overhead; still verify real Workers memory and CPU usage before enabling large uploads.
 - Each part is hashed separately with native Web Crypto. The final manifest hash covers the ordered part numbers, byte sizes, and per-part SHA-256 digests; it is intentionally not a whole-file SHA-256. `media_items.checksum_type` distinguishes `sha256-full-file-v1` (existing Mux/imported media) from `sha256-part-manifest-v1` (large multipart uploads). A future Workers plan upgrade may make whole-file hashing more practical, but it must be benchmarked and introduced as an explicit checksum-format migration, not assumed.
 - The browser-side quota preflight is for clear feedback only. The atomic server-side reservation is authoritative and prevents concurrent uploads from overbooking storage.
 - If a file is larger than the account's available quota, no upload intent or R2 multipart upload is created. The user must free storage or receive an approved 2 GiB grant.
-- Do not describe the feature as resumable across browser sessions until persisted part tracking and resume tests are implemented.
+- Do not describe cancellation as complete until the cancel/complete race, abort-failure retry, and quota-retention tests pass.
 
 ## Mandatory tests and release gates
 
@@ -35,13 +36,12 @@
 - Verify concurrent requests cannot reserve more than the account quota.
 - Verify 10 GB accepted and 10 GB + 1 byte rejected.
 - Verify missing, reordered, duplicate, and incorrect-sized parts are rejected; verify the Worker ignores client-provided ETags and completes only from the persisted server-side manifest.
-- Verify retries, interrupted uploads, expiry, abort cleanup, completion retry, wrong-account access, per-part digest persistence, manifest mismatch, and final object size/content-type mismatch.
+- Verify retries, interrupted uploads, expiry, abort cleanup, cancellation during completion, abort-failure retry, quota retention while canceling, completion retry, wrong-account access, per-part digest persistence, manifest mismatch, and final object size/content-type mismatch.
 - Run all repository tests, schema validation, security checks, CodeQL, and Wrangler Staging dry-run.
 - Test Android, iPhone, and desktop browsers, including limited-memory devices and interrupted network connections.
 - Do not apply the migration remotely, deploy, or enable uploads in any environment without the separate release approval.
 
 ## Remaining work
 
-- Add an explicit cancel endpoint and UI that aborts the R2 multipart upload and safely releases its reservation. Cancellation needs a race-safe state transition so it cannot delete a recording that completion has already committed.
 - Validate Workers plan and CPU configuration before large-file Staging tests.
 - Complete real-device upload tests before calling the 10 GB target production-ready.

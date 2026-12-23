@@ -81,7 +81,7 @@ async function createUploadIntent({ request, env, json }) {
     "SELECT ?,?,?,?,?,0,?,'private','uploading',?,? WHERE ? <= (" +
     "2147483648 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) " +
     "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) " +
-    "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND expires_at>?),0) " +
+    "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>?),0)) " +
     "AND NOT EXISTS(SELECT 1 FROM media_upload_reservations WHERE account_id=? AND idempotency_key=?)"
   ).bind(itemId, account.id, objectKey, input.displayName, input.contentType, input.sha256, nowIso, nowIso,
@@ -102,12 +102,34 @@ async function createUploadIntent({ request, env, json }) {
     multipart = await env.MEDIA_BUCKET.createMultipartUpload(objectKey, { httpMetadata: { contentType: input.contentType, cacheControl: "private, no-store" } });
     const saved = await env.DB.prepare("UPDATE media_upload_reservations SET multipart_upload_id=?,updated_at=? WHERE id=? AND account_id=? AND status='active'").bind(multipart.uploadId, nowIso, reservationId, account.id).run();
     if (!saved?.meta?.changes) throw new Error("Could not safely save the multipart upload reference.");
+    const state = await env.DB.prepare("SELECT status,cancel_requested_at FROM media_upload_reservations WHERE id=? AND account_id=?").bind(reservationId, account.id).first();
+    if (state?.status !== "active" || state?.cancel_requested_at) throw new Error("Upload cancellation began during initialization.");
   } catch (error) {
-    if (multipart) { try { await multipart.abort(); } catch {} }
     const failedAt = new Date().toISOString();
+    let abortConfirmed = !multipart;
+    if (multipart) {
+      // Preserve the handle even if the first persistence attempt failed, so a
+      // later cleanup pass can retry an abort that is not confirmed here.
+      try {
+        await env.DB.prepare(
+          "UPDATE media_upload_reservations SET multipart_upload_id=COALESCE(multipart_upload_id,?),updated_at=? " +
+          "WHERE id=? AND status='active'"
+        ).bind(multipart.uploadId, failedAt, reservationId).run();
+      } catch {}
+      try { await multipart.abort(); abortConfirmed = true; }
+      catch (abortError) {
+        console.error("Could not abort failed multipart initialization", itemId, String(abortError?.message || "abort error").slice(0, 160));
+      }
+    }
     await env.DB.batch([
-      env.DB.prepare("UPDATE media_upload_reservations SET status='failed',updated_at=? WHERE id=? AND status='active'").bind(failedAt, reservationId),
-      env.DB.prepare("UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading'").bind(failedAt, itemId, account.id)
+      env.DB.prepare(
+        "UPDATE media_upload_reservations SET " +
+        "status=CASE WHEN ?=1 THEN CASE WHEN cancel_requested_at IS NOT NULL THEN 'cancelled' ELSE 'failed' END ELSE 'active' END," +
+        "cancel_requested_at=CASE WHEN ?=1 THEN cancel_requested_at ELSE COALESCE(cancel_requested_at,?) END,updated_at=? " +
+        "WHERE id=? AND status='active'"
+      ).bind(abortConfirmed ? 1 : 0, abortConfirmed ? 1 : 0, failedAt, failedAt, reservationId),
+      env.DB.prepare("UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading'").bind(failedAt, itemId, account.id),
+      env.DB.prepare("DELETE FROM media_upload_parts WHERE reservation_id=? AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND status IN ('cancelled','failed'))").bind(reservationId, reservationId)
     ]);
     console.error("Could not initialize multipart media upload", itemId, String(error?.message || "storage error").slice(0, 160));
     return json({ error: "Secure upload could not be initialized. Please try again." }, 503);
@@ -129,12 +151,12 @@ async function uploadMediaPart({ request, env, json }) {
   const mediaItemId = pathParts[4], partNumber = Number(pathParts[6]);
   if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000) return json({ error: "Invalid upload part number." }, 400);
   const row = await env.DB.prepare(
-    "SELECT i.object_key,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.multipart_upload_id " +
+    "SELECT i.object_key,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.cancel_requested_at,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
     "WHERE i.id=? AND i.account_id=? AND i.status='uploading'"
   ).bind(mediaItemId, account.id).first();
   if (!row) return json({ error: "Upload not found." }, 404);
-  if (row.reservation_status !== "active" || row.expires_at <= nowIso || !row.multipart_upload_id) return json({ error: "Upload reservation expired. Start a new upload." }, 410);
+  if (row.reservation_status !== "active" || row.cancel_requested_at || row.expires_at <= nowIso || !row.multipart_upload_id) return json({ error: "Upload reservation expired or cancellation has started. Start a new upload only after cleanup is complete." }, 410);
   const partCount = Math.ceil(row.reserved_bytes / MULTIPART_PART_BYTES);
   if (partNumber > partCount) return json({ error: "Upload part number is outside this file." }, 400);
   const expectedBytes = Math.min(MULTIPART_PART_BYTES, row.reserved_bytes - (partNumber - 1) * MULTIPART_PART_BYTES);
@@ -150,7 +172,7 @@ async function uploadMediaPart({ request, env, json }) {
     const uploaded = await multipart.uploadPart(partNumber, bytes);
     const saved = await env.DB.prepare(
       "INSERT INTO media_upload_parts(id,reservation_id,media_item_id,account_id,part_number,size_bytes,sha256,etag,created_at,updated_at) " +
-      "SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND expires_at>?) " +
+      "SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NULL AND expires_at>?) " +
       "ON CONFLICT(reservation_id,part_number) DO UPDATE SET size_bytes=excluded.size_bytes,sha256=excluded.sha256,etag=excluded.etag,updated_at=excluded.updated_at"
     ).bind(crypto.randomUUID(), row.reservation_id, mediaItemId, account.id, partNumber, expectedBytes, digest, uploaded.etag, nowIso, nowIso, row.reservation_id, account.id, nowIso).run();
     if (!saved?.meta?.changes) return json({ error: "The upload reservation expired before this part could be recorded. Start a new upload." }, 410);
@@ -171,13 +193,13 @@ async function completeUpload({ request, env, json }) {
   const mediaItemId = typeof parsed.data?.mediaItemId === "string" ? parsed.data.mediaItemId : "";
   if (!/^[0-9a-f-]{36}$/i.test(mediaItemId)) return json({ error: "Invalid upload completion request." }, 400);
   const row = await env.DB.prepare(
-    "SELECT i.id,i.object_key,i.content_type,i.sha256,i.size_bytes,i.status AS item_status,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.multipart_upload_id " +
+    "SELECT i.id,i.object_key,i.content_type,i.sha256,i.size_bytes,i.status AS item_status,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.cancel_requested_at,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id WHERE i.id=? AND i.account_id=?"
   ).bind(mediaItemId, account.id).first();
   if (!row) return json({ error: "Upload not found." }, 404);
   if (row.item_status === "ready" && row.reservation_status === "completed") return json({ ok: true, mediaItemId, sizeBytes: row.size_bytes, status: "ready", alreadyCompleted: true }, 200);
   if (row.item_status !== "uploading") return json({ error: "This upload cannot be completed in its current state." }, 409);
-  if (row.reservation_status !== "active" || row.expires_at <= nowIso || !row.multipart_upload_id) return json({ error: "Upload reservation expired. Start a new upload." }, 410);
+  if (row.reservation_status !== "active" || row.cancel_requested_at || row.expires_at <= nowIso || !row.multipart_upload_id) return json({ error: "Upload reservation expired or cancellation has started." }, 410);
   const expectedParts = Math.ceil(row.reserved_bytes / MULTIPART_PART_BYTES);
   const partResult = await env.DB.prepare(
     "SELECT part_number,size_bytes,sha256,etag FROM media_upload_parts WHERE reservation_id=? AND media_item_id=? AND account_id=? ORDER BY part_number ASC"
@@ -215,8 +237,8 @@ async function completeUpload({ request, env, json }) {
     return json({ error: "The uploaded file did not pass verification. It was rejected." }, 422);
   }
   const results = await env.DB.batch([
-    env.DB.prepare("UPDATE media_items SET size_bytes=?,sha256=?,checksum_type='sha256-part-manifest-v1',status='ready',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND expires_at>?)").bind(object.size, actualChecksum, nowIso, nowIso, mediaItemId, account.id, row.reservation_id, account.id, nowIso),
-    env.DB.prepare("UPDATE media_upload_reservations SET status='completed',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='active' AND expires_at>? AND changes()=1").bind(nowIso, nowIso, row.reservation_id, account.id, nowIso),
+    env.DB.prepare("UPDATE media_items SET size_bytes=?,sha256=?,checksum_type='sha256-part-manifest-v1',status='ready',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NULL AND expires_at>?)").bind(object.size, actualChecksum, nowIso, nowIso, mediaItemId, account.id, row.reservation_id, account.id, nowIso),
+    env.DB.prepare("UPDATE media_upload_reservations SET status='completed',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NULL AND expires_at>? AND changes()=1").bind(nowIso, nowIso, row.reservation_id, account.id, nowIso),
     auditStatement(env, { accountId: account.id, actorId: account.id, action: "upload.completed", targetId: mediaItemId, outcome: "success", requestId: request.headers.get("cf-ray") || "", metadata: { bytes: object.size, checksumType: "sha256-part-manifest-v1", sha256: actualChecksum } })
   ]);
   if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) {
@@ -227,15 +249,132 @@ async function completeUpload({ request, env, json }) {
   return json({ ok: true, mediaItemId, sizeBytes: object.size, status: "ready" }, 200);
 }
 
+async function cleanupCancelingUpload(env, row, nowIso) {
+  // A missing upload ID can mean multipart creation is still in flight. The
+  // initializer must resolve that race; cleanup must never release quota based
+  // only on the absence of a persisted R2 upload ID.
+  if (!row.multipart_upload_id) return false;
+  let abortFailed = false;
+  let abortConfirmsUploadGone = false;
+  if (row.multipart_upload_id) {
+    try {
+      await env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id).abort();
+    } catch (error) {
+      abortFailed = true;
+      abortConfirmsUploadGone = /NoSuchUpload|No such upload|upload.*not found/i.test(String(error?.message || ""));
+      console.warn("Could not abort canceling multipart upload", row.media_item_id, String(error?.message || "abort error").slice(0, 160));
+    }
+  }
+  let assembledObject = null;
+  try {
+    assembledObject = await env.MEDIA_BUCKET.head(row.object_key);
+  } catch (error) {
+    console.error("Could not inspect canceling multipart upload", row.media_item_id, String(error?.message || "storage lookup error").slice(0, 160));
+    return false;
+  }
+  // An abort error plus no assembled object is ambiguous: the multipart upload
+  // may still be open. Keep cancel_requested_at set on the active reservation
+  // so it continues to count against quota, and retry cleanup later.
+  if (abortFailed && !assembledObject && !abortConfirmsUploadGone) return false;
+  if (assembledObject) {
+    try {
+      await env.MEDIA_BUCKET.delete(row.object_key);
+    } catch (error) {
+      console.error("Could not remove uncommitted canceled media object", row.media_item_id, String(error?.message || "storage error").slice(0, 160));
+      return false;
+    }
+  }
+  const finalStatus = row.expires_at <= nowIso ? "expired" : "cancelled";
+  const action = finalStatus === "expired" ? "upload.reservation.expired" : "upload.canceled";
+  const actorType = finalStatus === "expired" ? "system" : "account";
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading' " +
+      "AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NOT NULL)"
+    ).bind(nowIso, row.media_item_id, row.account_id, row.reservation_id, row.account_id),
+    env.DB.prepare(
+      "UPDATE media_upload_reservations SET status=?,updated_at=? WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NOT NULL " +
+      "AND EXISTS(SELECT 1 FROM media_items WHERE id=? AND account_id=? AND status='quarantined')"
+    ).bind(finalStatus, nowIso, row.reservation_id, row.account_id, row.media_item_id, row.account_id),
+    env.DB.prepare(
+      "INSERT INTO media_audit_log(id,account_id,actor_type,action,target_type,target_id,outcome,metadata_json,created_at) " +
+      "SELECT ?,?,?,?,'media_item',?,'success','{}',? WHERE changes()=1"
+    ).bind(crypto.randomUUID(), row.account_id, actorType, action, row.media_item_id, nowIso),
+    env.DB.prepare(
+      "DELETE FROM media_upload_parts WHERE reservation_id=? AND EXISTS(" +
+      "SELECT 1 FROM media_upload_reservations WHERE id=? AND status IN ('cancelled','expired'))"
+    ).bind(row.reservation_id, row.reservation_id)
+  ]);
+  return results?.[1]?.meta?.changes === 1;
+}
+
+async function cancelUpload({ request, env, json }) {
+  const nowIso = new Date().toISOString();
+  const account = await authenticatedAccount(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
+  const mediaItemId = new URL(request.url).pathname.split("/")[4];
+  if (!/^[0-9a-f-]{36}$/i.test(mediaItemId || "")) return json({ error: "Invalid upload cancellation request." }, 400);
+  let row = await env.DB.prepare(
+    "SELECT i.id AS media_item_id,i.object_key,i.status AS item_status,r.id AS reservation_id,r.account_id," +
+    "r.status AS reservation_status,r.cancel_requested_at,r.expires_at,r.multipart_upload_id " +
+    "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
+    "WHERE i.id=? AND i.account_id=?"
+  ).bind(mediaItemId, account.id).first();
+  if (!row) return json({ error: "Upload not found." }, 404);
+  if (row.item_status === "ready" && row.reservation_status === "completed") {
+    return json({ error: "This recording has already completed and cannot be canceled as an upload." }, 409);
+  }
+  if (["cancelled", "expired", "failed"].includes(row.reservation_status)) {
+    return json({ ok: true, status: row.reservation_status, alreadyCanceled: true }, 200);
+  }
+  if (row.reservation_status !== "active" ||
+      !["uploading", "quarantined"].includes(row.item_status) ||
+      (row.item_status === "quarantined" && !row.cancel_requested_at)) {
+    return json({ error: "This upload cannot be canceled in its current state." }, 409);
+  }
+  if (!row.cancel_requested_at) {
+    const claimed = await env.DB.prepare(
+      "UPDATE media_upload_reservations SET cancel_requested_at=?,updated_at=? WHERE id=? AND account_id=? " +
+      "AND status='active' AND cancel_requested_at IS NULL " +
+      "AND EXISTS(SELECT 1 FROM media_items WHERE id=? AND account_id=? AND status='uploading')"
+    ).bind(nowIso, nowIso, row.reservation_id, account.id, mediaItemId, account.id).run();
+    if (claimed?.meta?.changes !== 1) {
+      const current = await env.DB.prepare(
+        "SELECT i.status AS item_status,r.status AS reservation_status,r.cancel_requested_at " +
+        "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
+        "WHERE i.id=? AND i.account_id=?"
+      ).bind(mediaItemId, account.id).first();
+      if (current?.item_status === "ready" && current?.reservation_status === "completed") {
+        return json({ error: "This recording has already completed and cannot be canceled as an upload." }, 409);
+      }
+      if (current?.reservation_status !== "active" || !current?.cancel_requested_at) {
+        return json({ error: "The upload changed state. Refresh and try again." }, 409);
+      }
+      row = { ...row, cancel_requested_at: current.cancel_requested_at, item_status: current.item_status };
+    } else {
+      row = { ...row, cancel_requested_at: nowIso };
+    }
+  }
+  const cleaned = await cleanupCancelingUpload(env, row, nowIso);
+  if (!cleaned) return json({
+    ok: false,
+    status: "canceling",
+    error: "Cancellation has started, but storage has not yet confirmed cleanup. Your reserved space remains protected; you can retry cancellation later."
+  }, 202);
+  return json({ ok: true, status: row.expires_at <= nowIso ? "expired" : "cancelled" }, 200);
+}
+
 async function listActiveUploads({ request, env, json }) {
   const nowIso = new Date().toISOString();
   const account = await authenticatedAccount(request, env, nowIso);
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
   const { results = [] } = await env.DB.prepare(
-    "SELECT i.id AS media_item_id,i.display_name,i.content_type,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.created_at " +
+    "SELECT i.id AS media_item_id,i.display_name,i.content_type,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.created_at,r.status AS reservation_status,r.cancel_requested_at " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
-    "WHERE i.account_id=? AND i.status='uploading' AND r.status='active' AND r.expires_at>? " +
+    "WHERE i.account_id=? AND ((i.status='uploading' AND r.status='active' AND (r.expires_at>? OR r.cancel_requested_at IS NOT NULL)) " +
+    "OR (i.status='quarantined' AND r.status='active' AND r.cancel_requested_at IS NOT NULL)) " +
     "ORDER BY r.created_at DESC LIMIT 50"
   ).bind(account.id, nowIso).all();
   const uploads = [];
@@ -253,6 +392,7 @@ async function listActiveUploads({ request, env, json }) {
       partCount,
       reservationExpiresAt: row.expires_at,
       createdAt: row.created_at,
+      status: row.reservation_status,
       completedParts: parts.filter(part =>
         Number.isSafeInteger(part.part_number) && part.part_number >= 1 && part.part_number <= partCount &&
         part.size_bytes === Math.min(MULTIPART_PART_BYTES, row.reserved_bytes - (part.part_number - 1) * MULTIPART_PART_BYTES) &&
@@ -277,7 +417,7 @@ async function listMediaItems({ request, env, json }) {
   const quota = await env.DB.prepare(
     "SELECT 2147483648 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) AS quota_bytes, " +
     "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
-    "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND expires_at>?),0) + " +
+    "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL))),0) + " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>?),0) AS reserved_bytes"
   ).bind(account.id, nowIso, account.id, account.id, nowIso, account.id, nowIso).first();
   const totalBytes = Number(quota?.quota_bytes || 2147483648);
@@ -411,56 +551,33 @@ export async function handleMediaUploadRoute(context) {
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && request.method === "GET") return streamMediaItem(context);
   if (/^\/api\/media\/public\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && ["GET", "HEAD"].includes(request.method)) return streamPublicMediaItem(context);
   if (url.pathname === "/api/media/uploads/active" && request.method === "GET") return listActiveUploads(context);
+  if (/^\/api\/media\/uploads\/[0-9a-f-]{36}\/cancel$/i.test(url.pathname) && request.method === "POST") return cancelUpload(context);
   if (url.pathname === "/api/media/uploads/intents" && request.method === "POST") return createUploadIntent(context);
   if (url.pathname === "/api/media/uploads/complete" && request.method === "POST") return completeUpload(context);
   if (/^\/api\/media\/uploads\/[0-9a-f-]{36}\/parts\/\d+$/i.test(url.pathname) && request.method === "PUT") return uploadMediaPart(context);
   return null;
 }
 
-/** Expire abandoned upload reservations and abort their incomplete R2 multipart uploads. */
+/** Retry expired-upload cleanup and user-requested multipart cancellations. */
 export async function purgeExpiredUploadReservations(env) {
   if (!env.MEDIA_BUCKET) return 0;
   const nowIso = new Date().toISOString();
   const { results = [] } = await env.DB.prepare(
-    "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,r.multipart_upload_id,i.object_key FROM media_upload_reservations r " +
-    "JOIN media_items i ON i.id=r.media_item_id AND i.account_id=r.account_id " +
-    "WHERE r.status='active' AND r.expires_at<=? AND i.status='uploading' ORDER BY r.expires_at LIMIT 100"
+    "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,r.multipart_upload_id,r.status AS reservation_status," +
+    "r.cancel_requested_at,r.expires_at,i.object_key " +
+    "FROM media_upload_reservations r JOIN media_items i ON i.id=r.media_item_id AND i.account_id=r.account_id " +
+    "WHERE (r.status='active' AND (r.expires_at<=? OR r.cancel_requested_at IS NOT NULL)) " +
+    "AND i.status IN ('uploading','quarantined') ORDER BY r.expires_at LIMIT 100"
   ).bind(nowIso).all();
   for (const row of results) {
-    if (row.multipart_upload_id) {
-      try { await env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id).abort(); }
-      catch (error) {
-        // Completion can win a race with expiry cleanup: R2 may already have
-        // assembled the object, in which case aborting the multipart handle
-        // fails. The database item is still "uploading", so that object is
-        // not a committed library item; delete it below before releasing quota.
-        let assembledObject = null;
-        try { assembledObject = await env.MEDIA_BUCKET.head(row.object_key); }
-        catch (headError) {
-          console.error("Could not inspect expired multipart upload", row.media_item_id, String(headError?.message || "storage lookup error").slice(0, 160));
-          continue;
-        }
-        if (!assembledObject) {
-          console.error("Could not abort expired multipart upload", row.media_item_id, String(error?.message || "abort error").slice(0, 160));
-          continue;
-        }
-        console.warn("Expired multipart upload was already assembled; removing uncommitted object", row.media_item_id);
-      }
+    if (!row.cancel_requested_at) {
+      const claimed = await env.DB.prepare(
+        "UPDATE media_upload_reservations SET cancel_requested_at=?,updated_at=? WHERE id=? AND status='active' " +
+        "AND cancel_requested_at IS NULL AND expires_at<=?"
+      ).bind(nowIso, nowIso, row.reservation_id, nowIso).run();
+      if (claimed?.meta?.changes !== 1) continue;
     }
-    try { await env.MEDIA_BUCKET.delete(row.object_key); }
-    catch (error) {
-      console.error("Could not remove expired incomplete media object", row.media_item_id, String(error?.message || "storage error").slice(0, 160));
-      continue;
-    }
-    await env.DB.batch([
-      env.DB.prepare("UPDATE media_upload_reservations SET status='expired',updated_at=? WHERE id=? AND status='active' AND expires_at<=?")
-        .bind(nowIso, row.reservation_id, nowIso),
-      env.DB.prepare("UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND changes()=1")
-        .bind(nowIso, row.media_item_id, row.account_id),
-      env.DB.prepare("INSERT INTO media_audit_log(id,account_id,actor_type,action,target_type,target_id,outcome,metadata_json,created_at) SELECT ?,?,'system','upload.reservation.expired','media_item',?,'success','{}',? WHERE changes()=1")
-        .bind(crypto.randomUUID(), row.account_id, row.media_item_id, nowIso),
-      env.DB.prepare("DELETE FROM media_upload_parts WHERE reservation_id=?").bind(row.reservation_id)
-    ]);
+    await cleanupCancelingUpload(env, row, nowIso);
   }
   return results.length;
 }
