@@ -31,7 +31,7 @@ async function getReport(db,month){
  if(Number(broadcastResult?.saved_recordings||0)>0&&!categories.has('r2'))warnings.push('Saved recordings exist, but no actual R2/storage expense is recorded for this month.');
  if(net<0)warnings.push('Recorded actual expenses exceed recorded revenue for this month.');
  const monthStatus=status||{external_costs_confirmed:0};
- const confidence=monthStatus.external_costs_confirmed?'Recorded actuals — month-end reconciliation marked complete. This is an internal report, not an audited statement.':'Recorded actuals only — provisional until invoices and statements are reconciled. Missing costs are not estimated or silently added.';
+ const confidence=monthStatus.external_costs_confirmed?'Recorded actuals — month-end reconciliation marked complete. This is an internal report, not an audited statement.':'Actuals only — provisional until invoices and statements are reconciled. Missing costs are not estimated or silently added.';
  return {month,report_basis:'actuals_only',revenue:{livestream_cents:livestreamRevenue,manual_cents:manualRevenue,total_cents:revenue},costs:{actual_cents:actualExpenses,total_cents:actualExpenses},adjustments_cents:adjustments,net_cents:round(net),net_margin_percent:margin===null?null:round(margin),activity:{livestream_minutes:round(Number(broadcastResult?.live_minutes||0)),broadcasts:Number(broadcastResult?.broadcasts||0),saved_recordings:Number(broadcastResult?.saved_recordings||0),successful_stripe_charges:Number(paymentsResult?.successful_charges||0),gross_livestream_receipts_cents:grossReceipts,refunds_cents:refunds},entries,month_status:monthStatus,warnings,confidence};
 }
 export async function handleAdminCostRoute({request,env,json,body}){
