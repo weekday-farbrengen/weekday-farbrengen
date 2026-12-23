@@ -147,7 +147,7 @@ Hosted mode must not launch until all of the following pass in an authorized non
 
 ## 13. Live streaming — Cloudflare Stream WebRTC + R2 recording (research-confirmed design)
 
-**Status:** Research architecture. The live-streaming implementation has since been added in code, but real provider interoperability, payment, recording import, and device tests remain outstanding. No claim of a verified live broadcast or accepted recording archive is made here.
+**Status:** Research alternative only; this Cloudflare Stream design was not selected or implemented. The current preferred live-streaming candidate is Section 15 (RealtimeKit → Mux → R2). Do not mistake this alternative's design description for a deployed Cloudflare Stream configuration.
 
 ### Live delivery
 
