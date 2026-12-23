@@ -285,7 +285,7 @@ async function reviewPublication({ request, env, json, body, sendEmail }) {
   }
   const result = await env.DB.prepare(
     "UPDATE youtube_publications SET status=?,reviewed_at=?,updated_at=? WHERE id=? AND status='pending_review' " +
-    (data.status === "approved" ? "AND EXISTS (SELECT 1 FROM media_items WHERE id=media_item_id AND visibility='public' AND status='ready')" : "")
+    (data.status === "approved" ? "AND EXISTS (SELECT 1 FROM media_items mi WHERE mi.id=youtube_publications.media_item_id AND mi.visibility='public' AND mi.status='ready')" : "")
   ).bind(data.status, nowIso, nowIso, row.id).run();
   if (result.meta?.changes !== 1) return json({ error: "The request changed before it could be reviewed." }, 409);
   await env.DB.prepare(
@@ -293,10 +293,12 @@ async function reviewPublication({ request, env, json, body, sendEmail }) {
     "VALUES(?,?,'admin','admin',?,'media_item',?,'success','{}',?)"
   ).bind(crypto.randomUUID(), row.account_id, "youtube.publication." + data.status, row.media_item_id, nowIso).run();
   if (typeof sendEmail === "function") {
-    await sendEmail(env, row.email_normalized, "Your Weekday Farbrengen YouTube request was " + data.status,
-      data.status === "approved"
-        ? "Your public recording was approved for publication to the official Weekday Farbrengen YouTube channel. Uploading will begin automatically."
-        : "Your YouTube publication request was not approved. Your hosted recording has not been changed.");
+    try {
+      await sendEmail(env, row.email_normalized, "Your Weekday Farbrengen YouTube request was " + data.status,
+        data.status === "approved"
+          ? "Your public recording was approved for publication to the official Weekday Farbrengen YouTube channel. Uploading will begin automatically."
+          : "Your YouTube publication request was not approved. Your hosted recording has not been changed.");
+    } catch { /* The durable review decision must not be reversed by an email failure. */ }
   }
   return json({ ok: true, status: data.status });
 }
@@ -493,7 +495,7 @@ async function processOneYouTubePublication(env) {
   ).bind(nowIso, nowIso).first();
   if (!job) return false;
   const leaseToken = randomHex();
-  const leaseUntil = new Date(Date.now() + 4 * 60 * 1000).toISOString();
+  const leaseUntil = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const claimed = await env.DB.prepare(
     "UPDATE youtube_publications SET lease_token=?,lease_until=?,updated_at=? WHERE id=? " +
     "AND (lease_until IS NULL OR lease_until<=?) AND status IN ('approved','uploading','adding_to_playlist')"
@@ -546,7 +548,7 @@ export async function processYouTubePublications(env) {
   const nowIso = new Date().toISOString();
   const leaseToken = randomHex();
   const leaseUntil = new Date(Date.now() + 4 * 60 * 1000).toISOString();
-  const acquired = await env.DB.prepare(
+  await env.DB.prepare(
     "INSERT INTO youtube_worker_lock(id,lease_token,lease_until) VALUES('primary',?,?) " +
     "ON CONFLICT(id) DO UPDATE SET lease_token=excluded.lease_token,lease_until=excluded.lease_until " +
     "WHERE youtube_worker_lock.lease_until<=?"
