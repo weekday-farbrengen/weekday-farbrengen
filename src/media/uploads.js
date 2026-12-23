@@ -3,7 +3,6 @@ import { StreamingSha256 } from "./sha256-stream.js";
 
 export const MAX_MEDIA_UPLOAD_BYTES = 10 * 1000 ** 3;
 export const MULTIPART_PART_BYTES = 32 * 1024 * 1024;
-export const UPLOAD_URL_TTL_SECONDS = 5 * 60;
 export const UPLOAD_RESERVATION_TTL_SECONDS = 12 * 60 * 60;
 
 const ALLOWED_CONTENT_TYPES = new Set([
@@ -40,69 +39,6 @@ export function validateUploadRequest(data) {
   if (sha256 && !/^[a-f0-9]{64}$/.test(sha256)) return null;
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey)) return null;
   return { displayName, contentType, sizeBytes, sha256: sha256 || null, idempotencyKey };
-}
-
-function hex(bytes) {
-  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
-}
-async function sha256(value) {
-  return hex(await crypto.subtle.digest("SHA-256", typeof value === "string" ? encoder.encode(value) : value));
-}
-async function hmac(key, value) {
-  const imported = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return new Uint8Array(await crypto.subtle.sign("HMAC", imported, encoder.encode(value)));
-}
-function awsEncode(value) {
-  return encodeURIComponent(value).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-}
-
-export async function buildPresignedPutUrl({
-  accountId, bucketName, objectKey, accessKeyId, secretAccessKey,
-  contentType, checksumSha256, sizeBytes, now = new Date(), expiresIn = UPLOAD_URL_TTL_SECONDS
-}) {
-  if (![accountId, bucketName, objectKey, accessKeyId, secretAccessKey, contentType, checksumSha256].every(v => typeof v === "string" && v.length > 0)) {
-    throw new TypeError("R2 signing configuration and upload metadata are required.");
-  }
-  if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 300) throw new RangeError("Upload URL lifetime must be at most five minutes.");
-  if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new TypeError("Invalid R2 account identifier.");
-  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucketName)) throw new TypeError("Invalid R2 bucket name.");
-  if (!/^accounts\/[a-f0-9-]{36}\/items\/[a-f0-9-]{36}$/i.test(objectKey)) throw new TypeError("Invalid private media object key.");
-  if (!ALLOWED_CONTENT_TYPES.has(contentType)) throw new TypeError("Unsupported media content type.");
-  if (!/^[a-f0-9]{64}$/.test(checksumSha256)) throw new TypeError("Invalid SHA-256 checksum.");
-  if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_MEDIA_UPLOAD_BYTES) throw new RangeError("Invalid signed upload size.");
-  const date = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
-  const shortDate = date.slice(0, 8);
-  const amzDate = date;
-  const host = accountId + ".r2.cloudflarestorage.com";
-  const path = "/" + awsEncode(bucketName) + "/" + objectKey.split("/").map(awsEncode).join("/");
-  const scope = shortDate + "/auto/s3/aws4_request";
-  // Content-Length is browser-controlled and cannot be set by website JavaScript.
-  // The signed SHA-256 checksum binds the exact body; completion verifies the actual byte count.
-  const signedHeaders = "content-type;host;if-none-match;x-amz-checksum-sha256";
-  const checksumBytes = new Uint8Array(checksumSha256.match(/../g).map(x => parseInt(x, 16)));
-  const checksumBase64 = btoa(String.fromCharCode(...checksumBytes));
-  const params = [
-    ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
-    ["X-Amz-Credential", accessKeyId + "/" + scope],
-    ["X-Amz-Date", amzDate],
-    ["X-Amz-Expires", String(expiresIn)],
-    ["X-Amz-SignedHeaders", signedHeaders],
-    ["X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD"]
-  ];
-  const encodePairs = pairs => pairs.map(([k, v]) => [awsEncode(k), awsEncode(v)]).sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])).map(([k,v]) => k + "=" + v).join("&");
-  const canonicalHeaders = "content-type:" + contentType.trim() + "\n" +
-    "host:" + host + "\n" +
-    "if-none-match:*\n" +
-    "x-amz-checksum-sha256:" + checksumBase64 + "\n";
-  const canonicalRequest = ["PUT", path, encodePairs(params), canonicalHeaders, signedHeaders, "UNSIGNED-PAYLOAD"].join("\n");
-  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256(canonicalRequest)].join("\n");
-  const kDate = await hmac(encoder.encode("AWS4" + secretAccessKey), shortDate);
-  const kRegion = await hmac(kDate, "auto");
-  const kService = await hmac(kRegion, "s3");
-  const kSigning = await hmac(kService, "aws4_request");
-  const signature = hex(await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", kSigning, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), encoder.encode(stringToSign)));
-  const url = "https://" + host + path + "?" + encodePairs(params) + "&X-Amz-Signature=" + signature;
-  return { url, checksumBase64, signedHeaders };
 }
 
 async function authenticatedAccount(request, env, nowIso) {
