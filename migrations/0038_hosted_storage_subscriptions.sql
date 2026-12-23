@@ -99,6 +99,7 @@ CREATE TABLE media_archive_jobs (
   started_at TEXT,
   verified_at TEXT,
   completed_at TEXT,
+  cancellation_notice_at TEXT,
   day88_notice_at TEXT,
   day89_notice_at TEXT,
   day90_notice_at TEXT,
