@@ -12,6 +12,7 @@ db.executescript((root / "migrations/0032_media_upload_part_checksums.sql").read
 db.executescript((root / "migrations/0034_media_upload_cancellation.sql").read_text())
 db.executescript((root / "migrations/0035_public_media_view_counts.sql").read_text())
 db.executescript((root / "migrations/0036_youtube_publishing.sql").read_text())
+db.executescript((root / "migrations/0037_decimal_storage_gigabytes.sql").read_text())
 
 now = "2026-12-20T12:00:00.000Z"
 db.execute(
