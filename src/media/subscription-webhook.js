@@ -58,6 +58,10 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
       "VALUES(?,?,?,?,?,'scheduled',?,?)"
     ).bind(crypto.randomUUID(), row.account_id, row.id, grace.graceStartedAt, grace.graceUntil, nowIso, nowIso).run();
+    await env.DB.prepare(
+      "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? AND subscription_id<>? " +
+      "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+    ).bind(nowIso, row.account_id, row.id).run();
   } else {
     const nextStatus = row.status === "cancel_pending" && !cancelAtPeriodEnd
       ? "cancel_pending"
