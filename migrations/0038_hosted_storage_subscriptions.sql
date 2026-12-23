@@ -22,7 +22,7 @@ CREATE TABLE media_storage_subscriptions (
   interval TEXT NOT NULL DEFAULT 'month' CHECK (interval = 'month'),
   status TEXT NOT NULL CHECK (status IN (
     'checkout_pending','incomplete','trialing','active','past_due','unpaid',
-    'paused','canceled','incomplete_expired'
+    'paused','cancel_pending','canceled','incomplete_expired'
   )),
   current_period_start TEXT,
   current_period_end TEXT,
@@ -46,7 +46,7 @@ CREATE TABLE media_storage_subscriptions (
 
 CREATE UNIQUE INDEX idx_media_storage_one_live_subscription
   ON media_storage_subscriptions(account_id)
-  WHERE status IN ('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused');
+  WHERE status IN ('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused','cancel_pending');
 
 CREATE INDEX idx_media_storage_subscriptions_status_period
   ON media_storage_subscriptions(status, current_period_end);
