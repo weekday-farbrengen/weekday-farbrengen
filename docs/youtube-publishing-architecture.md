@@ -4,7 +4,7 @@
 
 - Publishing is an explicit, per-recording action by the owner of a hosted media account.
 - Only a completed video recording that is already marked Public can be submitted.
-- The owner confirms that a separate copy will be uploaded to the official Weekday Farbrengen YouTube channel. Changing or deleting the source recording later does not automatically remove the YouTube copy.
+- The owner confirms they have the rights or permission to publish the video publicly and understands that a separate copy will be uploaded to the official Weekday Farbrengen YouTube channel. Changing or deleting the source recording later does not automatically remove the YouTube copy.
 - Every media account gets its own YouTube playlist on the official channel. The playlist title is selected by the account owner when requesting the first publication.
 - Requests enter an admin review queue. Approval starts an asynchronous, resumable upload; rejection never uploads the file.
 - Public uploads are not enabled until the official channel owner completes Google OAuth and the site administrator enables the feature. Hosted uploads remain independently disabled until separately approved.
