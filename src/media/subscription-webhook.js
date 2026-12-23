@@ -114,13 +114,14 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
   if (event.type === "invoice.paid" || event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") {
     const subscriptionId = typeof object.subscription === "string" ? object.subscription : object.subscription?.id;
     if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId || "")) return { ignored: true };
-    const row = await findSubscription(env, subscriptionId);
+    const invoiceMetadata = object.subscription_details?.metadata || object.parent?.subscription_details?.metadata || {};
+    const row = await findSubscription(env, subscriptionId, invoiceMetadata);
     if (!row) return { ignored: true };
     const paid = event.type === "invoice.paid";
     const requiresAction = event.type === "invoice.payment_action_required";
     const period = object.lines?.data?.[0]?.period || {};
     await env.DB.prepare(
-      "UPDATE media_storage_subscriptions SET status=?,last_invoice_id=?,last_payment_status=?," +
+      "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?,last_invoice_id=?,last_payment_status=?," +
       "storage_blocks=CASE WHEN ?=1 AND pending_storage_blocks IS NOT NULL THEN pending_storage_blocks ELSE storage_blocks END," +
       "allocated_bytes=CASE WHEN ?=1 AND pending_allocated_bytes IS NOT NULL THEN pending_allocated_bytes ELSE allocated_bytes END," +
       "unit_amount_cents=CASE WHEN ?=1 AND pending_unit_amount_cents IS NOT NULL THEN pending_unit_amount_cents ELSE unit_amount_cents END," +
@@ -129,8 +130,8 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
       "pending_unit_amount_cents=CASE WHEN ?=1 THEN NULL ELSE pending_unit_amount_cents END," +
       "pending_consent_id=CASE WHEN ?=1 THEN NULL ELSE pending_consent_id END," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
-      "WHERE id=? AND stripe_subscription_id=? AND status<>'canceled'"
-    ).bind(paid ? "active" : "past_due", object.id || null, paid ? "paid" : requiresAction ? "requires_action" : "failed",
+      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
+    ).bind(subscriptionId, paid ? "active" : "past_due", object.id || null, paid ? "paid" : requiresAction ? "requires_action" : "failed",
       paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0,
       unixIso(period.start), unixIso(period.end), nowIso, row.id, subscriptionId).run();
     if (paid) {
