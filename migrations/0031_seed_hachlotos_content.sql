@@ -164,3 +164,24 @@ INSERT OR IGNORE INTO hachlotos(id,slug,title,description,category,level,sort_or
 INSERT OR IGNORE INTO hachlotos(id,slug,title,description,category,level,sort_order,published,created_at,updated_at) VALUES('seed-extra-t11','extra-t11','A year of daily tzedakah, with extra giving before Shabbos and Yom Tov','A yearlong daily tzedakah commitment that includes the distinct Erev Shabbos and Erev Yom Tov practice.','Tohu challenges','tohu','122','1','2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z');
 INSERT OR IGNORE INTO hachlotos(id,slug,title,description,category,level,sort_order,published,created_at,updated_at) VALUES('seed-extra-kitzur-month','extra-kitzur-month','Complete Kitzur Shulchan Aruch cover to cover in one month','A one-month cover-to-cover challenge, separate from the regular one-year commitment.','Tohu challenges','tohu','123','1','2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z');
 INSERT OR IGNORE INTO hachlotos(id,slug,title,description,category,level,sort_order,published,created_at,updated_at) VALUES('seed-extra-kitzur-year','extra-kitzur-year','Go through Kitzur Shulchan Aruch cover to cover over one year','A regular one-year cover-to-cover learning commitment.','Torah study','regular','124','1','2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z');
+
+-- Apply the explicit resolved choice to keep the selected campaign entries separate.
+UPDATE hachlotos SET published=0,updated_at='2026-12-23T14:30:00.000Z' WHERE slug IN ('tzedakah-box-home','mivtza-chanukah-purim');
+
+INSERT OR IGNORE INTO sources(id,title,work,description,verification_status,sort_order,published,created_at,updated_at)
+VALUES
+('s-purim','Mivtza Purim','Mivtza Purim','Campaign reference named in the supplied list; exact source passage not supplied.','reference_only',90,1,'2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z'),
+('s-chanukah','Mivtza Chanukah','Mivtza Chanukah','Campaign reference named in the supplied list; exact source passage not supplied.','reference_only',91,1,'2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z');
+
+INSERT OR IGNORE INTO hachlotos(id,slug,title,description,category,level,sort_order,published,created_at,updated_at)
+VALUES
+('seed-n17','pushka','Pushka','', 'Family and home','regular',130,1,'2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z'),
+('seed-n21','mivtza-purim','Mivtza Purim','', 'Mivtzoim and outreach','regular',131,1,'2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z'),
+('seed-n29','mivtza-chanukah','Mivtza Chanukah','', 'Mivtzoim and outreach','regular',132,1,'2026-12-23T14:30:00.000Z','2026-12-23T14:30:00.000Z');
+
+INSERT OR IGNORE INTO hachlota_sources(hachlota_id,source_id,sort_order)
+SELECT h.id,s.id,0 FROM hachlotos h JOIN sources s ON s.id='s-30' WHERE h.slug='pushka';
+INSERT OR IGNORE INTO hachlota_sources(hachlota_id,source_id,sort_order)
+SELECT h.id,s.id,0 FROM hachlotos h JOIN sources s ON s.id='s-purim' WHERE h.slug='mivtza-purim';
+INSERT OR IGNORE INTO hachlota_sources(hachlota_id,source_id,sort_order)
+SELECT h.id,s.id,0 FROM hachlotos h JOIN sources s ON s.id='s-chanukah' WHERE h.slug='mivtza-chanukah';
