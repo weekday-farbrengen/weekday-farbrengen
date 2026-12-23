@@ -316,7 +316,7 @@ async function cancelUpload({ request, env, json }) {
   const mediaItemId = new URL(request.url).pathname.split("/")[4];
   if (!/^[0-9a-f-]{36}$/i.test(mediaItemId || "")) return json({ error: "Invalid upload cancellation request." }, 400);
   let row = await env.DB.prepare(
-    "SELECT i.id AS media_item_id,i.object_key,i.status AS item_status,r.id AS reservation_id," +
+    "SELECT i.id AS media_item_id,i.object_key,i.status AS item_status,r.id AS reservation_id,r.account_id," +
     "r.status AS reservation_status,r.cancel_requested_at,r.expires_at,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
     "WHERE i.id=? AND i.account_id=?"
