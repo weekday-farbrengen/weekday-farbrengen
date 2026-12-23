@@ -46,7 +46,7 @@ test("session cookies are host-only, Secure, HttpOnly, SameSite=Lax, and bounded
   assert.throws(() => buildSessionCookie(token, DEFAULT_SESSION_TTL_SECONDS + 1), /lifetime/);
 });
 
-test("every eligible account receives the permanent 2 GB included allowance", () => {
+test("every eligible account receives the included 2 GB base allowance", () => {
   const state = calculateStorageState();
   assert.equal(INCLUDED_STORAGE_BYTES, 2000000000);
   assert.equal(state.includedBytes, 2000000000);
@@ -65,8 +65,8 @@ test("only active, non-revoked, unexpired admin grants add capacity", () => {
       { bytes: 2000000000, revokedAt: "2026-12-19T00:00:00.000Z" }
     ]
   });
-  assert.equal(state.approvedGrantBytes, 4294967296);
-  assert.equal(state.quotaBytes, 6442450944);
+  assert.equal(state.approvedGrantBytes, 4000000000);
+  assert.equal(state.quotaBytes, 6000000000);
 });
 
 test("committed bytes and reservations both consume quota", () => {
