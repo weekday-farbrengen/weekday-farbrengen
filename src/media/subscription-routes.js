@@ -1,0 +1,263 @@
+import { SESSION_COOKIE_NAME, hashOpaqueToken } from "./foundation.js";
+import {
+  HOSTED_STORAGE_BLOCK_BYTES,
+  HOSTED_STORAGE_CONSENT_VERSION,
+  calculateHostedStorageAmount
+} from "./subscription-billing.js";
+
+const MAX_BODY_BYTES = 8192;
+const STRIPE_API = "https://api.stripe.com/v1";
+
+function cookieValue(request, name) {
+  for (const part of String(request.headers.get("cookie") || "").split(";")) {
+    const index = part.indexOf("=");
+    if (index >= 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return "";
+}
+
+async function accountForRequest(request, env, nowIso) {
+  const token = cookieValue(request, SESSION_COOKIE_NAME);
+  if (!/^[a-f0-9]{64}$/i.test(token)) return null;
+  const tokenHash = await hashOpaqueToken(token);
+  return env.DB.prepare(
+    "SELECT a.id,a.email_normalized FROM media_sessions s JOIN media_accounts a ON a.id=s.account_id " +
+    "WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'"
+  ).bind(tokenHash, nowIso).first();
+}
+
+async function readJson(request) {
+  const type = String(request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") return { error: "Send this request as JSON.", status: 415 };
+  const declared = Number(request.headers.get("content-length") || 0);
+  if (declared > MAX_BODY_BYTES) return { error: "Request body is too large.", status: 413 };
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) return { error: "Request body is too large.", status: 413 };
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? { value } : { error: "Invalid JSON.", status: 400 };
+  } catch {
+    return { error: "Invalid JSON.", status: 400 };
+  }
+}
+
+function stripeSecret(env) {
+  const value = String(env.STRIPE_SECRET_KEY || "").trim();
+  if (!/^sk_(test|live)_[A-Za-z0-9]+$/.test(value)) throw new Error("Stripe is not configured.");
+  return value;
+}
+
+async function stripeRequest({ env, path, method = "POST", params, idempotencyKey, fetchImpl }) {
+  const headers = { authorization: "Bearer " + stripeSecret(env), accept: "application/json" };
+  if (params) headers["content-type"] = "application/x-www-form-urlencoded";
+  if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
+  const response = await fetchImpl(STRIPE_API + path, {
+    method, headers, ...(params ? { body: new URLSearchParams(params).toString() } : {})
+  });
+  let payload = {};
+  try { payload = await response.json(); } catch {}
+  if (!response.ok) {
+    const error = new Error("Stripe hosted-storage request failed.");
+    error.status = response.status;
+    error.code = String(payload?.error?.code || "stripe_request_failed").slice(0, 64);
+    throw error;
+  }
+  return payload;
+}
+
+async function currentAllocation(env, accountId, nowIso) {
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS increments FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL " +
+    "AND (expires_at IS NULL OR expires_at>?)"
+  ).bind(accountId, nowIso).first();
+  const blocks = 1 + Number(row?.increments || 0);
+  return { storageBlocks: blocks, allocatedBytes: blocks * HOSTED_STORAGE_BLOCK_BYTES };
+}
+
+async function loadMonthlyPrice(env, fetchImpl) {
+  const priceId = String(env.STRIPE_HOSTED_STORAGE_PRICE_ID || "").trim();
+  if (!/^price_[A-Za-z0-9]+$/.test(priceId)) throw new Error("Hosted-storage monthly Price is not configured.");
+  const price = await stripeRequest({ env, path: "/prices/" + encodeURIComponent(priceId), method: "GET", fetchImpl });
+  if (price.id !== priceId || price.active !== true || price.currency !== "usd" ||
+      !Number.isSafeInteger(price.unit_amount) || price.unit_amount < 1 ||
+      price.recurring?.interval !== "month" || price.recurring?.usage_type === "metered") {
+    throw new Error("Hosted-storage Price must be an active fixed monthly USD Stripe Price.");
+  }
+  return { priceId, unitAmountCents: price.unit_amount };
+}
+
+async function quote(env, accountId, nowIso, fetchImpl) {
+  const [allocation, price, existing] = await Promise.all([
+    currentAllocation(env, accountId, nowIso),
+    loadMonthlyPrice(env, fetchImpl),
+    env.DB.prepare(
+      "SELECT id,status,storage_blocks,allocated_bytes,unit_amount_cents,current_period_end,grace_until " +
+      "FROM media_storage_subscriptions WHERE account_id=? AND status IN " +
+      "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused') LIMIT 1"
+    ).bind(accountId).first()
+  ]);
+  const amount = calculateHostedStorageAmount({ unitAmountCents: price.unitAmountCents, storageBlocks: allocation.storageBlocks });
+  return { ...allocation, ...amount, priceId: price.priceId, consentVersion: HOSTED_STORAGE_CONSENT_VERSION, existingSubscription: existing || null };
+}
+
+/** Separate recurring hosted-storage subscription endpoints. No livestream billing records are used. */
+export async function handleHostedStorageSubscriptionRoute({
+  request, env, json, fetchImpl = fetch, nowMs = Date.now()
+}) {
+  const url = new URL(request.url);
+  const isQuote = url.pathname === "/api/media/billing/quote" && request.method === "GET";
+  const isStatus = url.pathname === "/api/media/billing/status" && request.method === "GET";
+  const isCheckout = url.pathname === "/api/media/billing/checkout" && request.method === "POST";
+  const isCancel = url.pathname === "/api/media/billing/cancel" && request.method === "POST";
+  if (!isQuote && !isStatus && !isCheckout && !isCancel) return null;
+
+  const nowIso = new Date(nowMs).toISOString();
+  const account = await accountForRequest(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to manage hosted storage." }, 401);
+
+  if (isStatus) {
+    const subscription = await env.DB.prepare(
+      "SELECT status,storage_blocks,allocated_bytes,unit_amount_cents,currency,interval,current_period_start," +
+      "current_period_end,cancel_at_period_end,canceled_at,grace_started_at,grace_until,last_payment_status " +
+      "FROM media_storage_subscriptions WHERE account_id=? ORDER BY created_at DESC LIMIT 1"
+    ).bind(account.id).first();
+    return json({ subscription: subscription || null });
+  }
+
+  if (isQuote) {
+    try { return json(await quote(env, account.id, nowIso, fetchImpl)); }
+    catch (error) { return json({ error: error.message || "Hosted-storage pricing is unavailable." }, 503); }
+  }
+
+  const parsed = await readJson(request);
+  if (parsed.error) return json({ error: parsed.error }, parsed.status);
+  const data = parsed.value;
+
+  if (isCheckout) {
+    if (data.consent !== true || data.consentVersion !== HOSTED_STORAGE_CONSENT_VERSION) {
+      return json({ error: "Explicit consent to the current monthly price and hosted-storage terms is required." }, 400);
+    }
+    if (typeof data.idempotencyKey !== "string" || !/^[A-Za-z0-9:_-]{16,200}$/.test(data.idempotencyKey)) {
+      return json({ error: "A valid checkout request ID is required." }, 400);
+    }
+    let pricing;
+    try { pricing = await quote(env, account.id, nowIso, fetchImpl); }
+    catch (error) { return json({ error: error.message || "Hosted-storage pricing is unavailable." }, 503); }
+    if (data.totalAmountCents !== pricing.totalAmountCents) {
+      return json({ error: "The monthly price changed. Review the updated amount and consent again.", quote: pricing }, 409);
+    }
+    if (pricing.existingSubscription) return json({ error: "An active or pending hosted-storage subscription already exists. Manage or update that subscription instead." }, 409);
+
+    const customerRow = await env.DB.prepare(
+      "SELECT stripe_customer_id FROM media_storage_billing_customers WHERE account_id=?"
+    ).bind(account.id).first();
+    let customerId = customerRow?.stripe_customer_id;
+    if (!customerId) {
+      const customer = await stripeRequest({
+        env, path: "/customers", fetchImpl,
+        idempotencyKey: "hosted-storage-customer:" + account.id,
+        params: {
+          email: account.email_normalized,
+          "metadata[weekday_farbrengen_account_id]": account.id,
+          "metadata[service]": "hosted_storage"
+        }
+      });
+      if (!/^cus_[A-Za-z0-9]+$/.test(customer.id || "") || customer.email?.toLowerCase() !== account.email_normalized) {
+        return json({ error: "Stripe did not return a valid hosted-storage customer." }, 502);
+      }
+      customerId = customer.id;
+      await env.DB.prepare(
+        "INSERT INTO media_storage_billing_customers(account_id,stripe_customer_id,created_at,updated_at) VALUES(?,?,?,?) " +
+        "ON CONFLICT(account_id) DO UPDATE SET stripe_customer_id=excluded.stripe_customer_id,updated_at=excluded.updated_at"
+      ).bind(account.id, customerId, nowIso, nowIso).run();
+    }
+
+    const localId = crypto.randomUUID();
+    const consentId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO media_storage_subscriptions(id,account_id,stripe_price_id,storage_blocks,allocated_bytes," +
+        "unit_amount_cents,currency,interval,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'usd','month','checkout_pending',?,?)"
+      ).bind(localId, account.id, pricing.priceId, pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, nowIso, nowIso),
+      env.DB.prepare(
+        "INSERT INTO media_storage_billing_consents(id,account_id,stripe_customer_id,stripe_price_id,storage_blocks," +
+        "allocated_bytes,unit_amount_cents,total_amount_cents,currency,billing_interval,consent_version,accepted_at,created_at) " +
+        "VALUES(?,?,?,?,?,?,?,?,'usd','month',?,?,?)"
+      ).bind(consentId, account.id, customerId, pricing.priceId, pricing.storageBlocks, pricing.allocatedBytes,
+        pricing.unitAmountCents, pricing.totalAmountCents, HOSTED_STORAGE_CONSENT_VERSION, nowIso, nowIso)
+    ]);
+
+    try {
+      const session = await stripeRequest({
+        env, path: "/checkout/sessions", fetchImpl,
+        idempotencyKey: "hosted-storage-checkout:" + account.id + ":" + data.idempotencyKey,
+        params: {
+          mode: "subscription",
+          customer: customerId,
+          client_reference_id: account.id,
+          success_url: url.origin + "/media-account.html?storage=success",
+          cancel_url: url.origin + "/media-account.html?storage=cancelled",
+          "line_items[0][price]": pricing.priceId,
+          "line_items[0][quantity]": String(pricing.storageBlocks),
+          "subscription_data[metadata][weekday_farbrengen_account_id]": account.id,
+          "subscription_data[metadata][hosted_storage_record_id]": localId,
+          "metadata[weekday_farbrengen_account_id]": account.id,
+          "metadata[hosted_storage_record_id]": localId,
+          "metadata[consent_id]": consentId
+        }
+      });
+      if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(session.id || "") ||
+          typeof session.url !== "string" || !session.url.startsWith("https://")) {
+        throw new Error("Stripe did not return a valid hosted checkout session.");
+      }
+      await env.DB.batch([
+        env.DB.prepare("UPDATE media_storage_subscriptions SET checkout_session_id=?,updated_at=? WHERE id=? AND account_id=?")
+          .bind(session.id, nowIso, localId, account.id),
+        env.DB.prepare("UPDATE media_storage_billing_consents SET checkout_session_id=? WHERE id=? AND account_id=?")
+          .bind(session.id, consentId, account.id)
+      ]);
+      return json({ checkoutUrl: session.url, monthlyAmountCents: pricing.totalAmountCents, storageBlocks: pricing.storageBlocks });
+    } catch (error) {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE media_storage_subscriptions SET status='incomplete_expired',updated_at=? WHERE id=? AND account_id=? AND status='checkout_pending'")
+          .bind(nowIso, localId, account.id),
+        env.DB.prepare("UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL")
+          .bind(nowIso, consentId, account.id)
+      ]);
+      return json({ error: "Could not start Stripe Checkout. No subscription was activated." }, 502);
+    }
+  }
+
+  if (isCancel) {
+    if (data.confirm !== true) return json({ error: "Confirm cancellation to stop recurring hosted-storage billing." }, 400);
+    const row = await env.DB.prepare(
+      "SELECT id,stripe_subscription_id,status FROM media_storage_subscriptions WHERE account_id=? " +
+      "AND status IN ('active','trialing','past_due','unpaid','paused') ORDER BY created_at DESC LIMIT 1"
+    ).bind(account.id).first();
+    if (!row?.stripe_subscription_id) return json({ error: "No cancellable hosted-storage subscription was found." }, 404);
+    try {
+      const canceled = await stripeRequest({
+        env, path: "/subscriptions/" + encodeURIComponent(row.stripe_subscription_id),
+        method: "DELETE", fetchImpl,
+        idempotencyKey: "hosted-storage-cancel:" + row.id,
+        params: {}
+      });
+      if (canceled.id !== row.stripe_subscription_id || canceled.status !== "canceled") {
+        return json({ error: "Stripe has not confirmed cancellation. Storage remains protected." }, 502);
+      }
+      const graceUntil = new Date(nowMs + 90 * 24 * 60 * 60 * 1000).toISOString();
+      await env.DB.prepare(
+        "UPDATE media_storage_subscriptions SET status='canceled',cancel_at_period_end=0,canceled_at=?," +
+        "grace_started_at=?,grace_until=?,updated_at=? WHERE id=? AND account_id=?"
+      ).bind(nowIso, nowIso, graceUntil, nowIso, row.id, account.id).run();
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
+        "VALUES(?,?,?, ?,?,'scheduled',?,?)"
+      ).bind(crypto.randomUUID(), account.id, row.id, nowIso, graceUntil, nowIso, nowIso).run();
+      return json({ canceled: true, graceUntil });
+    } catch {
+      return json({ error: "Cancellation could not be confirmed. No archive or deletion was started." }, 502);
+    }
+  }
+  return null;
+}
