@@ -405,6 +405,10 @@ export async function handleHostedStorageSubscriptionRoute({
         "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
         "VALUES(?,?,?, ?,?,'scheduled',?,?)"
       ).bind(crypto.randomUUID(), account.id, row.id, actualGraceStart, actualGraceUntil, nowIso, nowIso).run();
+      await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? AND subscription_id<>? " +
+        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+      ).bind(nowIso, account.id, row.id).run();
       let notificationSent = false;
       if (sendEmail) {
         notificationSent = await sendEmail(env, account.email_normalized, "Your Weekday Farbrengen hosted-storage subscription was canceled",
