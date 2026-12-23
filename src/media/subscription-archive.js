@@ -18,6 +18,25 @@ function sha256Hex(bytes) {
 async function recordFailure(env, job, object, code, notifyAdmin) {
   const safeCode = String(code || "archive_failed").slice(0, 80);
   if (object) {
+    try {
+      const item = await env.DB.prepare(
+        "SELECT object_key FROM media_items WHERE id=? AND account_id=?"
+      ).bind(object.media_item_id, job.account_id).first();
+      const source = await env.MEDIA_BUCKET.head(object.source_object_key);
+      const archive = await env.MEDIA_BUCKET.head(object.archive_object_key);
+      if (source && item?.object_key === object.source_object_key) {
+        if (archive) await env.MEDIA_BUCKET.delete(object.archive_object_key);
+        if (object.archive_upload_id && !archive) {
+          try { await env.MEDIA_BUCKET.resumeMultipartUpload(object.archive_object_key, object.archive_upload_id).abort(); } catch {}
+        }
+      } else if (!source && archive && object.status === "verified") {
+        await env.DB.prepare(
+          "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
+        ).bind(object.archive_object_key, new Date().toISOString(), object.media_item_id, job.account_id, object.source_object_key).run();
+      }
+    } catch (cleanupError) {
+      console.error("Hosted-storage archive failure cleanup did not complete", job.id, String(cleanupError?.message || "cleanup failed").slice(0, 120));
+    }
     await env.DB.prepare(
       "UPDATE media_archive_objects SET status='failed',last_error_code=? WHERE id=? AND job_id=?"
     ).bind(safeCode, object.id, job.id).run();
