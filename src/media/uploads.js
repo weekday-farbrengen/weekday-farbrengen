@@ -393,8 +393,21 @@ export async function purgeExpiredUploadReservations(env) {
     if (row.multipart_upload_id) {
       try { await env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id).abort(); }
       catch (error) {
-        console.error("Could not abort expired multipart upload", row.media_item_id, String(error?.message || "abort error").slice(0, 160));
-        continue;
+        // Completion can win a race with expiry cleanup: R2 may already have
+        // assembled the object, in which case aborting the multipart handle
+        // fails. The database item is still "uploading", so that object is
+        // not a committed library item; delete it below before releasing quota.
+        let assembledObject = null;
+        try { assembledObject = await env.MEDIA_BUCKET.head(row.object_key); }
+        catch (headError) {
+          console.error("Could not inspect expired multipart upload", row.media_item_id, String(headError?.message || "storage lookup error").slice(0, 160));
+          continue;
+        }
+        if (!assembledObject) {
+          console.error("Could not abort expired multipart upload", row.media_item_id, String(error?.message || "abort error").slice(0, 160));
+          continue;
+        }
+        console.warn("Expired multipart upload was already assembled; removing uncommitted object", row.media_item_id);
       }
     }
     try { await env.MEDIA_BUCKET.delete(row.object_key); }
