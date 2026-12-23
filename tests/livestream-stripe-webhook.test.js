@@ -1,0 +1,532 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { handleStripeWebhookRoute } from "../src/livestream/stripe-webhook.js";
+
+const secret = "whsec_test_secret_123";
+const nowMs = Date.parse("2026-12-22T03:00:00.000Z");
+const broadcastId = "12345678-1234-4234-8234-123456789abc";
+const accountId = "acct_123456789";
+const intentId = "pi_123456789";
+const customerId = "cus_123456789";
+
+function signedHeader(body) {
+  const timestamp = Math.floor(nowMs / 1000);
+  const signature = createHmac("sha256", secret).update(timestamp + "." + body).digest("hex");
+  return "t=" + timestamp + ",v1=" + signature;
+}
+function event(overrides = {}) {
+  return {
+    id: "evt_123456789",
+    type: "payment_intent.succeeded",
+    data: { object: {
+      id: intentId, object: "payment_intent", status: "succeeded", amount: 250, currency: "usd",
+      customer: customerId, payment_method: "pm_123456789",
+      metadata: { broadcast_id: broadcastId, account_id: accountId, payment_stage: "initial" },
+      ...overrides
+    } }
+  };
+}
+function setupDb(rowOverrides = {}, batchHook = null) {
+  const row = {
+    id: broadcastId, account_id: accountId, provider_customer_ref: customerId,
+    initial_payment_ref: intentId, final_payment_ref: null, initial_payment_cents: 250,
+    maximum_charge_cents: 3000, final_payment_cents: null,
+    initial_payment_status: "pending", final_payment_status: "not_started", email_normalized: "host@example.com",
+    ...rowOverrides
+  };
+  const batches = [];
+  const runs = [];
+  const refundRows = new Map();
+  const db = {
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          async first() {
+            if (sql.includes("SELECT status FROM live_broadcast_refunds WHERE stripe_refund_id=?")) {
+              const status = refundRows.get(args[0]);
+              return status ? { status } : null;
+            }
+            if (sql.includes("WHERE b.initial_payment_ref=? OR b.final_payment_ref=?")) {
+              return row.initial_payment_ref === args[0] || row.final_payment_ref === args[1] ? row : null;
+            }
+            if (sql.includes("FROM live_broadcasts b JOIN media_accounts") ||
+                sql.includes("SELECT initial_payment_status,final_payment_status FROM live_broadcasts")) return row;
+            return null;
+          },
+          async run() { runs.push({ sql, args }); return { meta: { changes: 1 } }; },
+          sql, args
+        };
+      }};
+    },
+    async batch(statements) {
+      batches.push(statements);
+      if (statements[0]?.sql?.includes("INSERT INTO live_broadcast_refunds")) {
+        const [refundId,,,,,incomingStatus] = statements[0].args;
+        const prior = refundRows.get(refundId);
+        refundRows.set(refundId, prior === "succeeded" ? "succeeded" :
+          incomingStatus === "succeeded" || incomingStatus === "failed" ? incomingStatus :
+          prior || incomingStatus);
+      }
+      const update = statements[1];
+      if (update?.sql?.includes("SET initial_payment_status='refunded'")) {
+        row.initial_payment_status = "refunded";
+      } else if (update?.sql?.includes("SET initial_payment_status=")) {
+        const next = update.args[1];
+        row.initial_payment_status = row.initial_payment_status === "refunded"
+          ? "refunded"
+          : (next === "succeeded" || row.initial_payment_status !== "succeeded" ? next : row.initial_payment_status);
+      } else if (update?.sql?.includes("SET final_payment_status=")) {
+        const next = update.args[1];
+        row.final_payment_status = row.final_payment_status === "refunded"
+          ? "refunded"
+          : (next === "succeeded" || row.final_payment_status !== "succeeded" ? next : row.final_payment_status);
+      }
+      if (batchHook) batchHook({ row, statements });
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  return { DB: db, row, batches, runs, refundRows };
+}
+function request(payload, { valid = true } = {}) {
+  const body = JSON.stringify(payload);
+  return new Request("https://example.com/api/webhooks/stripe", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "stripe-signature": valid ? signedHeader(body) : "t=1800000000,v1=" + "0".repeat(64)
+    },
+    body
+  });
+}
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
+
+test("Stripe webhook verifies signature and records a matching initial payment", async () => {
+  const { DB, batches } = setupDb();
+  const response = await handleStripeWebhookRoute({
+    request: request(event()), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.processed, true);
+  assert.equal(body.stage, "initial");
+  assert.equal(batches.length, 1);
+  assert.match(batches[0][0].sql, /INSERT OR IGNORE INTO live_broadcast_payment_events/);
+  assert.match(batches[0][1].sql, /initial_payment_status/);
+  assert.deepEqual(batches[0][1].args.slice(0, 3), ["succeeded", "succeeded", "pm_123456789"]);
+});
+
+test("Stripe webhook rejects forged signatures and stale events", async () => {
+  const { DB, batches } = setupDb();
+  const forged = await handleStripeWebhookRoute({
+    request: request(event(), { valid: false }), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal(forged.status, 401);
+  const staleBody = JSON.stringify(event());
+  const staleSignature = createHmac("sha256", secret)
+    .update((Math.floor(nowMs / 1000) - 600) + "." + staleBody).digest("hex");
+  const stale = await handleStripeWebhookRoute({
+    request: new Request("https://example.com/api/webhooks/stripe", {
+      method: "POST", headers: { "stripe-signature": "t=" + (Math.floor(nowMs / 1000) - 600) + ",v1=" + staleSignature },
+      body: staleBody
+    }), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal(stale.status, 401);
+  assert.equal(batches.length, 0);
+});
+
+test("Stripe webhook ignores payment intents that do not match the broadcast amount or customer", async () => {
+  for (const overrides of [{ amount: 500 }, { customer: "cus_other_123" }, { id: "pi_other_123" }]) {
+    const { DB, batches } = setupDb();
+    const response = await handleStripeWebhookRoute({
+      request: request(event(overrides)), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+    });
+    assert.equal((await response.json()).ignored, true);
+    assert.equal(batches.length, 0);
+  }
+});
+
+test("Stripe webhook does not downgrade a previously succeeded payment on a late failure event", async () => {
+  const { DB, batches } = setupDb({ initial_payment_status: "succeeded" });
+  const payload = event();
+  payload.type = "payment_intent.payment_failed";
+  payload.data.object.status = "requires_payment_method";
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal((await response.json()).processed, true);
+  assert.match(batches[0][1].sql, /initial_payment_status<>'succeeded'/);
+});
+
+test("Stripe retries an event that arrives before the PaymentIntent reference is persisted", async () => {
+  const { DB, batches } = setupDb({ initial_payment_ref: null });
+  const response = await handleStripeWebhookRoute({
+    request: request(event()), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal(response.status, 503);
+  assert.equal(batches.length, 0);
+});
+
+test("Stripe final-balance webhook marks success and clears the authentication flag", async () => {
+  const { DB, batches } = setupDb({
+    final_payment_ref: "pi_final_123456789", final_payment_cents: 500,
+    final_payment_status: "pending"
+  });
+  const payload = event({
+    id: "pi_final_123456789", amount: 500, status: "succeeded",
+    metadata: { broadcast_id: broadcastId, account_id: accountId, payment_stage: "final_balance" }
+  });
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal((await response.json()).processed, true);
+  assert.match(batches[0][1].sql, /final_payment_requires_action/);
+  assert.equal(batches[0][1].args[2], "succeeded");
+});
+
+test("Stripe final-balance requires_action webhook flags customer follow-up", async () => {
+  const { DB, batches, runs } = setupDb({
+    final_payment_ref: "pi_final_123456789", final_payment_cents: 500,
+    final_payment_status: "pending"
+  });
+  const payload = event({
+    id: "pi_final_123456789", amount: 500, status: "requires_action",
+    metadata: { broadcast_id: broadcastId, account_id: accountId, payment_stage: "final_balance" }
+  });
+  payload.type = "payment_intent.requires_action";
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal((await response.json()).processed, true);
+  assert.equal(batches[0][1].args[2], "pending");
+  const queued = runs.find(item => item.sql.includes("live_broadcast_email_outbox"));
+  assert.ok(queued, "authentication-required payment should queue an action notice");
+  assert.match(queued.args[4], /Action needed/);
+  assert.match(queued.args[5], /bank verification step/);
+});
+
+test("Stripe refund lifecycle events queue progress, confirmation, and failure notices", async () => {
+  const cases = [
+    { eventType: "refund.created", status: "pending", subject: /refund is in progress/ },
+    { eventType: "refund.updated", status: "succeeded", subject: /refund was confirmed/ },
+    { eventType: "refund.failed", status: "failed", subject: /refund needs attention/ }
+  ];
+  for (const item of cases) {
+    const { DB, runs } = setupDb({ initial_payment_status: "succeeded" });
+    const payload = {
+      id: "evt_" + item.status + "_refund_123456",
+      type: item.eventType,
+      data: { object: {
+        id: "re_" + item.status + "_123456789",
+        payment_intent: intentId, amount: 250, currency: "usd", status: item.status
+      } }
+    };
+    const response = await handleStripeWebhookRoute({
+      request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+    });
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.processed, true, JSON.stringify(result));
+    assert.equal(result.status, item.status);
+    const queued = runs.find(run => run.sql.includes("live_broadcast_email_outbox"));
+    assert.ok(queued, item.status + " refund notice should be queued");
+    assert.equal(queued.args[3], "host@example.com");
+    assert.match(queued.args[4], item.subject);
+  }
+});
+
+
+test("late pending and failed refund events cannot downgrade a confirmed refund", async () => {
+  const { DB, refundRows, runs } = setupDb({ initial_payment_status: "succeeded" });
+  const refundId = "re_monotonic_12345678";
+  const send = async (eventId, type, status) => {
+    const payload = {
+      id: eventId, type,
+      data: { object: {
+        id: refundId, payment_intent: intentId, amount: 250, currency: "usd", status
+      } }
+    };
+    return handleStripeWebhookRoute({
+      request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+    });
+  };
+  const succeeded = await send("evt_refund_success_123456", "refund.updated", "succeeded");
+  assert.equal((await succeeded.json()).status, "succeeded");
+  assert.equal(refundRows.get(refundId), "succeeded");
+  const queuedBeforeLateEvents = runs.filter(run => run.sql.includes("live_broadcast_email_outbox")).length;
+
+  const pending = await send("evt_refund_pending_late_123456", "refund.created", "pending");
+  assert.equal((await pending.json()).status, "succeeded");
+  const failed = await send("evt_refund_failed_late_123456", "refund.failed", "failed");
+  assert.equal((await failed.json()).status, "succeeded");
+  assert.equal(refundRows.get(refundId), "succeeded");
+
+  const laterNotices = runs.filter(run => run.sql.includes("live_broadcast_email_outbox")).slice(queuedBeforeLateEvents);
+  assert.ok(laterNotices.every(run => !/refund is in progress|refund needs attention/i.test(run.args[4])));
+});
+
+test("Stripe refund lifecycle ignores partial or unrelated refunds", async () => {
+  const { DB, batches, runs } = setupDb({ initial_payment_status: "succeeded" });
+  const payload = {
+    id: "evt_partial_refund_123456",
+    type: "refund.created",
+    data: { object: {
+      id: "re_partial_123456789", payment_intent: intentId,
+      amount: 100, currency: "usd", status: "pending"
+    } }
+  };
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal((await response.json()).ignored, true);
+  assert.equal(batches.length, 0);
+  assert.equal(runs.length, 0);
+});
+
+test("Stripe charge.refunded webhook marks the original initial payment refunded", async () => {
+  const { DB, batches } = setupDb({ initial_payment_status: "succeeded" });
+  const payload = {
+    id: "evt_refund_123456",
+    type: "charge.refunded",
+    data: { object: {
+      id: "ch_123456789", payment_intent: intentId, customer: customerId,
+      currency: "usd", amount: 250, amount_refunded: 250, refunded: true
+    } }
+  };
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  const body = await response.json();
+  assert.equal(body.processed, true);
+  assert.equal(body.status, "refunded");
+  assert.match(batches[0][1].sql, /initial_payment_status='refunded'/);
+  assert.match(batches[0][1].sql, /AND initial_payment_status<>'refunded'/);
+});
+
+test("Stripe charge.refunded webhook ignores a partial refund that does not cover the initial charge", async () => {
+  const { DB, batches } = setupDb({ initial_payment_status: "succeeded" });
+  const payload = {
+    id: "evt_refund_partial_123",
+    type: "charge.refunded",
+    data: { object: {
+      id: "ch_123456789", payment_intent: intentId, customer: customerId,
+      currency: "usd", amount: 250, amount_refunded: 100, refunded: false
+    } }
+  };
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal((await response.json()).ignored, true);
+  assert.equal(batches.length, 0);
+});
+
+
+test("a later distinct full-refund event does not resend a refund email", async () => {
+  const { DB, batches } = setupDb({ initial_payment_status: "refunded" });
+  const payload = {
+    id: "evt_refund_distinct_retry_123",
+    type: "charge.refunded",
+    data: { object: {
+      id: "ch_123456789", payment_intent: intentId, customer: customerId,
+      currency: "usd", amount: 250, amount_refunded: 250, refunded: true
+    } }
+  };
+  const messages = [];
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs,
+    notifyCustomer: async (...args) => messages.push(args)
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "refunded");
+  assert.match(batches[0][1].sql, /initial_payment_status/);
+  assert.equal(messages.length, 0);
+});
+
+test("Stripe successful initial payment queues one durable host email with the confirmed amount", async () => {
+  const { DB, runs } = setupDb();
+  const response = await handleStripeWebhookRoute({
+    request: request(event()), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).processed, true);
+  const queued = runs.find(item => item.sql.includes("live_broadcast_email_outbox"));
+  assert.ok(queued, "payment email should be durably queued");
+  assert.equal(queued.args[1], broadcastId);
+  assert.equal(queued.args[3], "host@example.com");
+  assert.match(queued.args[4], /payment was successful/);
+  assert.match(queued.args[5], /\$2\.50/);
+});
+
+test("early charge.refunded webhook retries until the PaymentIntent reference is persisted", async () => {
+  const { DB, batches, row } = setupDb({ initial_payment_ref: null });
+  const payload = {
+    id: "evt_refund_before_reference_123",
+    type: "charge.refunded",
+    data: { object: {
+      id: "ch_123456789", payment_intent: intentId, customer: customerId,
+      currency: "usd", amount: 250, amount_refunded: 250, refunded: true
+    } }
+  };
+  let lookupUrl = "";
+  const response = await handleStripeWebhookRoute({
+    request: request(payload),
+    env: { DB, STRIPE_WEBHOOK_SECRET: secret, STRIPE_SECRET_KEY: "sk_test_123456789" },
+    json, nowMs,
+    fetchImpl: async url => {
+      lookupUrl = String(url);
+      return new Response(JSON.stringify({
+        id: intentId, customer: customerId, amount: 250, currency: "usd", status: "succeeded",
+        metadata: { broadcast_id: broadcastId, account_id: accountId, payment_stage: "initial" }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+  });
+  const result = await response.json();
+  assert.equal(response.status, 503, JSON.stringify(result));
+  assert.match(result.error, /Payment reference is still being saved/);
+  assert.equal(lookupUrl, "https://api.stripe.com/v1/payment_intents/" + intentId);
+  assert.equal(row.initial_payment_ref, null);
+  assert.equal(batches.length, 0);
+});
+
+test("Stripe confirmed refund queues a durable host email with the refund amount", async () => {
+  const { DB, runs } = setupDb({ initial_payment_status: "succeeded" });
+  const payload = {
+    id: "evt_refund_email_123", type: "charge.refunded",
+    data: { object: {
+      id: "ch_123456789", payment_intent: intentId, customer: customerId,
+      currency: "usd", amount: 250, amount_refunded: 250, refunded: true
+    } }
+  };
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).processed, true);
+  const queued = runs.find(item => item.sql.includes("live_broadcast_email_outbox"));
+  assert.ok(queued, "refund email should be durably queued");
+  assert.equal(queued.args[3], "host@example.com");
+  assert.match(queued.args[4], /refund was confirmed/);
+  assert.match(queued.args[5], /\$2\.50/);
+});
+
+test("late final-balance failure cannot re-enable customer action after settlement", async () => {
+  const { DB, batches } = setupDb({
+    final_payment_ref: "pi_final_123456789", final_payment_cents: 500,
+    final_payment_status: "succeeded", final_payment_requires_action: 0
+  });
+  const payload = event({
+    id: "pi_final_123456789", amount: 500, status: "requires_payment_method",
+    metadata: { broadcast_id: broadcastId, account_id: accountId, payment_stage: "final_balance" }
+  });
+  payload.type = "payment_intent.payment_failed";
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal((await response.json()).processed, true);
+  assert.ok(batches[0][1].sql.includes("final_payment_status IN ('refunded','succeeded')"));
+  assert.match(batches[0][1].sql, /final_payment_requires_action=CASE/);
+  assert.equal(batches[0][1].args[2], "failed");
+});
+
+
+test("Stripe refund webhook ignores a charge whose original amount differs from the stored payment", async () => {
+  const { DB, batches } = setupDb({ initial_payment_status: "succeeded" });
+  const payload = {
+    id: "evt_refund_wrong_amount_123", type: "charge.refunded",
+    data: { object: {
+      id: "ch_123456789", payment_intent: intentId, customer: customerId,
+      currency: "usd", amount: 1000, amount_refunded: 750, refunded: false
+    } }
+  };
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal((await response.json()).ignored, true);
+  assert.equal(batches.length, 0);
+});
+
+
+test("Stripe processing webhook queues a durable host email and keeps initial payment pending", async () => {
+  const { DB, batches, runs } = setupDb();
+  const payload = event({ status: "processing" }); payload.type = "payment_intent.processing";
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "pending");
+  assert.equal(batches.length, 1);
+  const queued = runs.find(item => item.sql.includes("live_broadcast_email_outbox"));
+  assert.ok(queued, "processing email should be durably queued");
+  assert.equal(queued.args[3], "host@example.com");
+  assert.match(queued.args[4], /payment is processing/);
+  assert.match(queued.args[5], /Do not submit another payment/);
+});
+
+test("Stripe processing webhook keeps final balance pending without requesting customer action", async () => {
+  const { DB, batches } = setupDb({
+    final_payment_ref: "pi_final_123456789", final_payment_cents: 500, final_payment_status: "pending"
+  });
+  const payload = event({ id: "pi_final_123456789", amount: 500, status: "processing",
+    metadata: { broadcast_id: broadcastId, account_id: accountId, payment_stage: "final_balance" } });
+  payload.type = "payment_intent.processing";
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal((await response.json()).status, "pending");
+  assert.ok(batches[0][1].sql.includes("? IN ('succeeded','processing')"));
+  assert.equal(batches[0][1].args[2], "pending");
+});
+
+
+test("Stripe processing event is ignored unless the PaymentIntent status is processing", async () => {
+  const { DB, batches } = setupDb();
+  const payload = event({ status: "requires_payment_method" }); payload.type = "payment_intent.processing";
+  const messages = [];
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs,
+    notifyCustomer: async (...args) => messages.push(args)
+  });
+  assert.equal((await response.json()).ignored, true);
+  assert.equal(batches.length, 0);
+  assert.equal(messages.length, 0);
+});
+
+
+test("late Stripe processing event does not email after payment is already settled", async () => {
+  const { DB } = setupDb({ initial_payment_status: "succeeded" });
+  const payload = event({ status: "processing" }); payload.type = "payment_intent.processing";
+  const messages = [];
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs,
+    notifyCustomer: async (...args) => messages.push(args)
+  });
+  assert.equal((await response.json()).processed, true);
+  assert.equal(messages.length, 0);
+});
+
+test("late successful payment event does not email after a concurrent refund wins", async () => {
+  const { DB } = setupDb({}, ({ row }) => { row.initial_payment_status = "refunded"; });
+  const messages = [];
+  const response = await handleStripeWebhookRoute({
+    request: request(event()), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs,
+    notifyCustomer: async (...args) => messages.push(args)
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).processed, true);
+  assert.equal(messages.length, 0);
+});
+
+test("duplicate full-refund event cannot send a second refund email after refund is recorded", async () => {
+  const { DB } = setupDb({ initial_payment_status: "refunded" });
+  const payload = { id: "evt_refund_already_recorded_123", type: "charge.refunded", data: { object: {
+    id: "ch_123456789", payment_intent: intentId, customer: customerId,
+    currency: "usd", amount: 250, amount_refunded: 250, refunded: true
+  } } };
+  const messages = [];
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs,
+    notifyCustomer: async (...args) => messages.push(args)
+  });
+  assert.equal((await response.json()).processed, true);
+  assert.equal(messages.length, 0);
+});

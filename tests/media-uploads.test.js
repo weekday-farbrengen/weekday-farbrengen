@@ -87,6 +87,7 @@ test("upload routes require an authenticated account, R2 verification, and fail 
   assert.match(uploads, /MEDIA_UPLOADS_ENABLED !== "true"/);
   assert.match(uploads, /authenticatedAccount/);
   assert.match(uploads, /media_upload_reservations/);
+  assert.match(uploads, /live_broadcast_storage_reservations/);
   assert.match(uploads, /media_storage_grants/);
   assert.match(uploads, /env\.MEDIA_BUCKET\.head/);
   assert.match(uploads, /object\.checksums\?\.sha256/);

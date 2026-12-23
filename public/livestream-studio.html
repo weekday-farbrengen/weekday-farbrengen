@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Livestream Studio — Weekday Farbrengen</title>
+  <style>
+    :root{color-scheme:light;--ink:#25251f;--muted:#66665e;--line:#deded5;--paper:#faf9f5;--accent:#5c6447;--soft:#efefe8}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    header{padding:16px 20px;border-bottom:1px solid var(--line);background:#fff}header a{color:inherit;text-decoration:none;font-weight:650}
+    main{width:min(1000px,100%);margin:0 auto;padding:24px 16px 48px}h1{font-size:1.7rem;line-height:1.2;margin:0 0 8px}
+    p{color:var(--muted)}.notice{padding:14px;border-radius:8px;background:var(--soft);white-space:pre-wrap;margin:16px 0}
+    .error{background:#f8e9e5;color:#702a1c}.success{background:#eaf0e6;color:#263a20}
+    rtk-meeting{display:block;width:100%;min-height:70vh;background:#171914;border-radius:12px;overflow:hidden}
+    .hidden{display:none!important}a{color:#3e5331}
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit@2.2.0/dist/browser.js"></script>
+  <script type="module">
+    import { defineCustomElements } from "https://cdn.jsdelivr.net/npm/@cloudflare/realtimekit-ui@2.2.0/loader/index.es2017.js";
+    await defineCustomElements();
+    window.dispatchEvent(new Event("realtimekit-ui-ready"));
+  </script>
+  <script src="/livestream-studio.js" defer></script>
+</head>
+<body>
+  <header><a href="/">Weekday Farbrengen</a></header>
+  <main>
+    <h1>Livestream Studio</h1>
+    <p>Your camera and microphone connect inside Weekday Farbrengen. Keep this page open while broadcasting.</p>
+    <div id="studio-status" class="notice" role="status" aria-live="polite">Checking your host session…</div>
+    <div id="broadcast-countdown" class="notice hidden" aria-live="off"></div>
+    <div id="broadcast-state" class="notice hidden" role="status" aria-live="polite"></div>
+    <section id="private-share" class="notice hidden">
+      <strong>Private viewer link</strong>
+      <p>This link is the only way viewers can access a private broadcast. Creating a replacement immediately revokes the previous link.</p>
+      <button id="generate-private-link" type="button">Generate or replace private link</button>
+      <div id="private-link-result" class="hidden">
+        <input id="private-link-url" type="text" readonly aria-label="Private livestream link" style="width:100%;margin-top:12px;padding:10px">
+        <button id="copy-private-link" type="button" style="margin-top:8px">Copy link</button>
+      </div>
+    </section>
+    <rtk-meeting id="host-meeting" class="hidden" show-setup-screen="true"></rtk-meeting>
+    <section id="studio-actions" class="notice hidden">
+      <strong>Need to stop early?</strong>
+      <p>End the broadcast here. Closing the browser is not a substitute for ending the session.</p>
+      <button id="end-broadcast" class="hidden" type="button" style="padding:12px 18px;border:0;border-radius:8px;background:#8b2f23;color:#fff;font-weight:650">End livestream now</button>
+    </section>
+    <p><a href="/livestream-host.html">Back to livestream setup</a> · <a href="/media-account.html">Media account</a></p>
+  </main>
+</body>
+</html>

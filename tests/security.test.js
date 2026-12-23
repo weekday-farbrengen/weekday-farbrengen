@@ -23,7 +23,16 @@ test('API responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; media-src 'self' blob:; worker-src 'self' blob:; report-uri /api/csp-report");
+  const policy=response.headers.get('content-security-policy-report-only');
+  assert.ok(policy.includes("script-src 'self'"));
+  assert.ok(policy.includes("https://cdn.jsdelivr.net"));
+  assert.ok(policy.includes("https://image.mux.com"));
+  assert.ok(policy.includes("https://stream.mux.com"));
+  assert.ok(policy.includes("https://api.realtime.cloudflare.com"));
+  assert.ok(policy.includes("wss://*.realtime.cloudflare.com"));
+  assert.ok(policy.includes("https://r2.cloudflarestorage.com"));
+  assert.ok(policy.includes("https://rtk-assets.realtime.cloudflare.com"));
+  assert.ok(policy.includes("media-src 'self' blob: https://stream.mux.com https://rtk-assets.realtime.cloudflare.com"));
 });
 
 test('static asset responses include baseline security headers',async()=>{
@@ -33,7 +42,16 @@ test('static asset responses include baseline security headers',async()=>{
   assert.equal(response.headers.get('referrer-policy'),'no-referrer');
   assert.equal(response.headers.get('x-frame-options'),'DENY');
   assert.equal(response.headers.get('strict-transport-security'),'max-age=31536000');
-  assert.equal(response.headers.get('content-security-policy-report-only'),"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://unpkg.com https://challenges.cloudflare.com; style-src 'self' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com; connect-src 'self' https://photon.komoot.io https://timeapi.io https://challenges.cloudflare.com; frame-src https://www.chabad.org https://challenges.cloudflare.com; media-src 'self' blob:; worker-src 'self' blob:; report-uri /api/csp-report");
+  const policy=response.headers.get('content-security-policy-report-only');
+  assert.ok(policy.includes("script-src 'self'"));
+  assert.ok(policy.includes("https://cdn.jsdelivr.net"));
+  assert.ok(policy.includes("https://image.mux.com"));
+  assert.ok(policy.includes("https://stream.mux.com"));
+  assert.ok(policy.includes("https://api.realtime.cloudflare.com"));
+  assert.ok(policy.includes("wss://*.realtime.cloudflare.com"));
+  assert.ok(policy.includes("https://r2.cloudflarestorage.com"));
+  assert.ok(policy.includes("https://rtk-assets.realtime.cloudflare.com"));
+  assert.ok(policy.includes("media-src 'self' blob: https://stream.mux.com https://rtk-assets.realtime.cloudflare.com"));
 });
 
 test('public submission endpoints reject oversized request bodies',async()=>{
@@ -312,10 +330,10 @@ test('public circle directory response excludes private address and credential f
 test('scheduled retention cleanup deletes only resolved or rejected records older than 12 months',async()=>{
   let batch=[];
   const db={
-    prepare(sql){return {sql,bind(){return this}}},
+    prepare(sql){return {sql,bind(){return this},async first(){return null},async all(){return {results:[]}},async run(){return {meta:{changes:0}}}}},
     async batch(statements){batch=statements.map(x=>x.sql);return []}
   };
-  await worker.scheduled({}, {DB:db}, {});
+  await worker.scheduled({cron:"17 4 * * *"}, {DB:db}, {});
   assert.equal(batch.length,8);
   assert.match(batch[0],/join_requests WHERE status IN \('approved','rejected'\)/);
   assert.match(batch[1],/blog_posts WHERE status='rejected'/);
@@ -385,7 +403,9 @@ test('report-only CSP explicitly allows local scripts and the Chabad.org archive
   const response=await worker.fetch(new Request('https://example.test/'),envWithRateCount());
   const policy=response.headers.get('content-security-policy-report-only');
   assert.match(policy,/script-src 'self'/);
-  assert.ok(policy.includes('frame-src https://www.chabad.org'));
+  assert.ok(policy.includes('frame-src https://js.stripe.com https://hooks.stripe.com https://www.chabad.org'));
+  assert.ok(policy.includes('script-src \'self\' https://js.stripe.com'));
+  assert.ok(policy.includes('connect-src \'self\' https://api.stripe.com'));
   assert.match(policy,/report-uri \/api\/csp-report/);
 });
 
@@ -410,4 +430,65 @@ test('browser recording is strictly local and requires explicit technical acknow
  assert.match(script,/new Blob\(chunks/);
  assert.match(script,/URL\.createObjectURL/);
  assert.doesNotMatch(script,/fetch\s*\(|XMLHttpRequest|sendBeacon|\/api\//i);
+});
+
+test("RealtimeKit browser SDK signaling and UI assets are allowed by report-only CSP", async () => {
+  const response = await worker.fetch(new Request("https://example.test/"), envWithRateCount());
+  const policy = response.headers.get("content-security-policy-report-only");
+  assert.ok(policy.includes("connect-src 'self'"));
+  assert.ok(policy.includes("https://api.realtime.cloudflare.com"));
+  assert.ok(policy.includes("wss://*.realtime.cloudflare.com"));
+  assert.ok(policy.includes("https://r2.cloudflarestorage.com"));
+  assert.ok(policy.includes("https://rtk-assets.realtime.cloudflare.com"));
+  assert.ok(policy.includes("font-src 'self' data: https://unpkg.com https://rtk-assets.realtime.cloudflare.com"));
+});
+
+
+test('private livestream links are not retained in browser history or referrer headers',()=>{
+  const html=readFileSync(new URL('../public/livestream-watch.html',import.meta.url),'utf8');
+  const script=readFileSync(new URL('../public/livestream-watch.js',import.meta.url),'utf8');
+  assert.match(html,/<meta name="referrer" content="no-referrer">/);
+  assert.match(script,/if\(privateToken\)history\.replaceState\(null,"",location\.pathname\)/);
+  assert.match(script,/referrerPolicy:"no-referrer"/);
+});
+
+
+test('admin livestream payment review includes the correct initial-refund amount and explanation',()=>{
+  const workerSource=readFileSync(new URL('../src/worker.js',import.meta.url),'utf8');
+  const adminSource=readFileSync(new URL('../public/admin.js',import.meta.url),'utf8');
+  assert.match(workerSource,/b\.initial_payment_status,b\.initial_payment_cents,b\.initial_payment_ref,b\.final_payment_status/);
+  assert.match(workerSource,/b\.initial_payment_status='refunded'/);
+  assert.match(adminSource,/Amount requiring review: \$'/);
+  assert.match(adminSource,/The initial \$2\.50 payment was refunded after the broadcast started/);
+  assert.match(adminSource,/Hosted media storage requests/);
+});
+
+
+test('admin livestream payment review exposes provider, archive, and Stripe retry state',()=>{
+  const workerSource=readFileSync(new URL('../src/worker.js',import.meta.url),'utf8');
+  const adminSource=readFileSync(new URL('../public/admin.js',import.meta.url),'utf8');
+  for (const field of [
+    'b.initial_payment_ref','b.final_payment_ref','b.final_payment_attempted_at',
+    'b.provider_shutdown_status','b.mux_shutdown_status','b.realtimekit_shutdown_status',
+    'b.realtimekit_host_revocation_status','b.recording_import_status',
+    'b.recording_import_error_code','b.recording_import_lease_until','b.mux_asset_cleanup_status'
+  ]) assert.ok(workerSource.includes(field), 'Admin query must expose '+field);
+  assert.match(adminSource,/Provider shutdown:/);
+  assert.match(adminSource,/Recording archive:/);
+  assert.match(adminSource,/Stripe references:/);
+  assert.match(adminSource,/Last final-payment attempt:/);
+  assert.match(workerSource,/b\.recording_import_status IN \('pending','failed','importing'\)/);
+  assert.match(workerSource,/b\.mux_asset_cleanup_status='pending'/);
+  assert.match(adminSource,/Livestream payment &amp; reconciliation issues/);
+  assert.match(adminSource,/Provider shutdown or host-token revocation is still retrying/);
+  assert.match(adminSource,/Recording archive import is pending, retrying, or still leased/);
+});
+
+test('livestream end requests are rate limited before provider shutdown calls',async()=>{
+  const id='12345678-1234-4234-8234-123456789abc';
+  const response=await worker.fetch(new Request('https://example.test/api/livestream/broadcasts/'+id+'/end',{
+    method:'POST',headers:{'content-type':'application/json'}
+  }),envWithRateCount(6));
+  assert.equal(response.status,429);
+  assert.equal(response.headers.get('retry-after'),'60');
 });

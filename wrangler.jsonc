@@ -9,6 +9,7 @@
   },
   "triggers": {
     "crons": [
+      "* * * * *",
       "17 4 * * *"
     ]
   },
@@ -48,11 +49,27 @@
     "staging": {
       "name": "weekday-farbrengen-staging",
       "workers_dev": true,
+      "triggers": {
+        "crons": [
+          "* * * * *",
+          "17 4 * * *"
+        ]
+      },
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
         "run_worker_first": true
       },
+      "ratelimits": [
+        {
+          "name": "API_RATE_LIMITER",
+          "namespace_id": "2612192028",
+          "simple": {
+            "limit": 180,
+            "period": 60
+          }
+        }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
