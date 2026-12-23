@@ -1,0 +1,284 @@
+import { hostedStorageArchivePhase, mayDeleteActiveMedia } from "./subscription-billing.js";
+
+const MAX_OBJECTS_PER_RUN = 8;
+const ARCHIVE_PREFIX = "archives/hosted-media";
+
+function sha256Hex(bytes) {
+  return crypto.subtle.digest("SHA-256", bytes).then(digest =>
+    Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("")
+  );
+}
+
+async function recordFailure(env, job, object, code, notifyAdmin) {
+  const safeCode = String(code || "archive_failed").slice(0, 80);
+  if (object) {
+    await env.DB.prepare(
+      "UPDATE media_archive_objects SET status='failed',last_error_code=? WHERE id=? AND job_id=?"
+    ).bind(safeCode, object.id, job.id).run();
+  }
+  await env.DB.prepare(
+    "UPDATE media_archive_jobs SET status='blocked',last_error_code=?,updated_at=? WHERE id=?"
+  ).bind(safeCode, new Date().toISOString(), job.id).run();
+  console.error("Hosted-storage archive blocked", job.id, safeCode);
+  if (notifyAdmin) {
+    try {
+      await notifyAdmin(env, "hosted_storage_archive", "Hosted-storage archive blocked",
+        "Archive job " + job.id + " for account " + job.account_id + " is blocked. No active recording was deleted. Reason: " + safeCode + ".");
+    } catch (error) {
+      console.error("Could not send hosted-storage archive alert", String(error?.message || "notification failed").slice(0, 120));
+    }
+  }
+}
+
+async function activeUploadsRemain(env, accountId, nowIso) {
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM media_upload_reservations WHERE account_id=? AND status='active' " +
+    "AND (expires_at>? OR cancel_requested_at IS NOT NULL)"
+  ).bind(accountId, nowIso).first();
+  return Number(row?.count || 0) > 0;
+}
+
+async function syncArchiveObjects(env, job, nowIso) {
+  const { results: items = [] } = await env.DB.prepare(
+    "SELECT id,object_key,size_bytes,sha256,checksum_type FROM media_items " +
+    "WHERE account_id=? AND status='ready' ORDER BY created_at,id"
+  ).bind(job.account_id).all();
+  for (const item of items) {
+    const archiveKey = ARCHIVE_PREFIX + "/" + job.account_id + "/" + job.id + "/" + item.id;
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO media_archive_objects(id,job_id,media_item_id,source_object_key,archive_object_key," +
+      "size_bytes,checksum_sha256,status) VALUES(?,?,?,?,?,?,?,'pending')"
+    ).bind(crypto.randomUUID(), job.id, item.id, item.object_key, archiveKey, item.size_bytes, item.sha256 || null).run();
+  }
+  return items.length;
+}
+
+async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
+  if (await activeUploadsRemain(env, job.account_id, nowIso)) return false;
+  const { results: rows = [] } = await env.DB.prepare(
+    "SELECT o.*,i.object_key AS current_object_key FROM media_archive_objects o " +
+    "JOIN media_items i ON i.id=o.media_item_id AND i.account_id=? " +
+    "WHERE o.job_id=? AND o.status='pending' ORDER BY o.id LIMIT ?"
+  ).bind(job.account_id, job.id, MAX_OBJECTS_PER_RUN).all();
+  for (const row of rows) {
+    try {
+      const source = await env.MEDIA_BUCKET.head(row.current_object_key);
+      if (!source || source.size !== row.size_bytes) {
+        await recordFailure(env, job, row, "source_missing_or_size_mismatch", notifyAdmin);
+        return false;
+      }
+      let destination = await env.MEDIA_BUCKET.head(row.archive_object_key);
+      if (!destination) {
+        await env.MEDIA_BUCKET.copy(row.archive_object_key, row.current_object_key);
+        destination = await env.MEDIA_BUCKET.head(row.archive_object_key);
+      }
+      if (!destination || destination.size !== row.size_bytes) {
+        await recordFailure(env, job, row, "archive_copy_size_mismatch", notifyAdmin);
+        return false;
+      }
+      await env.DB.prepare(
+        "UPDATE media_archive_objects SET status='copied',source_etag=?,archive_etag=?,copied_at=?,last_error_code=NULL " +
+        "WHERE id=? AND job_id=? AND status='pending'"
+      ).bind(source.etag || null, destination.etag || null, nowIso, row.id, job.id).run();
+    } catch (error) {
+      await recordFailure(env, job, row, "r2_copy_failed", notifyAdmin);
+      return false;
+    }
+  }
+  const pending = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM media_archive_objects WHERE job_id=? AND status='pending'"
+  ).bind(job.id).first();
+  if (Number(pending?.count || 0) === 0) {
+    await env.DB.prepare("UPDATE media_archive_jobs SET status='verifying',updated_at=? WHERE id=? AND status IN ('scheduled','copying')")
+      .bind(nowIso, job.id).run();
+    return true;
+  }
+  await env.DB.prepare("UPDATE media_archive_jobs SET status='copying',updated_at=? WHERE id=?")
+    .bind(nowIso, job.id).run();
+  return false;
+}
+
+async function verifyPartManifest(env, row, item, archiveObject) {
+  const { results: parts = [] } = await env.DB.prepare(
+    "SELECT part_number,size_bytes,sha256 FROM media_upload_parts WHERE media_item_id=? AND account_id=? ORDER BY part_number"
+  ).bind(item.id, item.account_id).all();
+  if (!parts.length || parts.some((part, index) => part.part_number !== index + 1 ||
+      !Number.isSafeInteger(part.size_bytes) || part.size_bytes < 1 || part.size_bytes > 33554432 ||
+      !/^[a-f0-9]{64}$/.test(part.sha256 || ""))) return false;
+  const totalBytes = parts.reduce((sum, part) => sum + part.size_bytes, 0);
+  if (totalBytes !== item.size_bytes) return false;
+  const manifestText = ["sha256-part-manifest-v1"].concat(parts.map(part =>
+    String(part.part_number) + ":" + String(part.size_bytes) + ":" + part.sha256
+  )).join("\n");
+  if (await sha256Hex(new TextEncoder().encode(manifestText)) !== item.sha256) return false;
+
+  let offset = 0;
+  for (const part of parts) {
+    const object = await env.MEDIA_BUCKET.get(row.archive_object_key, {
+      range: { offset, length: part.size_bytes }
+    });
+    if (!object || object.size !== part.size_bytes) return false;
+    const bytes = await object.arrayBuffer();
+    if (bytes.byteLength !== part.size_bytes || await sha256Hex(bytes) !== part.sha256) return false;
+    offset += part.size_bytes;
+  }
+  return true;
+}
+
+async function verifyArchiveObject(env, row, nowIso, notifyAdmin) {
+  const item = await env.DB.prepare(
+    "SELECT id,account_id,size_bytes,sha256,checksum_type FROM media_items WHERE id=? AND account_id=?"
+  ).bind(row.media_item_id, row.account_id).first();
+  if (!item) {
+    await recordFailure(env, { id: row.job_id, account_id: row.account_id }, row, "media_item_missing", notifyAdmin);
+    return false;
+  }
+  const [source, archive] = await Promise.all([
+    env.MEDIA_BUCKET.head(row.source_object_key),
+    env.MEDIA_BUCKET.head(row.archive_object_key)
+  ]);
+  if (!source || !archive || source.size !== item.size_bytes || archive.size !== item.size_bytes ||
+      (row.source_etag && source.etag !== row.source_etag) ||
+      (row.archive_etag && archive.etag !== row.archive_etag)) {
+    await recordFailure(env, { id: row.job_id, account_id: row.account_id }, row, "archive_object_integrity_mismatch", notifyAdmin);
+    return false;
+  }
+
+  let verified = false;
+  if (item.checksum_type === "sha256-part-manifest-v1") {
+    verified = await verifyPartManifest(env, row, item, archive);
+  } else if (item.checksum_type === "sha256-full-file-v1" && item.size_bytes <= 33554432) {
+    const object = await env.MEDIA_BUCKET.get(row.archive_object_key);
+    if (object) {
+      const bytes = await object.arrayBuffer();
+      verified = bytes.byteLength === item.size_bytes && await sha256Hex(bytes) === item.sha256;
+    }
+  }
+  if (!verified) {
+    await recordFailure(env, { id: row.job_id, account_id: row.account_id }, row,
+      item.checksum_type === "sha256-full-file-v1" && item.size_bytes > 33554432
+        ? "full_file_checksum_too_large_for_safe_worker_verification"
+        : "archive_sha256_verification_failed", notifyAdmin);
+    return false;
+  }
+  await env.DB.prepare(
+    "UPDATE media_archive_objects SET status='verified',verified_at=?,last_error_code=NULL WHERE id=? AND status='copied'"
+  ).bind(nowIso, row.id).run();
+  return true;
+}
+
+async function verifyCopiedObjects(env, job, nowIso, notifyAdmin) {
+  const { results: rows = [] } = await env.DB.prepare(
+    "SELECT * FROM media_archive_objects WHERE job_id=? AND status='copied' ORDER BY id LIMIT ?"
+  ).bind(job.id, MAX_OBJECTS_PER_RUN).all();
+  for (const row of rows) {
+    if (!await verifyArchiveObject(env, row, nowIso, notifyAdmin)) return false;
+  }
+  const state = await env.DB.prepare(
+    "SELECT COUNT(*) AS total,SUM(CASE WHEN status='verified' THEN 1 ELSE 0 END) AS verified," +
+    "SUM(CASE WHEN status IN ('failed','pending','copied') THEN 1 ELSE 0 END) AS unfinished " +
+    "FROM media_archive_objects WHERE job_id=?"
+  ).bind(job.id).first();
+  if (Number(state?.unfinished || 0) > 0) {
+    await env.DB.prepare("UPDATE media_archive_jobs SET status='verifying',updated_at=? WHERE id=?")
+      .bind(nowIso, job.id).run();
+    return false;
+  }
+  await env.DB.prepare(
+    "UPDATE media_archive_jobs SET status='verified',verified_at=?,updated_at=? WHERE id=? AND status IN ('verifying','copying')"
+  ).bind(nowIso, nowIso, job.id).run();
+  return true;
+}
+
+async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
+  const state = await env.DB.prepare(
+    "SELECT COUNT(*) AS total,SUM(CASE WHEN status='verified' OR status='deleted' THEN 1 ELSE 0 END) AS verified " +
+    "FROM media_archive_objects WHERE job_id=?"
+  ).bind(job.id).first();
+  const total = Number(state?.total || 0), verified = Number(state?.verified || 0);
+  if (total !== verified) {
+    await recordFailure(env, job, null, "not_all_archive_objects_verified", notifyAdmin);
+    return false;
+  }
+  if (!mayDeleteActiveMedia({
+    archiveObjectCount: total,
+    verifiedArchiveObjectCount: verified,
+    archiveJobStatus: "verified",
+    now: Date.parse(nowIso),
+    graceUntil: job.grace_until
+  })) return false;
+
+  await env.DB.prepare("UPDATE media_archive_jobs SET status='deleting_active',updated_at=? WHERE id=? AND status='verified'")
+    .bind(nowIso, job.id).run();
+  const { results: rows = [] } = await env.DB.prepare(
+    "SELECT * FROM media_archive_objects WHERE job_id=? AND status='verified' ORDER BY id LIMIT ?"
+  ).bind(job.id, MAX_OBJECTS_PER_RUN).all();
+  for (const row of rows) {
+    try {
+      const source = await env.MEDIA_BUCKET.head(row.source_object_key);
+      if (source) await env.MEDIA_BUCKET.delete(row.source_object_key);
+      const remaining = await env.MEDIA_BUCKET.head(row.source_object_key);
+      if (remaining) {
+        await recordFailure(env, job, row, "active_object_delete_not_confirmed", notifyAdmin);
+        return false;
+      }
+      await env.DB.batch([
+        env.DB.prepare("UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?")
+          .bind(row.archive_object_key, nowIso, row.media_item_id, job.account_id, row.source_object_key),
+        env.DB.prepare("UPDATE media_archive_objects SET status='deleted',deleted_at=?,last_error_code=NULL WHERE id=? AND status='verified'")
+          .bind(nowIso, row.id)
+      ]);
+    } catch (error) {
+      await recordFailure(env, job, row, "active_object_delete_failed", notifyAdmin);
+      return false;
+    }
+  }
+  const remaining = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM media_archive_objects WHERE job_id=? AND status<>'deleted'"
+  ).bind(job.id).first();
+  if (Number(remaining?.count || 0) === 0) {
+    await env.DB.prepare("UPDATE media_archive_jobs SET status='completed',completed_at=?,updated_at=? WHERE id=?")
+      .bind(nowIso, nowIso, job.id).run();
+    return true;
+  }
+  return false;
+}
+
+/** Copy on day 88, SHA-256 verify on day 89, and only then remove active copies on day 90. */
+export async function processHostedStorageArchiveJobs(env, { notifyAdmin, nowMs = Date.now() } = {}) {
+  if (!env.MEDIA_BUCKET || !env.DB) return 0;
+  const nowIso = new Date(nowMs).toISOString();
+  const { results: jobs = [] } = await env.DB.prepare(
+    "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active') " +
+    "AND grace_until<=? ORDER BY grace_until LIMIT 20"
+  ).bind(new Date(nowMs + 2 * 24 * 60 * 60 * 1000).toISOString()).all();
+  let processed = 0;
+  for (const job of jobs) {
+    const subscription = await env.DB.prepare(
+      "SELECT status FROM media_storage_subscriptions WHERE id=? AND account_id=?"
+    ).bind(job.subscription_id, job.account_id).first();
+    if (subscription && subscription.status !== "canceled") {
+      await env.DB.prepare("UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE id=?")
+        .bind(nowIso, job.id).run();
+      continue;
+    }
+    if (await activeUploadsRemain(env, job.account_id, nowIso)) continue;
+    const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
+    if (job.status === "scheduled" || job.status === "copying") {
+      await syncArchiveObjects(env, job, nowIso);
+      await copyPendingObjects(env, job, nowIso, notifyAdmin);
+      processed++;
+      continue;
+    }
+    if (job.status === "verifying") {
+      await verifyCopiedObjects(env, job, nowIso, notifyAdmin);
+      processed++;
+      continue;
+    }
+    if ((job.status === "verified" || job.status === "deleting_active") && phase === "day_90") {
+      await deleteActiveObjects(env, job, nowIso, notifyAdmin);
+      processed++;
+    }
+  }
+  return processed;
+}
