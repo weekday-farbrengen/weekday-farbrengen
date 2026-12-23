@@ -1,11 +1,12 @@
 # Hosted Media Upload Schema — Stage 2
 
-**Status:** Draft schema and local validation only. Do not merge this migration until the Worker upload-intent and completion paths are reviewed together.
+**Status:** Integrated implementation in draft PR #38. No remote migration has been applied and no environment has been deployed or enabled. Keep hosted uploads disabled until the release gates below pass.
 
 This stage defines metadata required for the private hosted-media upload flow:
 
-- `media_items` binds each opaque object key to one owning account and records display metadata, verified byte size, SHA-256, visibility, and lifecycle state.
+- `media_items` binds each opaque object key to one owning account and records display metadata, verified byte size, visibility, lifecycle state, and a SHA-256 digest whose meaning is identified by `checksum_type` (`sha256-full-file-v1` or `sha256-part-manifest-v1`).
 - `media_upload_reservations` reserves a positive byte count before an upload is authorized. Active, unexpired reservations must count against quota alongside committed media bytes.
+- `media_upload_parts` stores the server-verified SHA-256, byte size, and R2 ETag for each part, keyed by reservation and part number. Completion uses this trusted manifest rather than browser-supplied ETags. The R2 ETag is used only as R2's multipart assembly token; it is not treated as SHA-256 or as a whole-file digest.
 - `media_audit_log` records minimal actor/action/target/outcome metadata for security-sensitive operations. Do not put bearer tokens, signed URLs, raw email tokens, filenames containing sensitive data, or media content in audit metadata.
 
 ## Security invariants encoded in D1
@@ -13,41 +14,42 @@ This stage defines metadata required for the private hosted-media upload flow:
 - Media item IDs and object keys are unique; object keys cannot contain path traversal segments.
 - Every media item has one account owner. A reservation's account must match the account owning its media item (composite foreign key).
 - Reservation amounts are positive integers, idempotency keys are unique per account, and reservations have explicit expiry and lifecycle states.
-- A media item cannot be marked ready without a positive verified size, SHA-256 digest, and completion timestamp.
+- A media item cannot be marked ready without a positive verified size, SHA-256 digest, recognized checksum type, and completion timestamp.
 - Public visibility is rejected unless the item is ready; all new items default to private.
 - Account deletion cascades media metadata and reservations. Audit rows retain their event record with a null account reference.
 - Audit metadata must be a bounded JSON object, not an arbitrary string or array.
 
-## Deliberate non-goals
+## Current boundaries
 
-- No upload route, signed URL, R2 binding, bucket, or object access is introduced.
-- No media bytes are stored in D1.
-- No migration is applied to production by this draft.
-- No public sharing, playback, downloads, billing, or library UI is enabled.
+- Recording bytes remain in the private R2 bucket; D1 stores metadata, reservations, and the opaque multipart upload ID only.
+- The browser uploads parts through authenticated, account-scoped Worker routes. No public or anonymous upload endpoint is introduced.
+- Per-part hashes, sizes, and R2 ETags are persisted in D1. The user-facing flow still does not resume after the browser page is closed or reloaded.
+- The migration has not been applied remotely, and the Worker has not been deployed or enabled as part of this work.
 
 ## Integration requirements before merge
 
-The Worker integration must create the media item and reservation atomically, enforce account ownership and quota before returning upload authorization, and make completion idempotent. It must verify actual object existence, actual byte size, allowed content type, and server-obtained checksum before marking the item ready and completing the reservation. Expiry/failure paths must release reservations safely. Tests must cover concurrent reservations, cross-account access, replay, expiry, over-quota rejection, and cleanup.
+The Worker integration must create the media item and reservation atomically, enforce account ownership and quota before returning upload authorization, and make completion idempotent. It must verify actual object existence, actual byte size, allowed content type, every server-recorded part checksum/size/ETag, and the canonical checksum manifest before marking the item ready and completing the reservation. Expiry/failure paths must release reservations safely. Tests must cover concurrent reservations, cross-account access, replay, expiry, over-quota rejection, and cleanup.
 
 
 ## Worker upload-intent and verification flow
 
-The Worker now contains passwordless-session-gated routes:
+The Worker now contains passwordless-session-gated multipart upload routes:
 
-- `POST /api/media/uploads/intents`: validates a supported audio/video MIME type, a 1–100 MiB size, a SHA-256 digest, a bounded display name, and an opaque idempotency key. It creates the private media item and byte reservation in one D1 batch, with a quota condition that includes committed bytes, active reservations, and unexpired approved grants. It returns a five-minute, object-specific R2 presigned PUT URL.
-- `POST /api/media/uploads/complete`: looks up the item only within the authenticated account, checks the active reservation, uses R2 `head()` to verify the actual object size, content type, and stored SHA-256 checksum, then atomically marks the item ready and the reservation completed. Invalid objects are deleted and quarantined.
-- Daily scheduled cleanup expires abandoned reservations and deletes only their incomplete objects. It does not delete ready user media.
-- Both routes have dedicated rate limits and write minimal audit events. Presigned URLs, session tokens, and raw credentials are never logged.
+- `POST /api/media/uploads/intents`: validates an allowed audio/video MIME type, a 1–10 GB file size, and an idempotency key; atomically reserves account quota and creates a private R2 multipart upload.
+- `PUT /api/media/uploads/:id/parts/:partNumber`: authenticates each chunk, enforces the exact expected byte count, hashes the bounded chunk with native Web Crypto, uploads those exact bytes to the account-scoped R2 multipart upload, and persists the server-computed SHA-256, size, and returned R2 ETag in D1.
+- `POST /api/media/uploads/complete`: ignores browser-supplied ETags, loads the complete ordered part manifest from D1, validates each part's number/size/digest/ETag, assembles R2 from those stored ETags, verifies actual object size and content type, and stores a SHA-256 digest of the canonical part manifest. This is explicitly `sha256-part-manifest-v1`, not a whole-file SHA-256.
+- Daily cleanup aborts expired multipart uploads before quarantining incomplete items and releasing reservations.
 
-### Explicit production launch gates
-
-The code intentionally returns 503 until all of the following are present: `MEDIA_UPLOADS_ENABLED=true`, the private `MEDIA_BUCKET` R2 binding, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`. No such binding or secret is added by this PR. The R2 bucket must remain private and must have a CORS policy allowing only the production site origin, PUT, and the exact browser-settable required headers (`Content-Type`, `If-None-Match`, and `x-amz-checksum-sha256`). Do not require JavaScript to set `Content-Length`; browsers control that header. Do not enable the feature until credentials are scoped to the single bucket and the live signed-upload/checksum/restore tests pass.
-
-The presigned URL is a bearer credential and expires after five minutes. It is restricted to one generated object key, PUT, the expected content type, and the expected SHA-256 checksum, and a create-only `If-None-Match: *` condition so the presigned URL cannot overwrite the object after its first successful PUT. `Content-Length` is not signed because browsers control that forbidden request header; the checksum binds the exact body, and completion requires the R2-reported byte count to equal the reserved size. The reservation lasts 15 minutes to allow completion after the browser upload. A maximum single-file size of 100 MiB is enforced at intent creation and again during completion; larger/multipart uploads are a later, separately reviewed feature.
-
+### Large-upload constraints
+- Maximum single-file size: 10 GB (decimal).
+- Part size: 32 MiB. This keeps each incoming Worker request below Cloudflare's 100 MB request-body limit. Part requests use a dedicated per-IP limit of 400/minute and bypass the lower general API edge limit so one valid 10 GB upload is not cut off.
+- Upload reservations last 12 hours. Per-part metadata is persisted, but the page must remain open during the current upload; a user-facing cross-session resume flow is not yet implemented.
+- The per-file ceiling does not increase account storage. The 2 GiB base quota and admin-approved 2 GiB grants remain independently enforced.
+- Each 32 MiB part is buffered and hashed independently with native Web Crypto; the Worker never re-reads the completed 10 GB object to calculate one enormous hash. The final digest covers the ordered part numbers, byte sizes, and part SHA-256 values. Existing Mux imports retain `sha256-full-file-v1`. A future plan upgrade may make whole-file hashing more practical, but any switch must be benchmarked and recorded as a checksum-format change.
+- Do not enable hosted uploads until the migration, Worker routes, cleanup, and browser tests pass.
 
 ## Admin-reviewed storage increments
 
 Migration `0015_media_storage_requests.sql` adds a user request queue for additional capacity. Each request is fixed at 2 GiB, requires a short reason, and is limited to one pending request per account. Requests do not change quota until an administrator approves them. Approval atomically marks the request reviewed and inserts an auditable 2 GiB row in `media_storage_grants`; rejection grants no capacity. The account page shows the latest request state, and the admin dashboard exposes pending requests for review. This workflow is separate from payment/billing and does not automatically charge users.
 
-The current upload implementation and UI enforce a 100 MiB per-file limit. Multipart or larger uploads remain a separate future change and must not be advertised as available until implemented and tested.
+The multipart implementation targets a 10 GB (decimal) per-file limit using 32 MiB parts. The account page checks the selected file's full size against fresh available quota before starting, and the Worker atomically reserves the entire file size before creating the R2 multipart upload. This per-file limit does not increase the 2 GiB base account allocation or separately approved 2 GiB grants. The feature remains disabled until the migration, Worker plan/CPU requirements, automated checks, and Android/iPhone/desktop tests are complete.

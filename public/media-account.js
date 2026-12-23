@@ -81,9 +81,43 @@ const quotaLabel=document.getElementById("media-quota");
 const storageRequestForm=document.getElementById("media-storage-request-form");
 const storageRequestButton=document.getElementById("media-storage-request-button");
 const storageRequestStatus=document.getElementById("media-storage-request-status");
-const MAX_UPLOAD_BYTES=100*1024*1024;
-const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";return (value/(1024*1024)).toFixed(1)+" MB"};
+const MAX_UPLOAD_BYTES=10*1000**3;
+const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";if(value<1024**3)return (value/(1024*1024)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
+const mediaFileInput=document.getElementById("media-file");
+let latestAvailableBytes=null;
+let quotaCheckGeneration=0;
 function mediaApi(path,options={}){return api(path,options)}
+async function refreshUploadQuota(){
+  const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
+  const q=result.quota;
+  const used=q.usedBytes||0,total=q.totalBytes||2147483648,reserved=q.reservedBytes||0;
+  const available=q.availableBytes??Math.max(0,total-used-reserved);
+  latestAvailableBytes=available;
+  quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+". "+formatBytes(reserved)+" reserved for uploads/livestreams; "+formatBytes(available)+" available.";
+  return available;
+}
+async function checkSelectedFile(file){
+  const generation=++quotaCheckGeneration;
+  if(!file){uploadStatus.textContent="";uploadButton.disabled=false;return}
+  if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 10 GB.";uploadButton.disabled=true;return}
+  uploadButton.disabled=true;
+  uploadStatus.textContent="Checking the full file size against your available storage…";
+  try{
+    const available=await refreshUploadQuota();
+    if(generation!==quotaCheckGeneration)return;
+    if(file.size>available){
+      uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
+      return;
+    }
+    uploadStatus.textContent="File size: "+formatBytes(file.size)+". Storage required: "+formatBytes(file.size)+". Available before upload: "+formatBytes(available)+". You have enough space to start.";
+    uploadButton.disabled=false;
+  }catch(error){
+    if(generation!==quotaCheckGeneration)return;
+    latestAvailableBytes=null;
+    uploadStatus.textContent="Could not verify available storage. No upload has started. Please try selecting the file again.";
+  }
+}
+mediaFileInput?.addEventListener("change",()=>checkSelectedFile(mediaFileInput.files[0]));
 function mediaElement(item){
   const card=document.createElement("article");
   card.className="record-result";
@@ -109,6 +143,7 @@ async function loadLibrary(){
     libraryPanel.hidden=false;
     const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2147483648;
     const reserved=result.quota.reservedBytes||0,available=result.quota.availableBytes??Math.max(0,total-used-reserved);
+    latestAvailableBytes=available;
     quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+". "+formatBytes(reserved)+" reserved for uploads/livestreams; "+formatBytes(available)+" available.";
     await loadStorageRequest();
     libraryList.replaceChildren();
@@ -120,31 +155,45 @@ async function loadLibrary(){
   }
 }
 async function loadStorageRequest(){if(!storageRequestStatus)return;try{const r=await mediaApi("/api/media/storage-requests",{method:"GET",headers:{}});const q=r.request;if(q?.status==="pending"){storageRequestStatus.textContent="Your request for an additional 2 GiB is awaiting administrator review.";storageRequestButton.disabled=true}else if(q?.status==="approved"){storageRequestStatus.textContent="Your most recent 2 GiB storage request was approved.";storageRequestButton.disabled=false}else if(q?.status==="rejected"){storageRequestStatus.textContent="Your most recent storage request was not approved. You may submit a new request if your needs change.";storageRequestButton.disabled=false}else{storageRequestStatus.textContent="";storageRequestButton.disabled=false}}catch(e){storageRequestStatus.textContent=e.message}}storageRequestForm?.addEventListener("submit",async e=>{e.preventDefault();if(!storageRequestForm.reportValidity())return;storageRequestButton.disabled=true;storageRequestStatus.textContent="Sending your request...";try{const reason=document.getElementById("media-storage-reason").value;await mediaApi("/api/media/storage-requests",{method:"POST",body:JSON.stringify({reason})});storageRequestForm.reset();storageRequestStatus.textContent="Your request for an additional 2 GiB was sent for administrator review."}catch(e){storageRequestStatus.textContent=e.message||"Could not submit your request.";storageRequestButton.disabled=false}});
-async function digestFile(file){
-  const bytes=await file.arrayBuffer();
-  const digest=await crypto.subtle.digest("SHA-256",bytes);
-  return {bytes,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")};
-}
 uploadForm?.addEventListener("submit",async event=>{
   event.preventDefault();
   const file=document.getElementById("media-file").files[0];
   if(!file)return;
-  if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 100 MB.";return}
+  if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 10 GB.";return}
   const type=file.type.toLowerCase();
   if(!["audio/mpeg","audio/mp4","audio/webm","audio/wav","audio/x-wav","video/mp4","video/webm","video/quicktime"].includes(type)){uploadStatus.textContent="This audio or video format is not supported.";return}
   uploadButton.disabled=true;
   try{
-    uploadStatus.textContent="Preparing secure upload…";
-    const {bytes,sha256}=await digestFile(file);
-    const intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,sha256,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
-    uploadStatus.textContent="Uploading recording…";
-    const put=await fetch(intent.uploadUrl,{method:"PUT",headers:intent.requiredHeaders,body:bytes});
-    if(!put.ok)throw new Error("The storage upload failed ("+put.status+"). Please try again.");
-    uploadStatus.textContent="Verifying uploaded file…";
+    uploadStatus.textContent="Rechecking storage for the full "+formatBytes(file.size)+" file…";
+    const available=await refreshUploadQuota();
+    if(file.size>available){
+      uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
+      return;
+    }
+    uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";
+    const intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
+    for(let partNumber=1;partNumber<=intent.partCount;partNumber++){
+      const start=(partNumber-1)*intent.partSizeBytes,end=Math.min(file.size,start+intent.partSizeBytes),chunk=file.slice(start,end);
+      let response=null,lastError=null;
+      for(let attempt=0;attempt<3;attempt++){
+        try{
+          uploadStatus.textContent="Uploading recording… "+Math.round((start/file.size)*100)+"% ("+partNumber+" of "+intent.partCount+" parts)";
+          response=await fetch("/api/media/uploads/"+encodeURIComponent(intent.mediaItemId)+"/parts/"+partNumber,{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk});
+          if(response.ok)break;
+          const body=await response.json().catch(()=>({}));
+          lastError=new Error(body.error||"Upload part failed ("+response.status+").");
+          if(response.status<500&&response.status!==429)break;
+        }catch(error){lastError=error}
+        if(attempt<2)await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));
+      }
+      if(!response?.ok)throw lastError||new Error("Upload part failed. Please try again.");
+      await response.json();
+    }
+    uploadStatus.textContent="Verifying and assembling your recording…";
     await mediaApi("/api/media/uploads/complete",{method:"POST",body:JSON.stringify({mediaItemId:intent.mediaItemId})});
     uploadForm.reset();
     uploadStatus.textContent="Upload complete. Your recording is now in your private library.";
     await loadLibrary();
   }catch(error){uploadStatus.textContent=error.message||"Upload failed. Please try again."}
-  finally{uploadButton.disabled=false}
+  finally{const selected=mediaFileInput?.files?.[0];uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||latestAvailableBytes===null||selected.size>latestAvailableBytes)}
 });

@@ -1,264 +1,251 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
-  MAX_MEDIA_UPLOAD_BYTES,
-  UPLOAD_URL_TTL_SECONDS,
-  UPLOAD_RESERVATION_TTL_SECONDS,
-  validateUploadRequest,
-  buildPresignedPutUrl
+  MAX_MEDIA_UPLOAD_BYTES, MULTIPART_PART_BYTES, UPLOAD_RESERVATION_TTL_SECONDS,
+  validateUploadRequest, handleMediaUploadRoute, purgeExpiredUploadReservations
 } from "../src/media/uploads.js";
-
-const valid = {
-  fileName: "Farbrengen recording.mp4",
-  contentType: "video/mp4",
-  sizeBytes: 1024,
-  sha256: "ab".repeat(32),
-  idempotencyKey: "upload_request_0001"
-};
-
-test("upload request accepts only bounded supported media and opaque idempotency keys", () => {
-  assert.deepEqual(validateUploadRequest(valid), {
-    displayName: valid.fileName,
-    contentType: valid.contentType,
-    sizeBytes: valid.sizeBytes,
-    sha256: valid.sha256,
-    idempotencyKey: valid.idempotencyKey
-  });
-  for (const data of [
-    { ...valid, fileName: "../private.mp4" },
-    { ...valid, contentType: "text/html" },
-    { ...valid, sizeBytes: 0 },
-    { ...valid, sizeBytes: MAX_MEDIA_UPLOAD_BYTES + 1 },
-    { ...valid, sizeBytes: 1.5 },
-    { ...valid, sha256: "not-a-checksum" },
-    { ...valid, idempotencyKey: "short" },
-    null,
-    []
-  ]) assert.equal(validateUploadRequest(data), null);
-  assert.equal(UPLOAD_URL_TTL_SECONDS, 300);
-  assert.equal(UPLOAD_RESERVATION_TTL_SECONDS, 900);
-});
-
-test("R2 presigned PUT is object-scoped, short-lived, and binds content type and SHA-256", async () => {
-  const signed = await buildPresignedPutUrl({
-    accountId: "0123456789abcdef0123456789abcdef",
-    bucketName: "weekday-farbrengen-media",
-    objectKey: "accounts/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222",
-    accessKeyId: "TESTACCESSKEY",
-    secretAccessKey: "test-secret-key",
-    contentType: "video/mp4",
-    checksumSha256: valid.sha256,
-    sizeBytes: valid.sizeBytes,
-    now: new Date("2026-12-20T12:30:00.000Z")
-  });
-  const url = new URL(signed.url);
-  assert.equal(url.hostname, "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com");
-  assert.equal(url.pathname, "/weekday-farbrengen-media/accounts/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222");
-  assert.equal(url.searchParams.get("X-Amz-Expires"), "300");
-  assert.equal(url.searchParams.get("X-Amz-SignedHeaders"), "content-type;host;if-none-match;x-amz-checksum-sha256");
-  assert.equal(url.searchParams.get("X-Amz-Date"), "20261220T123000Z");
-  assert.equal(signed.signedHeaders, "content-type;host;if-none-match;x-amz-checksum-sha256");
-  assert.doesNotMatch(signed.signedHeaders, /content-length/);
-  assert.match(url.searchParams.get("X-Amz-Signature"), /^[a-f0-9]{64}$/);
-  assert.equal(signed.checksumBase64, btoa(String.fromCharCode(...new Uint8Array(valid.sha256.match(/../g).map(x => parseInt(x,16))))));
-  const differentSize = await buildPresignedPutUrl({
-    accountId: "0123456789abcdef0123456789abcdef",
-    bucketName: "weekday-farbrengen-media",
-    objectKey: "accounts/11111111-1111-4111-8111-111111111111/items/22222222-2222-4222-8222-222222222222",
-    accessKeyId: "TESTACCESSKEY",
-    secretAccessKey: "test-secret-key",
-    contentType: "video/mp4",
-    checksumSha256: valid.sha256,
-    sizeBytes: valid.sizeBytes + 1,
-    now: new Date("2026-12-20T12:30:00.000Z")
-  });
-  // Size is verified against R2 metadata at completion; the checksum binds the uploaded body.
-  assert.equal(new URL(differentSize.url).searchParams.get("X-Amz-Signature"), url.searchParams.get("X-Amz-Signature"));
-  await assert.rejects(() => buildPresignedPutUrl({
-    accountId:"a",bucketName:"b",objectKey:"k",accessKeyId:"i",secretAccessKey:"s",
-    contentType:"video/mp4",checksumSha256:valid.sha256,sizeBytes:valid.sizeBytes,expiresIn:301
-  }), /five minutes/);
-});
-
-test("upload routes require an authenticated account, R2 verification, and fail closed until explicitly enabled", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const uploads = await readFile(new URL("../src/media/uploads.js", import.meta.url), "utf8");
-  const worker = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
-  assert.match(uploads, /MEDIA_UPLOADS_ENABLED !== "true"/);
-  assert.match(uploads, /authenticatedAccount/);
-  assert.match(uploads, /media_upload_reservations/);
-  assert.match(uploads, /live_broadcast_storage_reservations/);
-  assert.match(uploads, /media_storage_grants/);
-  assert.match(uploads, /env\.MEDIA_BUCKET\.head/);
-  assert.match(uploads, /object\.checksums\?\.sha256/);
-  assert.match(uploads, /object\.size !== row\.reserved_bytes/);
-  assert.match(uploads, /alreadyCompleted: true/);
-  assert.match(uploads, /Never delete here: another concurrent completion may have committed/);
-  assert.match(uploads, /purgeExpiredUploadReservations/);
-  assert.match(worker, /handleMediaUploadRoute/);
-  assert.match(worker, /media-upload-intent/);
-  assert.match(worker, /media-upload-complete/);
-  assert.match(worker, /purgeExpiredUploadReservations\(env\)/);
-});
-
-
-// Route-level tests use an isolated D1/R2 test double. They never contact Cloudflare.
 import { SESSION_COOKIE_NAME } from "../src/media/foundation.js";
-import { handleMediaUploadRoute } from "../src/media/uploads.js";
 
-const testSessionToken = "a".repeat(64);
-const testAccount = {
-  id: "11111111-1111-4111-8111-111111111111",
-  email_normalized: "tester@example.com"
-};
-
-function testJson(data, status = 200, headers = {}) {
-  return new Response(JSON.stringify(data), { status, headers });
+const valid = { fileName: "Farbrengen recording.mp4", contentType: "video/mp4", sizeBytes: 1024, idempotencyKey: "upload_request_0001" };
+const token = "a".repeat(64);
+const account = { id: "11111111-1111-4111-8111-111111111111", email_normalized: "tester@example.com" };
+const itemId = "22222222-2222-4222-8222-222222222222";
+const reservationId = "33333333-3333-4333-8333-333333333333";
+const objectKey = "accounts/" + account.id + "/items/" + itemId;
+const etag = "e".repeat(32);
+const digest = "a".repeat(64);
+function json(data, status = 200) { return new Response(JSON.stringify(data), { status }); }
+function row(overrides = {}) {
+  return { id: itemId, object_key: objectKey, content_type: "video/mp4", sha256: null, size_bytes: 0,
+    item_status: "uploading", reservation_id: reservationId,
+    reserved_bytes: valid.sizeBytes, expires_at: new Date(Date.now() + 60000).toISOString(),
+    reservation_status: "active", multipart_upload_id: "mock-upload-id", ...overrides };
 }
-
-async function testContext(path, { method = "POST", body, authenticated = true } = {}, env) {
-  const headers = new Headers();
-  if (body !== undefined) headers.set("content-type", "application/json");
-  if (authenticated) headers.set("cookie", SESSION_COOKIE_NAME + "=" + testSessionToken);
-  const request = new Request("https://weekday-farbrengen.example" + path, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
-  });
-  return handleMediaUploadRoute({ request, env, json: testJson });
+function part(overrides = {}) {
+  return { part_number: 1, size_bytes: valid.sizeBytes, sha256: digest, etag, ...overrides };
 }
-
-function mockUploadEnv({ enabled = false, mediaRow = null, existingReservation = null, object = null, batchChanges = 1 } = {}) {
-  const calls = { batches: 0, deletes: [], heads: [] };
+function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } },
+  headSequence = null, batchChanges = 1, uploadedParts = [] } = {}) {
+  const calls = { batches: 0, batchStatements: [], prepared: [], events: [], deletes: [], heads: [],
+    partNumbers: [], completed: 0, aborted: 0, created: 0, parts: uploadedParts, partInsertValues: null };
   const DB = {
     prepare(sql) {
-      return {
-        bind(...values) {
-          return {
-            first: async () => {
-              if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return testAccount;
-              if (sql.includes("FROM media_items i JOIN media_upload_reservations")) return mediaRow;
-              if (sql.startsWith("SELECT id FROM media_upload_reservations")) return existingReservation;
-              return null;
-            },
-            run: async () => ({ meta: { changes: 1 } }),
-            _sql: sql,
-            _values: values
-          };
+      return { bind(...values) { const statement = { sql, values }; calls.prepared.push(statement); return {
+        sql, values,
+        first: async () => {
+          if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return account;
+          if (sql.includes("FROM media_items i JOIN media_upload_reservations")) return mediaRow;
+          if (sql.startsWith("SELECT id FROM media_upload_reservations")) return null;
+          return null;
+        },
+        all: async () => ({ results: calls.parts.slice().sort((a,b) => a.part_number-b.part_number) }),
+        run: async () => {
+          if (sql.includes("INSERT INTO media_upload_parts")) {
+            calls.partInsertValues = values;
+            const record = { part_number: values[4], size_bytes: values[5], sha256: values[6], etag: values[7] };
+            const existing = calls.parts.findIndex(p => p.part_number === record.part_number);
+            if (existing >= 0) calls.parts[existing] = record;
+            else calls.parts.push(record);
+          }
+          return { meta: { changes: 1 } };
         }
-      };
+      }; } };
     },
-    batch: async statements => {
-      calls.batches++;
-      return statements.map(() => ({ meta: { changes: batchChanges } }));
-    }
+    batch: async statements => { calls.batches++; calls.events.push("quota-reservation-batch"); calls.batchStatements = statements; return statements.map(() => ({ meta: { changes: batchChanges } })); }
   };
   const MEDIA_BUCKET = {
-    head: async key => { calls.heads.push(key); return object; },
+    createMultipartUpload: async key => { calls.created++; calls.events.push("r2-multipart-create"); return { key, uploadId: "mock-upload-id", abort: async () => { calls.aborted++; } }; },
+    resumeMultipartUpload: (key, uploadId) => ({
+      uploadPart: async (number, body) => {
+        calls.partNumbers.push(number);
+        const bytes = body instanceof ArrayBuffer ? body.byteLength : body.byteLength;
+        return { partNumber: number, etag, size: bytes };
+      },
+      complete: async parts => { calls.completed++; calls.completedParts = parts; },
+      abort: async () => { calls.aborted++; }
+    }),
+    head: async key => { calls.heads.push(key); return headSequence ? headSequence.shift() : object; },
     delete: async key => { calls.deletes.push(key); }
   };
-  return {
-    calls,
-    env: {
-      DB, MEDIA_BUCKET,
-      MEDIA_UPLOADS_ENABLED: enabled ? "true" : "false",
-      R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
-      R2_BUCKET_NAME: "weekday-farbrengen-media",
-      R2_ACCESS_KEY_ID: "TESTACCESSKEY",
-      R2_SECRET_ACCESS_KEY: "test-secret-key"
-    }
-  };
+  return { calls, env: { DB, MEDIA_BUCKET, MEDIA_UPLOADS_ENABLED: enabled ? "true" : "false" } };
+}
+async function context(path, env, { method = "POST", body = {}, authenticated = true } = {}) {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (authenticated) headers.set("cookie", SESSION_COOKIE_NAME + "=" + token);
+  const request = new Request("https://example.test" + path, { method, headers, body: method === "GET" ? undefined : JSON.stringify(body) });
+  return handleMediaUploadRoute({ request, env, json });
 }
 
-async function completionRequest(env, mediaItemId = "22222222-2222-4222-8222-222222222222") {
-  return testContext("/api/media/uploads/complete", { body: { mediaItemId } }, env);
-}
-
-function uploadingRow(overrides = {}) {
-  return {
-    id: "22222222-2222-4222-8222-222222222222",
-    object_key: "accounts/" + testAccount.id + "/items/22222222-2222-4222-8222-222222222222",
-    content_type: "video/mp4",
-    sha256: valid.sha256,
-    size_bytes: 0,
-    item_status: "uploading",
-    reservation_id: "33333333-3333-4333-8333-333333333333",
-    reserved_bytes: valid.sizeBytes,
-    expires_at: new Date(Date.now() + 60000).toISOString(),
-    reservation_status: "active",
-    ...overrides
-  };
-}
-
-test("upload intent rejects anonymous callers and stays disabled without writing", async () => {
-  const anonymous = mockUploadEnv({ enabled: true });
-  const unauthenticatedResponse = await testContext("/api/media/uploads/intents", { body: valid, authenticated: false }, anonymous.env);
-  assert.equal(unauthenticatedResponse.status, 401);
-  assert.equal(anonymous.calls.batches, 0);
-
-  const disabled = mockUploadEnv();
-  const disabledResponse = await testContext("/api/media/uploads/intents", { body: valid }, disabled.env);
-  assert.equal(disabledResponse.status, 503);
-  assert.equal(disabled.calls.batches, 0);
+test("10 GB cap, multipart chunk sizing, and upload validation are bounded", () => {
+  assert.equal(MAX_MEDIA_UPLOAD_BYTES, 10_000_000_000);
+  assert.equal(MULTIPART_PART_BYTES, 32 * 1024 * 1024);
+  assert.equal(UPLOAD_RESERVATION_TTL_SECONDS, 12 * 60 * 60);
+  assert.ok(validateUploadRequest(valid));
+  assert.ok(validateUploadRequest({ ...valid, sizeBytes: MAX_MEDIA_UPLOAD_BYTES }));
+  assert.equal(validateUploadRequest({ ...valid, sizeBytes: MAX_MEDIA_UPLOAD_BYTES + 1 }), null);
+  assert.equal(validateUploadRequest({ ...valid, contentType: "text/html" }), null);
+  assert.equal(validateUploadRequest({ ...valid, sha256: digest }), null, "client-supplied whole-file hashes are not accepted for the part-manifest format");
 });
 
-test("upload intent creates a bounded reservation and returns only browser-settable signed headers", async () => {
-  const mock = mockUploadEnv({ enabled: true });
-  const response = await testContext("/api/media/uploads/intents", { body: valid }, mock.env);
+test("upload intent requires authentication and remains disabled until explicitly enabled", async () => {
+  const anonymous=mockEnv();
+  const unauthenticated=await context("/api/media/uploads/intents",anonymous.env,{body:valid,authenticated:false});
+  assert.equal(unauthenticated.status,401);
+  assert.equal(anonymous.calls.batches,0);
+  const disabled=mockEnv({enabled:false});
+  const unavailable=await context("/api/media/uploads/intents",disabled.env,{body:valid});
+  assert.equal(unavailable.status,503);
+  assert.equal(disabled.calls.batches,0);
+});
+
+test("insufficient full-file quota rejects the intent before R2 multipart creation", async () => {
+  const mock=mockEnv({mediaRow:null,batchChanges:0});
+  const oversizedForQuota={...valid,sizeBytes:2147483649};
+  const response=await context("/api/media/uploads/intents",mock.env,{body:oversizedForQuota});
+  assert.equal(response.status,409);
+  assert.equal(mock.calls.created,0);
+  assert.equal(mock.calls.batches,1);
+});
+
+test("an authenticated account cannot upload parts for another account's item", async () => {
+  const mock=mockEnv({mediaRow:null});
+  const headers=new Headers({cookie:SESSION_COOKIE_NAME+"="+token,"content-length":"1024"});
+  const request=new Request("https://example.test/api/media/uploads/"+itemId+"/parts/1",{method:"PUT",headers,body:new Uint8Array(1024)});
+  const response=await handleMediaUploadRoute({request,env:mock.env,json});
+  assert.equal(response.status,404);
+  assert.deepEqual(mock.calls.partNumbers,[]);
+});
+
+test("upload intent creates a quota-reserved R2 multipart upload", async () => {
+  const mock = mockEnv({ mediaRow: null });
+  const response = await context("/api/media/uploads/intents", mock.env, { body: valid });
   const result = await response.json();
   assert.equal(response.status, 201);
-  assert.equal(result.ok, true);
-  assert.equal(result.requiredHeaders["Content-Type"], valid.contentType);
-  assert.equal(result.requiredHeaders["If-None-Match"], "*");
-  assert.ok(result.requiredHeaders["x-amz-checksum-sha256"]);
-  assert.equal("Content-Length" in result.requiredHeaders, false);
-  assert.equal(new URL(result.uploadUrl).searchParams.get("X-Amz-Expires"), "300");
+  assert.equal(result.partSizeBytes, MULTIPART_PART_BYTES);
+  assert.equal(result.partCount, 1);
+  assert.equal(mock.calls.created, 1);
   assert.equal(mock.calls.batches, 1);
+  const itemInsert=mock.calls.batchStatements[0];
+  const reservationInsert=mock.calls.batchStatements[1];
+  assert.ok(itemInsert.sql.includes("2147483648"));
+  assert.ok(itemInsert.sql.includes("SUM(reserved_bytes)"));
+  assert.equal(itemInsert.values[8],valid.sizeBytes);
+  assert.equal(reservationInsert.values[4],valid.sizeBytes);
+  assert.ok(reservationInsert.sql.includes("reserved_bytes"));
+  assert.deepEqual(mock.calls.events,["quota-reservation-batch","r2-multipart-create"]);
+  assert.equal(mock.calls.created,1,"R2 multipart creation occurs only after the full-size quota reservation batch");
 });
 
-test("upload completion is account-scoped and rejects expired reservations before R2 access", async () => {
-  const isolated = mockUploadEnv({ enabled: true, mediaRow: null });
-  const notOwned = await completionRequest(isolated.env);
-  assert.equal(notOwned.status, 404);
-  assert.equal(isolated.calls.heads.length, 0);
-
-  const expired = mockUploadEnv({
-    enabled: true,
-    mediaRow: uploadingRow({ expires_at: "2000-01-01T00:00:00.000Z" })
-  });
-  const expiredResponse = await completionRequest(expired.env);
-  assert.equal(expiredResponse.status, 410);
-  assert.equal(expired.calls.heads.length, 0);
+test("completion is idempotent after the item and reservation are ready", async () => {
+  const mock=mockEnv({mediaRow:row({item_status:"ready",reservation_status:"completed",size_bytes:1024})});
+  const response=await context("/api/media/uploads/complete",mock.env,{body:{mediaItemId:itemId}});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).alreadyCompleted,true);
+  assert.equal(mock.calls.heads.length,0);
 });
 
-test("completion deletes and quarantines an object with a mismatched checksum", async () => {
-  const mock = mockUploadEnv({
-    enabled: true,
-    mediaRow: uploadingRow(),
-    object: {
-      size: valid.sizeBytes,
-      httpMetadata: { contentType: valid.contentType },
-      checksums: { sha256: new Uint8Array(32).fill(0xcd) }
-    }
-  });
-  const response = await completionRequest(mock.env);
-  assert.equal(response.status, 422);
-  assert.deepEqual(mock.calls.deletes, [uploadingRow().object_key]);
-  assert.equal(mock.calls.batches, 1);
+test("part upload is authenticated, account-scoped, size-checked, hashed, and persisted server-side", async () => {
+  const mock = mockEnv();
+  const headers = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token, "content-length": "1024" });
+  const request = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", { method: "PUT", headers, body: new Uint8Array(1024) });
+  const response = await handleMediaUploadRoute({ request, env: mock.env, json });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(mock.calls.partNumbers, [1]);
+  assert.equal(result.part.partNumber, 1);
+  assert.match(result.part.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(result.part.sha256, createHash("sha256").update(Buffer.alloc(1024)).digest("hex"));
+  assert.equal(mock.calls.parts.length, 1);
+  assert.equal(mock.calls.parts[0].sha256, result.part.sha256);
+  assert.equal(mock.calls.parts[0].etag, etag);
+  assert.equal(mock.calls.partInsertValues[1], reservationId);
+  const badHeaders = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token, "content-length": "1023" });
+  const bad = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", { method: "PUT", headers: badHeaders, body: new Uint8Array(1023) });
+  const rejected = await handleMediaUploadRoute({ request: bad, env: mock.env, json });
+  assert.equal(rejected.status, 411);
 });
 
-test("completion marks a verified object ready and is idempotent after commit", async () => {
-  const checksumBytes = new Uint8Array(valid.sha256.match(/../g).map(value => parseInt(value, 16)));
-  const mock = mockUploadEnv({
-    enabled: true,
-    mediaRow: uploadingRow(),
-    object: {
-      size: valid.sizeBytes,
-      httpMetadata: { contentType: valid.contentType },
-      checksums: { sha256: checksumBytes }
-    }
-  });
-  const response = await completionRequest(mock.env);
+test("completion rejects missing or incorrect-sized server-recorded parts before storage access", async () => {
+  const missing = mockEnv();
+  const noParts = await context("/api/media/uploads/complete", missing.env, { body: { mediaItemId: itemId } });
+  assert.equal(noParts.status, 400);
+  const wrongSize = mockEnv({ uploadedParts: [part({ size_bytes: 1023 })] });
+  const response = await context("/api/media/uploads/complete", wrongSize.env, { body: { mediaItemId: itemId } });
+  assert.equal(response.status, 400);
+  assert.equal(wrongSize.calls.heads.length, 0);
+});
+
+test("completion uses the server-recorded manifest and does not re-read the full object", async () => {
+  const mock = mockEnv({ uploadedParts: [part()], headSequence: [null, { size: 1024, httpMetadata: { contentType: "video/mp4" } }] });
+  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId, parts: [{ partNumber: 1, etag: "forged-client-etag" }] } });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).status, "ready");
-  assert.equal(mock.calls.batches, 1);
+  assert.equal(mock.calls.heads.length, 2);
+  assert.equal(mock.calls.completed, 1);
+  assert.deepEqual(mock.calls.completedParts, [{ partNumber: 1, etag }]);
+  const finalization=mock.calls.prepared.find(statement=>statement.sql.includes("UPDATE media_items SET size_bytes"));
+  assert.ok(finalization.sql.includes("checksum_type='sha256-part-manifest-v1'"));
+  assert.ok(finalization.sql.includes("EXISTS(SELECT 1 FROM media_upload_reservations"));
+  assert.match(finalization.values[1], /^[a-f0-9]{64}$/);
   assert.deepEqual(mock.calls.deletes, []);
+});
+
+test("completed object with the wrong size or content type is quarantined", async () => {
+  const mock = mockEnv({ uploadedParts: [part()], headSequence: [null, { size: 1023, httpMetadata: { contentType: "video/mp4" } }] });
+  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId } });
+  assert.equal(response.status, 422);
+  assert.deepEqual(mock.calls.deletes, [objectKey]);
+});
+
+
+test("expiry cleanup removes an assembled but uncommitted object when multipart abort reports it is already complete", async () => {
+  const calls = { deleted: [], batches: [], heads: 0 };
+  const expired = { reservation_id: reservationId, account_id: account.id, media_item_id: itemId,
+    multipart_upload_id: "already-completed-upload", object_key: objectKey };
+  const env = {
+    DB: {
+      prepare(sql) {
+        return { sql, bind() { return {
+          sql,
+          all: async () => ({ results: [expired] }),
+          run: async () => ({ meta: { changes: 1 } })
+        }; } };
+      },
+      batch: async statements => { calls.batches.push(statements); return statements.map(() => ({ meta: { changes: 1 } })); }
+    },
+    MEDIA_BUCKET: {
+      resumeMultipartUpload: () => ({ abort: async () => { throw new Error("NoSuchUpload: multipart upload is already complete"); } }),
+      head: async key => { calls.heads++; assert.equal(key, objectKey); return { size: 1024 }; },
+      delete: async key => { calls.deleted.push(key); }
+    }
+  };
+  const cleaned = await purgeExpiredUploadReservations(env);
+  assert.equal(cleaned, 1);
+  assert.equal(calls.heads, 1);
+  assert.deepEqual(calls.deleted, [objectKey]);
+  assert.equal(calls.batches.length, 1);
+  assert.ok(calls.batches[0].some(statement => statement.sql.includes("status='expired'")));
+  assert.ok(calls.batches[0].some(statement => statement.sql.includes("DELETE FROM media_upload_parts")));
+});
+
+test("expiry cleanup keeps the reservation active when abort fails and no assembled object exists", async () => {
+  const calls = { batches: 0, deleted: [] };
+  const expired = { reservation_id: reservationId, account_id: account.id, media_item_id: itemId,
+    multipart_upload_id: "still-open-upload", object_key: objectKey };
+  const env = {
+    DB: {
+      prepare() { return { bind() { return { all: async () => ({ results: [expired] }) }; } }; },
+      batch: async statements => { calls.batches++; return statements.map(() => ({ meta: { changes: 1 } })); }
+    },
+    MEDIA_BUCKET: {
+      resumeMultipartUpload: () => ({ abort: async () => { throw new Error("temporary storage failure"); } }),
+      head: async () => null,
+      delete: async key => { calls.deleted.push(key); }
+    }
+  };
+  const cleaned = await purgeExpiredUploadReservations(env);
+  assert.equal(cleaned, 1);
+  assert.equal(calls.batches, 0);
+  assert.deepEqual(calls.deleted, []);
 });
