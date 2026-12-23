@@ -245,11 +245,13 @@ async function cleanupCancelingUpload(env, row, nowIso) {
   // only on the absence of a persisted R2 upload ID.
   if (!row.multipart_upload_id) return false;
   let abortFailed = false;
+  let abortConfirmsUploadGone = false;
   if (row.multipart_upload_id) {
     try {
       await env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id).abort();
     } catch (error) {
       abortFailed = true;
+      abortConfirmsUploadGone = /NoSuchUpload|No such upload|upload.*not found/i.test(String(error?.message || ""));
       console.warn("Could not abort canceling multipart upload", row.media_item_id, String(error?.message || "abort error").slice(0, 160));
     }
   }
@@ -263,7 +265,7 @@ async function cleanupCancelingUpload(env, row, nowIso) {
   // An abort error plus no assembled object is ambiguous: the multipart upload
   // may still be open. Keep the reservation in "canceling" so it continues to
   // count against quota, and let a later retry/cleanup attempt resolve it.
-  if (abortFailed && !assembledObject) return false;
+  if (abortFailed && !assembledObject && !abortConfirmsUploadGone) return false;
   if (assembledObject) {
     try {
       await env.MEDIA_BUCKET.delete(row.object_key);
