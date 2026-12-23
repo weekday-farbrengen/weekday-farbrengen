@@ -4,7 +4,7 @@ import {handleMediaUploadRoute,purgeExpiredUploadReservations} from './media/upl
 import {handleContentRoute} from './content.js';
 import {handleMediaStorageRequestRoute,handleMediaStorageAdminRoute} from './media/storage-requests.js';
 import {handleLivestreamRoute} from './livestream/routes.js';
-import {handleYouTubeRoute} from './youtube.js';
+import {handleYouTubeRoute,processYouTubePublications} from './youtube.js';
 import {handleMuxWebhookRoute} from './livestream/mux-webhook.js';
 import {handleStripeWebhookRoute} from './livestream/stripe-webhook.js';
 import {processLivestreamEmailOutbox} from './livestream/notifications.js';
@@ -350,7 +350,7 @@ async function purgeExpiredRecords(env){
  await env.DB.batch(statements);
 }
 export default {async scheduled(event,env,ctx){
- const tasks=[enforceLivestreamDeadlines(env),processPendingRecordingImports(env),cleanupCompletedMuxAssets(env),processPendingLivestreamSettlements(env,{notifyCustomer:sendEmail}),processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail}),processLivestreamEmailOutbox(env,{sendEmail})];
+ const tasks=[enforceLivestreamDeadlines(env),processPendingRecordingImports(env),cleanupCompletedMuxAssets(env),processPendingLivestreamSettlements(env,{notifyCustomer:sendEmail}),processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail}),processLivestreamEmailOutbox(env,{sendEmail}),processYouTubePublications(env)];
  if(event?.cron==="17 4 * * *")tasks.push(purgeExpiredRecords(env),purgeExpiredUploadReservations(env));
  const task=Promise.all(tasks);
  if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
