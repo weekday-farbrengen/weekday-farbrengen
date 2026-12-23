@@ -1,5 +1,5 @@
 const CATEGORIES=new Set(['mux','realtimekit','r2','workers','d1','email','stripe','taxes','refunds','support','other']);
-const DEFAULTS={minimum_gross_margin_percent:20,minimum_session_cushion_cents:50,mux_live_input_cents_per_minute:2.5,realtimekit_export_cents_per_minute:1,realtimekit_participant_cents_per_minute:0.2,mux_delivery_cents_per_viewer_minute:0.08,stripe_percent_fee:2.9,stripe_fixed_fee_cents_per_charge:30,hosted_storage_price_cents_per_2gb:76,hosted_storage_cloudflare_allocation_cents_per_2gb:10};
+const DEFAULTS={minimum_net_margin_percent:20,minimum_session_cushion_cents:50,mux_live_input_cents_per_minute:2.5,realtimekit_export_cents_per_minute:1,realtimekit_participant_cents_per_minute:0.2,mux_delivery_cents_per_viewer_minute:0.08,stripe_percent_fee:2.9,stripe_fixed_fee_cents_per_charge:30,hosted_storage_price_cents_per_2gb:76,hosted_storage_cloudflare_allocation_cents_per_2gb:10};
 const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
 const round=value=>Math.round((Number(value)||0)*100)/100;
 const validMonth=value=>typeof value==='string'&&monthPattern.test(value);
