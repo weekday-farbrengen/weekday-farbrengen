@@ -459,6 +459,7 @@ async function uploadYouTubeChunk(env, job, accessToken, uploadUrl) {
   try {
     response = await fetch(uploadUrl, {
       method: "PUT",
+      redirect: "manual",
       headers: {
         authorization: "Bearer " + accessToken,
         "content-type": job.content_type,
