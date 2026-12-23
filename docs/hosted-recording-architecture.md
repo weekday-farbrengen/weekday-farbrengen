@@ -1,13 +1,26 @@
 # Hosted Recording & Media Storage — Architecture Decision
 
-**Status:** Proposed architecture for review; this document has not created a bucket, account, payment integration, or production data.
+**Status (reconciled 2026-12-23):** This document records the intended architecture and current implementation boundaries. Hosted-media account, library, quota, multipart upload, recovery, cancellation, public view-count, and YouTube-publishing code has been merged. This does **not** mean hosted uploads or YouTube publishing are enabled in Production. Production `MEDIA_UPLOADS_ENABLED` remains off; Google credentials/channel connection are absent; real Cloudflare, payment, provider, and device acceptance tests remain outstanding.
+
+### Current implementation snapshot
+
+- Account-scoped hosted-media library and passwordless access flow are implemented in code.
+- The included storage allowance is 2 GiB per account; approved additions are separate 2 GiB grants. Account quota is separate from the per-file upload ceiling.
+- Multipart uploads support files up to 10 GB (decimal), using bounded 32 MiB parts and a maximum of 299 parts. The full selected file size is checked and reserved against available account storage before multipart creation; over-quota uploads are blocked before they start.
+- Upload integrity uses server-verified per-part SHA-256 manifests. Completion does not trust client-supplied ETags as proof of content integrity.
+- Interrupted uploads can be recovered and resumed using verified saved-part hashes. Cancellation is durable and race-safe; a cancellation reservation continues counting against quota until R2 cleanup is confirmed.
+- Public recording views are counted with privacy-conscious deduplication; viewer identity/IP is not stored as the view-count key.
+- YouTube publishing code is merged, but remains disabled pending Google OAuth setup and non-production end-to-end testing.
+- Hosted uploads remain disabled in Production. Do not change that setting without separate explicit approval.
+
+**Evidence boundary:** CI and code review establish implementation behavior covered by automated tests. They do not establish Cloudflare CPU/memory capacity, real R2 behavior, payment/webhook delivery, mobile browser compatibility, or provider interoperability.
 
 ## 1. Product boundaries
 
 Weekday Farbrengen has two distinct modes:
 
 1. **Browser-only (live):** microphone/camera recording stays in the browser, is downloaded to the user's device, and is never sent to the service.
-2. **Hosted library (future):** an authenticated user explicitly uploads a recording to a private library. The upload screen must clearly explain that Weekday Farbrengen stores the file and authorized site operators can access it for support, security, and administration. It is not end-to-end private from the site owner.
+2. **Hosted library:** an authenticated user explicitly uploads a recording to a private library. The upload screen must clearly explain that Weekday Farbrengen stores the file and authorized site operators can access it for support, security, and administration. It is not end-to-end private from the site owner. The implementation exists, but Production hosted uploads remain disabled until release gates pass and the owner separately approves enabling them.
 
 Never silently move a browser-only recording into hosted storage. The user must choose Hosted Library and initiate each upload.
 
@@ -42,14 +55,21 @@ This avoids proxying large media files through the Worker and keeps authorizatio
 
 ## 5. Upload protocol and media safety
 
-1. Authenticated client requests an upload intent with filename, expected size, and declared media type.
-2. Worker validates size, extension/MIME allowlist, account status, quota, and rate limits; creates a random object key and quota reservation.
-3. Worker returns a short-lived signed upload URL scoped to that exact object and operation.
-4. Browser uploads directly to the private R2 bucket. Large files use multipart upload with bounded part size/count and a short expiry.
-5. Browser calls completion. Worker verifies object metadata and checksum before marking the item ready.
-6. Incomplete multipart uploads and stale reservations are cleaned up by scheduled maintenance.
+### Implemented code path
 
-Never trust filename, extension, client-reported size, or client checksum alone. Generate object keys server-side; sanitize display names; do not execute or render uploaded files as HTML. Use Content-Disposition: attachment for downloads and a strict media MIME allowlist. Set upload size limits and per-account/IP rate limits.
+1. The authenticated client selects a file. The UI refreshes available account storage and calculates the selected file's full size against the remaining quota before enabling upload.
+2. The Worker independently rechecks the account's effective quota and reserves the **entire declared file size** before creating the R2 multipart upload. Parallel uploads therefore cannot each spend the same remaining capacity.
+3. The upload uses bounded 32 MiB parts, with a maximum of 299 parts and a 10 GB (decimal) per-file ceiling. The account's storage allocation is independent of this per-file ceiling; a file must still fit within that account's remaining quota.
+4. Per-part SHA-256 values are verified server-side and persisted in the upload manifest. Completion uses the verified manifest rather than trusting client-supplied ETags alone.
+5. Interrupted uploads can be recovered and resumed after saved parts are checked against their recorded hashes.
+6. Cancellation is durable and race-safe. A reservation remains counted against quota while R2 multipart abort/object cleanup is pending; it is released only after cleanup is confirmed.
+7. Failed/expired multipart sessions and stale reservations are subject to scheduled cleanup and reconciliation.
+
+### Security invariants
+
+Never trust filename, extension, client-reported size, or client checksum alone. Generate object keys server-side; sanitize display names; do not execute or render uploaded files as HTML. Use Content-Disposition: attachment for downloads and a strict media MIME allowlist. Enforce account ownership, upload size limits, rate limits, and quota on the server for every relevant operation.
+
+The 10 GB capability is an implementation target supported by bounded multipart code, not a claim that every browser/device/network can complete a 10 GB upload. Actual Cloudflare CPU/memory behavior, R2 limits, transfer reliability, and Android/iPhone/desktop compatibility remain unverified until the separately authorized acceptance tests.
 
 Initial supported formats should be limited to common audio/video containers and codecs verified in current Chrome/Android and desktop browsers. Store original quality; do not transcode or generate multiple derivatives in the first hosted release. The UI should show that browser/device compatibility varies.
 
@@ -59,7 +79,7 @@ Initial supported formats should be limited to common audio/video containers and
 - Library lists metadata and state; media is not publicly enumerable.
 - Playback/download requires a fresh authorization check and short-lived access.
 - Public sharing is an explicit per-item action with a clear warning. A public item receives an unguessable public identifier; it must not expose the account email, private library, or other items.
-- Public view counts are aggregate counters, rate-limited and deduplicated reasonably; do not expose viewer identity.
+- Public view counts are aggregate counters with cookie-based deduplication; do not store IP addresses or expose viewer identity. The implementation counts successful public video GETs and avoids inflating counts from repeated refresh/Range requests.
 - The user can revoke public access, delete an item, and download the original. Deletion is pending until object deletion is confirmed, then metadata is finalized.
 - Do not promise editing, automatic transcription, multi-track mixing, or live streaming as part of the first hosted release.
 
@@ -108,26 +128,26 @@ Add foreign keys and indexes for account/status/expiry lookups. Use migrations o
 - Keep logs free of signed URLs, session tokens, raw email verification tokens, media contents, and payment secrets.
 - Security monitoring agent must review dependency/security alerts and operational health daily or weekly, with immediate alerts for critical issues. It may investigate and recommend fixes but must not deploy, change access controls, or delete media without explicit approval.
 
-## 11. Implementation sequence
+## 11. Implementation sequence and current state
 
-1. Finalize and test this architecture; confirm bucket region/data residency and archive retention/cost.
-2. Provision a private R2 bucket and non-production test environment; verify signed URL scope, CORS, range requests, and object deletion.
-3. Implement schema, passwordless auth, account ownership, and admin audit trail.
-4. Implement upload intents, quota reservations, multipart completion, reconciliation, and cleanup.
-5. Implement private library/playback/download and explicit public sharing.
-6. Add admin-approved 2 GiB grants and quota UX.
-7. Add billing provider adapter, pricing, consent, webhook reconciliation, and payment failure handling.
-8. Add cancellation notices, 90-day grace, Day 88/89/90 archive lifecycle, and restore/delete drills.
-9. Add monitoring agent and operational runbooks.
-10. Only then enable hosted mode for real users.
+1. **Architecture and security boundaries — documented; operational acceptance pending.** Confirm bucket region/data residency, R2 retention/versioning, and archive retention/cost before launch.
+2. **Private R2 environment and real storage verification — pending.** Signed-scope/CORS/range/delete behavior and Cloudflare resource limits still require authorized non-production testing.
+3. **Schema, passwordless auth, account ownership, and audit trail — implementation merged; real account-isolation acceptance remains pending.**
+4. **Upload intents, full-size quota reservations, multipart completion, checksums, recovery, cancellation, and cleanup — implementation merged; real R2/large-file/mobile acceptance remains pending.**
+5. **Private library/playback/download and explicit public sharing — implementation merged; browser and account-isolation acceptance remains pending.**
+6. **Admin-approved 2 GiB grants and quota UX — implementation merged; real quota/reconciliation acceptance remains pending.**
+7. **Billing — livestream Stripe code exists, but test payments and webhook delivery remain unverified. Hosted-media subscription billing, customer consent/pricing, and payment-failure reconciliation must not be described as accepted until separately implemented and tested.**
+8. **Cancellation notices and 90-day grace / Day 88–90 archive lifecycle — outstanding.** Do not schedule deletion until archive restore and verification drills pass.
+9. **Monitoring and operational runbooks — partial; maintain the separate operations/environment inventory and complete alerting/reconciliation procedures.**
+10. **Production hosted mode — disabled.** Do not enable without passing all release gates and receiving explicit approval.
 
 ## 12. Explicit launch blockers
 
-Hosted mode must not launch until all of the following pass: account isolation tests; signed URL expiry/scope tests; over-quota and parallel upload tests; incomplete multipart cleanup; private/public access tests; upload type/size validation; payment webhook replay tests; cancellation and failed-payment tests; Day 88–90 archive/restore drills; data export/deletion tests; and a security review of admin access and privacy copy.
+Hosted mode must not launch until all of the following pass in an authorized non-production environment: account isolation; signed URL expiry/scope; over-quota and parallel-upload behavior; R2 multipart cleanup and cancellation; private/public access; upload type and size validation; large-file CPU/memory and transfer behavior; payment webhook signature/replay/idempotency and failure handling; Day 88–90 archive/restore drills; data export/deletion; and security review of admin access and privacy copy. Android, iPhone, and desktop browser coverage is also required. Automated CI passing is not a substitute for these tests.
 
 ## 13. Live streaming — Cloudflare Stream WebRTC + R2 recording (research-confirmed design)
 
-**Status:** Recommended architecture, not implemented or deployed. No Cloudflare live input, API token, Worker secret, or live-stream configuration has been created.
+**Status:** Research architecture. The live-streaming implementation has since been added in code, but real provider interoperability, payment, recording import, and device tests remain outstanding. No claim of a verified live broadcast or accepted recording archive is made here.
 
 ### Live delivery
 
@@ -145,7 +165,7 @@ Hosted mode must not launch until all of the following pass: account isolation t
 - The host's browser must capture the same camera/microphone stream with the browser MediaRecorder API while simultaneously publishing its tracks to Cloudflare using WHIP.
 - The recording must be explicitly identified as a hosted recording before capture begins; it is not the browser-only/no-upload mode.
 - After the host ends the broadcast, the browser uploads the recording to the existing private R2 hosted-media flow. The R2 object remains private and account-scoped.
-- The current hosted-media upload implementation on this branch is limited to 100 MiB per file. A practical farbrengen recording can exceed that. Do not enable live recording until multipart/large-file R2 upload is implemented and tested, including interrupted-upload recovery, checksum verification, quota reservations, cleanup of abandoned multipart uploads, and mobile-browser behavior.
+- The hosted-media multipart implementation now supports files up to 10 GB (decimal), with full-size quota reservation, bounded parts, SHA-256 manifest verification, resumable recovery, and safe cancellation. Real R2 and mobile-browser acceptance remains outstanding. Do not enable hosted recording for Production until those tests pass and explicit approval is given.
 - A browser-based recording is dependent on the host's browser/device remaining alive and the page remaining active. The UI must warn the host not to close the page, switch apps, lock the device, or allow the browser to be suspended until recording/upload completes. A final recording must not be marked saved until R2 verification succeeds.
 - Keep a recoverable local copy or offer an explicit download if the R2 upload fails. Never silently discard the local recording after a failed upload.
 
@@ -216,7 +236,7 @@ Before selecting it, build a disposable proof of concept outside Production and 
 
 ## 15. Preferred live-streaming candidate — RealtimeKit browser host → Mux playback → R2 archive
 
-**Status:** Preferred architecture candidate for a proof of concept; not implemented, provisioned, or deployed. This section supersedes Sections 13 and 14 as the current preferred direction for evaluation. Those sections remain useful records of alternatives. No Cloudflare Stream product is required in this design.
+**Status:** Preferred live-streaming architecture candidate. The corresponding application code has been merged, but the combined RealtimeKit/Mux/R2 workflow is not yet accepted: provider interoperability, recording import/verification, billing, failure recovery, and Android/iPhone/desktop tests remain outstanding. Sections 13 and 14 remain research records of alternatives. No Production provider enablement is authorized by this document.
 
 ### Decision and media path
 
@@ -251,8 +271,8 @@ The Cloudflare RealtimeKit meeting API exposes both `live_streaming_config.rtmp_
 - Mux creates an on-demand asset for a live stream when broadcasting begins. Confirm the asset is complete, confirm R2 is verified, then delete the Mux asset if R2 is the only intended permanent copy. Verify deletion and actual prorated storage billing.
 - Mux standard HLS latency is typically 20+ seconds; low-latency LL-HLS can be about 4–7 seconds, varying by network and location. This is suitable for a one-to-many talk, not a real-time two-way conversation with viewers.
 - Confirm RealtimeKit's current service availability, limits, supported browser/device matrix, recording duration, and support posture before production use.
-- The current hosted-media upload implementation in PR #35 is limited to 100 MiB per file. This direct RealtimeKit-to-R2 path may avoid the browser upload limit for live recordings, but the resulting R2 object still needs to fit the account's quota and library metadata rules. Do not silently bypass quota reservations or account ownership checks.
-- RealtimeKit's direct recording-to-R2 flow is not yet integrated with the hosted library. Implement a safe import/verification path or use a dedicated ingestion bucket/prefix and an idempotent Worker job before users can rely on it.
+- The browser multipart upload path supports files up to 10 GB (decimal), but RealtimeKit's direct recording-to-R2 export is a separate ingestion path and must not bypass account quota, full-size reservation, object verification, or ownership checks. The resulting recording must fit the account's remaining quota and be imported idempotently into the hosted library.
+- RealtimeKit's direct recording-to-R2 flow still requires a safe import/verification path (or a dedicated ingestion bucket/prefix and idempotent Worker job) before users can rely on it.
 - Keep a local/independent fallback recording plan for failed recording export or R2 upload; a live stream being viewable does not prove the archive was saved.
 
 ### Cost model — illustrative monthly usage
