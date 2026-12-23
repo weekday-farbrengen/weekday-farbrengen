@@ -310,8 +310,7 @@ export async function handleHostedStorageSubscriptionRoute({
           "items[0][id]": item.id,
           "items[0][price]": pricing.priceId,
           "items[0][quantity]": String(pricing.storageBlocks),
-          proration_behavior: "none",
-          payment_behavior: "pending_if_incomplete"
+          proration_behavior: "none"
         }
       });
       if (updated.id !== existing.stripe_subscription_id) throw new Error("Stripe returned a different subscription.");
