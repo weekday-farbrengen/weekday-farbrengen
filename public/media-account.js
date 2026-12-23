@@ -378,6 +378,8 @@ async function loadBilling(){
       billingUpgrade.hidden=true;
       if(existing.pending_storage_blocks){
         billingMessage.textContent="A storage increase to "+existing.pending_storage_blocks+" × 2 GB is awaiting payment confirmation. The extra capacity is not available yet.";
+      }else if(["checkout_pending","incomplete"].includes(existing.status)){
+        billingMessage.textContent="A previous Stripe Checkout attempt has not yet been reconciled. Do not start another subscription; contact the site administrator so the payment status can be checked safely.";
       }
     }
   }catch(error){
