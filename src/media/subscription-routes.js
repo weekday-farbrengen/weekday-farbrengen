@@ -249,6 +249,9 @@ export async function handleHostedStorageSubscriptionRoute({
       return json({ error: "An active hosted-storage subscription is required before increasing paid capacity." }, 409);
     }
     if (existing.pending_storage_blocks) return json({ error: "A previous storage increase is still awaiting payment confirmation." }, 409);
+    if (!existing.current_period_end || !Number.isFinite(Date.parse(existing.current_period_end))) {
+      return json({ error: "The current Stripe billing period could not be verified. No storage increase was made." }, 409);
+    }
     if (pricing.storageBlocks <= Number(existing.storage_blocks)) {
       return json({ error: "There is no newly approved storage increment to add." }, 409);
     }
@@ -289,9 +292,9 @@ export async function handleHostedStorageSubscriptionRoute({
         pricing.allocatedBytes, pricing.unitAmountCents, pricing.totalAmountCents, HOSTED_STORAGE_CONSENT_VERSION, nowIso, nowIso),
       env.DB.prepare(
         "UPDATE media_storage_subscriptions SET pending_storage_blocks=?,pending_allocated_bytes=?," +
-        "pending_unit_amount_cents=?,pending_consent_id=?,updated_at=? WHERE id=? AND account_id=? " +
+        "pending_unit_amount_cents=?,pending_consent_id=?,pending_effective_at=?,updated_at=? WHERE id=? AND account_id=? " +
         "AND status IN ('active','trialing') AND pending_storage_blocks IS NULL"
-      ).bind(pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, consentId, nowIso, existing.id, account.id)
+      ).bind(pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, consentId, existing.current_period_end, nowIso, existing.id, account.id)
     ]);
     try {
       const updated = await stripeRequest({
@@ -317,7 +320,7 @@ export async function handleHostedStorageSubscriptionRoute({
       await env.DB.batch([
         env.DB.prepare(
           "UPDATE media_storage_subscriptions SET pending_storage_blocks=NULL,pending_allocated_bytes=NULL," +
-          "pending_unit_amount_cents=NULL,pending_consent_id=NULL,updated_at=? WHERE id=? AND account_id=? AND pending_consent_id=?"
+          "pending_unit_amount_cents=NULL,pending_consent_id=NULL,pending_effective_at=NULL,updated_at=? WHERE id=? AND account_id=? AND pending_consent_id=?"
         ).bind(nowIso, existing.id, account.id, consentId),
         env.DB.prepare("UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL")
           .bind(nowIso, consentId, account.id)
