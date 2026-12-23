@@ -45,13 +45,13 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
   if (status === "canceled") {
     const grace = row.grace_started_at
       ? { graceStartedAt: row.grace_started_at, graceUntil: row.grace_until }
-      : hostedStorageGraceDates(unixIso(subscription.canceled_at) || nowIso);
+      : hostedStorageGraceDates(unixIso(subscription.ended_at) || unixIso(subscription.canceled_at) || nowIso);
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status='canceled',cancel_at_period_end=0,canceled_at=COALESCE(canceled_at,?)," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end)," +
       "grace_started_at=COALESCE(grace_started_at,?),grace_until=COALESCE(grace_until,?),updated_at=? " +
       "WHERE id=? AND stripe_subscription_id=? AND status<>'canceled'"
-    ).bind(unixIso(subscription.canceled_at) || nowIso, periodStart, periodEnd,
+    ).bind(unixIso(subscription.ended_at) || unixIso(subscription.canceled_at) || nowIso, periodStart, periodEnd,
       grace.graceStartedAt, grace.graceUntil, nowIso, row.id, id).run();
     await env.DB.prepare(
       "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
