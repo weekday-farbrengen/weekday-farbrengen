@@ -348,8 +348,10 @@ async function getYouTubeAccessToken(env, forceRefresh = false) {
     return decryptSecret(connection.access_token_ciphertext, connection.access_token_iv, env);
   }
   const refreshToken = await decryptSecret(connection.refresh_token_ciphertext, connection.refresh_token_iv, env);
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
+  let response;
+  try {
+    response = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       client_id: env.YOUTUBE_OAUTH_CLIENT_ID,
@@ -357,7 +359,10 @@ async function getYouTubeAccessToken(env, forceRefresh = false) {
       refresh_token: refreshToken,
       grant_type: "refresh_token"
     })
-  });
+    });
+  } catch {
+    throw youtubeError("youtube_token_network_error", "Could not reach Google's token service.", true);
+  }
   const tokens = await response.json().catch(() => ({}));
   if (!response.ok || !tokens.access_token) {
     throw youtubeError(tokens.error || "youtube_token_refresh_failed", "Could not refresh the official YouTube channel authorization.",
@@ -372,10 +377,15 @@ async function getYouTubeAccessToken(env, forceRefresh = false) {
 }
 
 async function youtubeApi(accessToken, path, options = {}) {
-  const response = await fetch(YOUTUBE_API + path, {
-    ...options,
-    headers: { authorization: "Bearer " + accessToken, ...(options.headers || {}) }
-  });
+  let response;
+  try {
+    response = await fetch(YOUTUBE_API + path, {
+      ...options,
+      headers: { authorization: "Bearer " + accessToken, ...(options.headers || {}) }
+    });
+  } catch {
+    throw youtubeError("youtube_api_network_error", "The YouTube API connection was interrupted.", true);
+  }
   return youtubeJson(response);
 }
 
@@ -402,8 +412,10 @@ async function ensureUserPlaylist(env, job, accessToken) {
 }
 
 async function beginYouTubeUpload(env, job, accessToken) {
-  const response = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet%2Cstatus", {
-    method: "POST",
+  let response;
+  try {
+    response = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet%2Cstatus", {
+      method: "POST",
     headers: {
       authorization: "Bearer " + accessToken,
       "content-type": "application/json; charset=UTF-8",
@@ -414,7 +426,10 @@ async function beginYouTubeUpload(env, job, accessToken) {
       snippet: { title: job.title, description: job.description, categoryId: "22" },
       status: { privacyStatus: "public" }
     })
-  });
+    });
+  } catch {
+    throw youtubeError("youtube_upload_init_network_error", "The YouTube upload session could not be started.", true);
+  }
   if (!response.ok) await youtubeJson(response);
   const location = response.headers.get("location");
   if (!location || !location.startsWith("https://")) {
