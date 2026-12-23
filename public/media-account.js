@@ -23,6 +23,7 @@ function showSignedIn(email){
   sessionPanel.hidden=false;
   emailLabel.textContent="Signed in as "+email+".";
   loadLibrary();
+  loadBilling();
 }
 async function checkSession(){
   try{
@@ -302,4 +303,122 @@ uploadForm?.addEventListener("submit",async event=>{
     await loadLibrary();
   }catch(error){uploadStatus.textContent=error.message||"Upload failed. Please try again."}
   finally{if(uploadCancelButton)uploadCancelButton.disabled=false;const selected=mediaFileInput?.files?.[0];uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||selectedResumeUpload?.status==="canceling"||(!selectedResumeUpload&&(latestAvailableBytes===null||selected.size>latestAvailableBytes)))}
+});
+const billingCurrent=document.getElementById("media-billing-current");
+const billingQuote=document.getElementById("media-billing-quote");
+const billingConsentRow=document.getElementById("media-billing-consent-row");
+const billingConsent=document.getElementById("media-billing-consent");
+const billingConsentText=document.getElementById("media-billing-consent-text");
+const billingRefresh=document.getElementById("media-billing-refresh");
+const billingCheckout=document.getElementById("media-billing-checkout");
+const billingUpgrade=document.getElementById("media-billing-upgrade");
+const billingCancel=document.getElementById("media-billing-cancel");
+const billingMessage=document.getElementById("media-billing-message");
+let latestBillingQuote=null;
+let latestBillingSubscription=null;
+const money=cents=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(cents||0)/100);
+function updateBillingButtons(){
+  const accepted=!!billingConsent?.checked;
+  if(billingCheckout)billingCheckout.disabled=!accepted||!latestBillingQuote;
+  if(billingUpgrade)billingUpgrade.disabled=!accepted||!latestBillingQuote;
+}
+async function loadBilling(){
+  if(!billingCurrent)return;
+  billingCurrent.textContent="Checking your hosted-storage subscription…";
+  billingMessage.textContent="";
+  billingConsentRow.hidden=true;
+  billingCheckout.hidden=true;
+  billingUpgrade.hidden=true;
+  billingCancel.hidden=true;
+  latestBillingQuote=null;
+  latestBillingSubscription=null;
+  try{
+    const statusResult=await mediaApi("/api/media/billing/status",{method:"GET",headers:{}});
+    latestBillingSubscription=statusResult.subscription||null;
+    if(latestBillingSubscription){
+      const s=latestBillingSubscription;
+      billingCurrent.textContent="Subscription: "+s.status.replaceAll("_"," ")+". Paid allocation: "+formatBytes(s.allocated_bytes)+
+        ". Current recurring amount: "+money(Number(s.unit_amount_cents||0)*Number(s.storage_blocks||0))+"/month."+
+        (s.grace_until?" Archive deadline: "+new Date(s.grace_until).toLocaleString()+".":"");
+      if(["past_due","unpaid","paused"].includes(s.status)){
+        billingMessage.textContent="New uploads are paused while billing is inactive. Existing recordings remain available during the grace period.";
+      }
+      if(s.status==="canceled"){
+        billingMessage.textContent="Recurring billing has stopped. Your recordings are retained during the 90-day grace period while the archive is prepared and verified.";
+      }
+      if(["active","trialing","past_due","unpaid","paused"].includes(s.status))billingCancel.hidden=false;
+    }else{
+      billingCurrent.textContent="No paid hosted-storage subscription. Your account has the included 2 GB allowance; approved additional capacity is included in the paid allocation when you subscribe.";
+    }
+  }catch(error){
+    billingCurrent.textContent="Could not load subscription status: "+error.message;
+  }
+  try{
+    const q=await mediaApi("/api/media/billing/quote",{method:"GET",headers:{}});
+    latestBillingQuote=q;
+    const existing=q.existingSubscription;
+    billingQuote.hidden=false;
+    billingQuote.textContent="Approved allocation: "+q.storageBlocks+" × 2 GB = "+formatBytes(q.allocatedBytes)+". Monthly price: "+money(q.totalAmountCents)+".";
+    if(!existing){
+      billingConsentRow.hidden=false;
+      billingConsentText.textContent="I authorize a recurring charge of "+money(q.totalAmountCents)+" every month for "+q.storageBlocks+" × 2 GB of hosted storage, starting with the first 2 GB.";
+      billingCheckout.hidden=false;
+      billingUpgrade.hidden=true;
+    }else if(["active","trialing"].includes(existing.status)&&q.storageBlocks>Number(existing.storage_blocks)){
+      billingConsentRow.hidden=false;
+      billingConsentText.textContent="I authorize the recurring monthly price to increase to "+money(q.totalAmountCents)+" for "+q.storageBlocks+" × 2 GB. The increase takes effect after the next monthly invoice is paid; no immediate prorated charge is requested.";
+      billingCheckout.hidden=true;
+      billingUpgrade.hidden=false;
+    }else{
+      billingConsentRow.hidden=true;
+      billingCheckout.hidden=true;
+      billingUpgrade.hidden=true;
+      if(existing.pending_storage_blocks){
+        billingMessage.textContent="A storage increase to "+existing.pending_storage_blocks+" × 2 GB is awaiting payment confirmation. The extra capacity is not available yet.";
+      }
+    }
+  }catch(error){
+    billingQuote.hidden=true;
+    billingCurrent.textContent+=(billingCurrent.textContent?" ":"")+"Monthly pricing is not configured in this environment yet; no hosted-storage subscription can be started.";
+  }
+  if(billingConsent)billingConsent.checked=false;
+  updateBillingButtons();
+}
+billingConsent?.addEventListener("change",updateBillingButtons);
+billingRefresh?.addEventListener("click",loadBilling);
+billingCheckout?.addEventListener("click",async()=>{
+  if(!latestBillingQuote||!billingConsent.checked)return;
+  billingCheckout.disabled=true;
+  billingMessage.textContent="Opening secure Stripe Checkout…";
+  try{
+    const result=await mediaApi("/api/media/billing/checkout",{method:"POST",body:JSON.stringify({
+      consent:true,consentVersion:latestBillingQuote.consentVersion,totalAmountCents:latestBillingQuote.totalAmountCents,
+      idempotencyKey:crypto.randomUUID().replace(/-/g,"_")
+    })});
+    location.assign(result.checkoutUrl);
+  }catch(error){billingMessage.textContent=error.message;await loadBilling()}
+});
+billingUpgrade?.addEventListener("click",async()=>{
+  if(!latestBillingQuote||!billingConsent.checked)return;
+  billingUpgrade.disabled=true;
+  billingMessage.textContent="Submitting your consented storage increase…";
+  try{
+    const result=await mediaApi("/api/media/billing/upgrade",{method:"POST",body:JSON.stringify({
+      consent:true,consentVersion:latestBillingQuote.consentVersion,totalAmountCents:latestBillingQuote.totalAmountCents,
+      idempotencyKey:crypto.randomUUID().replace(/-/g,"_")
+    })});
+    billingMessage.textContent=result.message||"The storage increase is awaiting payment confirmation.";
+    await loadBilling();
+  }catch(error){billingMessage.textContent=error.message;await loadBilling()}
+});
+billingCancel?.addEventListener("click",async()=>{
+  if(!confirm("Cancel hosted-storage billing now? Future recurring charges will stop. Your existing recordings will remain available during the 90-day grace period while the archive is copied and verified."))return;
+  billingCancel.disabled=true;
+  billingMessage.textContent="Requesting cancellation from Stripe…";
+  try{
+    const result=await mediaApi("/api/media/billing/cancel",{method:"POST",body:JSON.stringify({confirm:true})});
+    billingMessage.textContent="Recurring billing has stopped. Your archive grace period ends "+new Date(result.graceUntil).toLocaleString()+".";
+    await loadBilling();
+  }catch(error){billingMessage.textContent=error.message}
+  finally{billingCancel.disabled=false}
 });
