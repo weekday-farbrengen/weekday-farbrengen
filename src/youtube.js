@@ -192,7 +192,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
 async function youtubeStatus({ env, json }) {
   const row = await env.DB.prepare("SELECT channel_id,channel_title,connected_at,updated_at FROM youtube_channel_connection WHERE id='primary'").first();
   return json({ configured: !!(env.YOUTUBE_OAUTH_CLIENT_ID && env.YOUTUBE_OAUTH_CLIENT_SECRET && env.YOUTUBE_TOKEN_ENCRYPTION_KEY),
-    enabled: env.YOUTUBE_PUBLISHING_ENABLED === "true", connected: !!row,
+    enabled: featureEnabled(env), connected: !!row,
     channel: row ? { id: row.channel_id, title: row.channel_title, connectedAt: row.connected_at } : null });
 }
 
