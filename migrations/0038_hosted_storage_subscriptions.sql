@@ -32,6 +32,10 @@ CREATE TABLE media_storage_subscriptions (
   grace_until TEXT,
   last_invoice_id TEXT,
   last_payment_status TEXT,
+  pending_storage_blocks INTEGER CHECK (pending_storage_blocks IS NULL OR pending_storage_blocks >= 1),
+  pending_allocated_bytes INTEGER CHECK (pending_allocated_bytes IS NULL OR pending_allocated_bytes = pending_storage_blocks * 2000000000),
+  pending_unit_amount_cents INTEGER CHECK (pending_unit_amount_cents IS NULL OR pending_unit_amount_cents > 0),
+  pending_consent_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   CHECK ((grace_started_at IS NULL AND grace_until IS NULL) OR
