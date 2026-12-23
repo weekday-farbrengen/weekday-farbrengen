@@ -141,13 +141,13 @@ test("livestream storage reservation expiry can be extended for the paid broadca
 test("livestream storage reservation can grow only within the account's remaining quota", async () => {
   const { env, calls } = makeEnv();
   const result = await resizeLivestreamStorageReservation({
-    env, accountId, broadcastId, reservedBytes: 2 * 1024 ** 3, nowIso
+    env, accountId, broadcastId, reservedBytes: 2_000_000_000, nowIso
   });
   assert.equal(result.resized, true);
   const update = calls[0];
   assert.ok(update.sql.includes("SET reserved_bytes=?,updated_at=?"));
   assert.ok(update.sql.includes("broadcast_id<>?"));
-  assert.equal(update.args[0], 2 * 1024 ** 3);
+  assert.equal(update.args[0], 2_000_000_000);
 
   const noCapacity = makeEnv({ changes: 0 });
   const blocked = await resizeLivestreamStorageReservation({
