@@ -367,6 +367,11 @@ async function loadBilling(){
       billingConsentText.textContent="I authorize a recurring charge of "+money(q.totalAmountCents)+" every month for "+q.storageBlocks+" × 2 GB of hosted storage, starting with the first 2 GB.";
       billingCheckout.hidden=false;
       billingUpgrade.hidden=true;
+    }else if(existing.pending_storage_blocks){
+      billingConsentRow.hidden=true;
+      billingCheckout.hidden=true;
+      billingUpgrade.hidden=true;
+      billingMessage.textContent="A storage increase to "+existing.pending_storage_blocks+" × 2 GB is pending Stripe billing confirmation. The extra capacity is not available yet.";
     }else if(["active","trialing"].includes(existing.status)&&q.storageBlocks>Number(existing.storage_blocks)){
       billingConsentRow.hidden=false;
       billingConsentText.textContent="I authorize the recurring monthly price to increase to "+money(q.totalAmountCents)+" for "+q.storageBlocks+" × 2 GB. The increase takes effect after the next monthly invoice is paid; no immediate prorated charge is requested.";
@@ -376,9 +381,7 @@ async function loadBilling(){
       billingConsentRow.hidden=true;
       billingCheckout.hidden=true;
       billingUpgrade.hidden=true;
-      if(existing.pending_storage_blocks){
-        billingMessage.textContent="A storage increase to "+existing.pending_storage_blocks+" × 2 GB is awaiting payment confirmation. The extra capacity is not available yet.";
-      }else if(["checkout_pending","incomplete"].includes(existing.status)){
+      if(["checkout_pending","incomplete"].includes(existing.status)){
         billingMessage.textContent="A previous Stripe Checkout attempt has not yet been reconciled. Do not start another subscription; contact the site administrator so the payment status can be checked safely.";
       }
     }
