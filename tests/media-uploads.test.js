@@ -18,7 +18,7 @@ function row(overrides = {}) {
     reserved_bytes: valid.sizeBytes, expires_at: new Date(Date.now() + 60000).toISOString(),
     reservation_status: "active", multipart_upload_id: "mock-upload-id", ...overrides };
 }
-function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } }, batchChanges = 1 } = {}) {
+function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } }, headSequence = null, batchChanges = 1 } = {}) {
   const calls = { batches: 0, deletes: [], heads: [], partNumbers: [], completed: 0, aborted: 0, created: 0 };
   const DB = {
     prepare(sql) {
@@ -46,7 +46,7 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
       complete: async parts => { calls.completed++; },
       abort: async () => { calls.aborted++; }
     }),
-    head: async key => { calls.heads.push(key); return object; },
+    head: async key => { calls.heads.push(key); return headSequence ? headSequence.shift() : object; },
     get: async key => ({ body: new Blob([new Uint8Array(1024)]).stream() }),
     delete: async key => { calls.deletes.push(key); }
   };
@@ -81,14 +81,15 @@ test("upload intent creates a quota-reserved R2 multipart upload", async () => {
 
 test("part upload is authenticated, account-scoped, and enforces exact bytes", async () => {
   const mock = mockEnv();
-  const headers = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token });
+  const headers = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token, "content-length": "1024" });
   const request = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", { method: "PUT", headers, body: new Uint8Array(1024) });
   const response = await handleMediaUploadRoute({ request, env: mock.env, json });
   assert.equal(response.status, 200);
   assert.deepEqual(mock.calls.partNumbers, [1]);
-  const bad = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", { method: "PUT", headers, body: new Uint8Array(1023) });
+  const badHeaders = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token, "content-length": "1023" });
+  const bad = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", { method: "PUT", headers: badHeaders, body: new Uint8Array(1023) });
   const rejected = await handleMediaUploadRoute({ request: bad, env: mock.env, json });
-  assert.equal(rejected.status, 502);
+  assert.equal(rejected.status, 411);
 });
 
 test("completion rejects missing parts and expired reservations before storage access", async () => {
@@ -102,16 +103,17 @@ test("completion rejects missing parts and expired reservations before storage a
 });
 
 test("completion computes a server-side SHA-256 and finalizes only verified objects", async () => {
-  const mock = mockEnv();
+  const mock = mockEnv({ headSequence: [null, { size: 1024, httpMetadata: { contentType: "video/mp4" } }] });
   const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId, parts: [{ partNumber: 1, etag: "e".repeat(32) }] } });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).status, "ready");
-  assert.equal(mock.calls.heads.length, 1);
+  assert.equal(mock.calls.heads.length, 2);
+  assert.equal(mock.calls.completed, 1);
   assert.deepEqual(mock.calls.deletes, []);
 });
 
 test("checksum mismatch quarantines and deletes the completed object", async () => {
-  const mock = mockEnv({ mediaRow: row({ sha256: "ab".repeat(32) }) });
+  const mock = mockEnv({ mediaRow: row({ sha256: "ab".repeat(32) }), headSequence: [null, { size: 1024, httpMetadata: { contentType: "video/mp4" } }] });
   const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId, parts: [{ partNumber: 1, etag: "e".repeat(32) }] } });
   assert.equal(response.status, 422);
   assert.deepEqual(mock.calls.deletes, [objectKey]);
