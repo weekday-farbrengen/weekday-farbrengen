@@ -32,31 +32,23 @@ The Worker integration must create the media item and reservation atomically, en
 
 ## Worker upload-intent and verification flow
 
-The Worker now contains passwordless-session-gated routes:
+The Worker now contains passwordless-session-gated multipart upload routes:
 
-- `POST /api/media/uploads/intents`: validates a supported audio/video MIME type, a 1–100 MiB size, a SHA-256 digest, a bounded display name, and an opaque idempotency key. It creates the private media item and byte reservation in one D1 batch, with a quota condition that includes committed bytes, active reservations, and unexpired approved grants. It returns a five-minute, object-specific R2 presigned PUT URL.
-- `POST /api/media/uploads/complete`: looks up the item only within the authenticated account, checks the active reservation, uses R2 `head()` to verify the actual object size, content type, and stored SHA-256 checksum, then atomically marks the item ready and the reservation completed. Invalid objects are deleted and quarantined.
-- Daily scheduled cleanup expires abandoned reservations and deletes only their incomplete objects. It does not delete ready user media.
-- Both routes have dedicated rate limits and write minimal audit events. Presigned URLs, session tokens, and raw credentials are never logged.
+- `POST /api/media/uploads/intents`: validates the allowed media type, a 1–10 GB file size, and an idempotency key; atomically reserves account quota and creates a private R2 multipart upload.
+- `PUT /api/media/uploads/:id/parts/:partNumber`: authenticates each chunk, enforces the exact expected part size, and streams the part into the account-scoped R2 multipart upload.
+- `POST /api/media/uploads/complete`: assembles ordered parts, verifies actual object size and content type, then streams the stored object through incremental SHA-256 verification before marking it ready.
+- Daily cleanup aborts expired multipart uploads before quarantining incomplete media items and releasing reservations.
 
-### Explicit production launch gates
-
-The code intentionally returns 503 until all of the following are present: `MEDIA_UPLOADS_ENABLED=true`, the private `MEDIA_BUCKET` R2 binding, `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`. No such binding or secret is added by this PR. The R2 bucket must remain private and must have a CORS policy allowing only the production site origin, PUT, and the exact browser-settable required headers (`Content-Type`, `If-None-Match`, and `x-amz-checksum-sha256`). Do not require JavaScript to set `Content-Length`; browsers control that header. Do not enable the feature until credentials are scoped to the single bucket and the live signed-upload/checksum/restore tests pass.
-
-The presigned URL is a bearer credential and expires after five minutes. It is restricted to one generated object key, PUT, the expected content type, and the expected SHA-256 checksum, and a create-only `If-None-Match: *` condition so the presigned URL cannot overwrite the object after its first successful PUT. `Content-Length` is not signed because browsers control that forbidden request header; the checksum binds the exact body, and completion requires the R2-reported byte count to equal the reserved size. The reservation lasts 15 minutes to allow completion after the browser upload. A maximum single-file size of 100 MiB is enforced at intent creation and again during completion; larger/multipart uploads are a later, separately reviewed feature.
-
+### Large-upload constraints
+- Maximum single-file size: 10 GB (decimal).
+- Part size: 32 MiB. This keeps each incoming Worker request below Cloudflare Free/Pro's documented 100 MB request-body limit.
+- Upload reservations last 12 hours. The page must remain open during the current upload; cross-session resume is not yet implemented.
+- The per-file ceiling does not increase account storage. The 2 GiB base quota and admin-approved 2 GiB grants remain independently enforced.
+- Server-side SHA-256 verification reads the completed R2 object once more; include that additional read in cost and performance testing.
+- Do not enable hosted uploads until the migration, Worker routes, cleanup, and browser tests pass.
 
 ## Admin-reviewed storage increments
 
 Migration `0015_media_storage_requests.sql` adds a user request queue for additional capacity. Each request is fixed at 2 GiB, requires a short reason, and is limited to one pending request per account. Requests do not change quota until an administrator approves them. Approval atomically marks the request reviewed and inserts an auditable 2 GiB row in `media_storage_grants`; rejection grants no capacity. The account page shows the latest request state, and the admin dashboard exposes pending requests for review. This workflow is separate from payment/billing and does not automatically charge users.
 
-The current implementation is being replaced with bounded R2 multipart uploads. The new flow must remain disabled until its migration, Worker routes, browser chunking, cleanup, and tests are verified.
-
-### Large-upload design
-- Maximum single-file size: 10 GB (decimal).
-- Browser sends 32 MiB chunks as separate same-origin Worker requests; the entire file is never loaded into browser memory.
-- The Worker authenticates each chunk, enforces the exact expected byte count, and streams it into the account-scoped R2 multipart upload.
-- The Worker assembles ordered parts, checks the final object size and MIME type, then streams the completed object through incremental SHA-256 verification before marking it ready.
-- Upload reservations last 12 hours. The page must remain open during the current upload; cross-session resume is not yet implemented.
-- The 10 GB per-file ceiling does not increase account storage. The normal 2 GiB base quota and admin-approved 2 GiB grants remain independently enforced.
-- Expiry cleanup must abort the R2 multipart upload before quarantining the incomplete item and releasing its reservation.
+The current upload implementation and UI enforce a 100 MiB per-file limit. Multipart or larger uploads remain a separate future change and must not be advertised as available until implemented and tested.

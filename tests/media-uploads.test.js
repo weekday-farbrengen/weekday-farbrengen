@@ -36,7 +36,7 @@ test("upload request accepts only bounded supported media and opaque idempotency
     []
   ]) assert.equal(validateUploadRequest(data), null);
   assert.equal(UPLOAD_URL_TTL_SECONDS, 300);
-  assert.equal(UPLOAD_RESERVATION_TTL_SECONDS, 43200);
+  assert.equal(UPLOAD_RESERVATION_TTL_SECONDS, 900);
 });
 
 test("R2 presigned PUT is object-scoped, short-lived, and binds content type and SHA-256", async () => {
@@ -90,10 +90,10 @@ test("upload routes require an authenticated account, R2 verification, and fail 
   assert.match(uploads, /live_broadcast_storage_reservations/);
   assert.match(uploads, /media_storage_grants/);
   assert.match(uploads, /env\.MEDIA_BUCKET\.head/);
-  assert.match(uploads, /object\.checksums\?\.sha256/);
+  assert.match(uploads, /new StreamingSha256\(\)/);
   assert.match(uploads, /object\.size !== row\.reserved_bytes/);
   assert.match(uploads, /alreadyCompleted: true/);
-  assert.match(uploads, /Never delete here: another concurrent completion may have committed/);
+  assert.match(uploads, /resumeMultipartUpload/);
   assert.match(uploads, /purgeExpiredUploadReservations/);
   assert.match(worker, /handleMediaUploadRoute/);
   assert.match(worker, /media-upload-intent/);
@@ -127,7 +127,7 @@ async function testContext(path, { method = "POST", body, authenticated = true }
 }
 
 function mockUploadEnv({ enabled = false, mediaRow = null, existingReservation = null, object = null, batchChanges = 1 } = {}) {
-  const calls = { batches: 0, deletes: [], heads: [], parts: [], completes: 0, aborts: 0 };
+  const calls = { batches: 0, deletes: [], heads: [] };
   const DB = {
     prepare(sql) {
       return {
@@ -153,6 +153,9 @@ function mockUploadEnv({ enabled = false, mediaRow = null, existingReservation =
   };
   const MEDIA_BUCKET = {
     head: async key => { calls.heads.push(key); return object; },
+    get: async key => ({ body: new Blob([new Uint8Array(1024)]).stream() }),
+    createMultipartUpload: async key => ({ key, uploadId: "mock-upload-id", abort: async () => { calls.aborts++; } }),
+    resumeMultipartUpload: (key, uploadId) => ({ uploadPart: async (number, body) => { calls.parts.push(number); return { partNumber: number, etag: "e".repeat(32) }; }, complete: async parts => { calls.completes++; }, abort: async () => { calls.aborts++; } }),
     delete: async key => { calls.deletes.push(key); }
   };
   return {
@@ -177,10 +180,10 @@ function uploadingRow(overrides = {}) {
     id: "22222222-2222-4222-8222-222222222222",
     object_key: "accounts/" + testAccount.id + "/items/22222222-2222-4222-8222-222222222222",
     content_type: "video/mp4",
-    sha256: valid.sha256,
+    sha256: null,
     size_bytes: 0,
     item_status: "uploading",
-    reservation_id: "33333333-3333-4333-8333-333333333333",\n    multipart_upload_id: "mock-upload-id",
+    reservation_id: "33333333-3333-4333-8333-333333333333",
     reserved_bytes: valid.sizeBytes,
     expires_at: new Date(Date.now() + 60000).toISOString(),
     reservation_status: "active",
@@ -206,11 +209,9 @@ test("upload intent creates a bounded reservation and returns only browser-setta
   const result = await response.json();
   assert.equal(response.status, 201);
   assert.equal(result.ok, true);
-  assert.equal(result.requiredHeaders["Content-Type"], valid.contentType);
-  assert.equal(result.requiredHeaders["If-None-Match"], "*");
-  assert.ok(result.requiredHeaders["x-amz-checksum-sha256"]);
-  assert.equal("Content-Length" in result.requiredHeaders, false);
-  assert.equal(new URL(result.uploadUrl).searchParams.get("X-Amz-Expires"), "300");
+  assert.equal(result.partSizeBytes, 32 * 1024 * 1024);
+  assert.equal(result.partCount, 1);
+  assert.equal("uploadUrl" in result, false);
   assert.equal(mock.calls.batches, 1);
 });
 
@@ -232,12 +233,8 @@ test("upload completion is account-scoped and rejects expired reservations befor
 test("completion deletes and quarantines an object with a mismatched checksum", async () => {
   const mock = mockUploadEnv({
     enabled: true,
-    mediaRow: uploadingRow(),
-    object: {
-      size: valid.sizeBytes,
-      httpMetadata: { contentType: valid.contentType },
-      checksums: { sha256: new Uint8Array(32).fill(0xcd) }
-    }
+    mediaRow: uploadingRow({ sha256: valid.sha256 }),
+    object: { size: valid.sizeBytes, httpMetadata: { contentType: valid.contentType } }
   });
   const response = await completionRequest(mock.env);
   assert.equal(response.status, 422);
@@ -245,20 +242,19 @@ test("completion deletes and quarantines an object with a mismatched checksum", 
   assert.equal(mock.calls.batches, 1);
 });
 
-test("completion marks a verified object ready and is idempotent after commit", async () => {
-  const checksumBytes = new Uint8Array(valid.sha256.match(/../g).map(value => parseInt(value, 16)));
+test("completion marks a verified multipart object ready and computes its checksum on the server", async () => {
   const mock = mockUploadEnv({
     enabled: true,
     mediaRow: uploadingRow(),
     object: {
       size: valid.sizeBytes,
       httpMetadata: { contentType: valid.contentType },
-      checksums: { sha256: checksumBytes }
     }
   });
   const response = await completionRequest(mock.env);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).status, "ready");
+  assert.equal(mock.calls.completes, 0);
   assert.equal(mock.calls.batches, 1);
   assert.deepEqual(mock.calls.deletes, []);
 });
