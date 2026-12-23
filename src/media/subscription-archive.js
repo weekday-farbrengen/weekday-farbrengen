@@ -537,6 +537,10 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     if (phase === "grace") continue;
     if (!job.day88_notice_at && !await sendLifecycleNotice(env, job, 88, sendEmail, notifyAdmin, nowIso)) continue;
     if (job.status === "scheduled" || job.status === "copying") {
+      if (phase === "day_90") {
+        await recordFailure(env, job, null, "archive_copy_not_complete_by_day_90", notifyAdmin);
+        continue;
+      }
       await syncArchiveObjects(env, job, nowIso);
       await copyPendingObjects(env, job, nowIso, notifyAdmin);
       processed++;
@@ -544,7 +548,9 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     }
     if (job.status === "verifying") {
       const verified = await verifyCopiedObjects(env, job, nowIso, notifyAdmin);
-      if (verified && phase !== "day_88") {
+      if (!verified && phase === "day_90") {
+        await recordFailure(env, job, null, "archive_verification_not_complete_by_day_90", notifyAdmin);
+      } else if (verified && phase !== "day_88") {
         await sendLifecycleNotice(env, job, 89, sendEmail, notifyAdmin, nowIso);
       }
       processed++;
