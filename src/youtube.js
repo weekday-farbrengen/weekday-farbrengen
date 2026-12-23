@@ -247,6 +247,18 @@ async function requestPublication({ request, env, json, notifyAdmin = async () =
   return json({ ok: true, status: "pending_review", id }, 201);
 }
 
+async function listAdminPublications({ env, json }) {
+  const { results = [] } = await env.DB.prepare(
+    "SELECT p.id,p.title,p.description,p.playlist_title,p.status,p.requested_at,p.reviewed_at," +
+    "mi.display_name,mi.size_bytes,mi.content_type,a.email_normalized " +
+    "FROM youtube_publications p JOIN media_items mi ON mi.id=p.media_item_id " +
+    "JOIN media_accounts a ON a.id=p.account_id " +
+    "WHERE p.status IN ('pending_review','approved','uploading','adding_to_playlist','failed') " +
+    "ORDER BY CASE p.status WHEN 'pending_review' THEN 0 ELSE 1 END,p.requested_at LIMIT 200"
+  ).all();
+  return json({ publications: results });
+}
+
 async function reviewPublication({ request, env, json, body, sendEmail }) {
   const match = new URL(request.url).pathname.match(/^\/api\/admin\/youtube\/publications\/([0-9a-f-]{36})$/i);
   if (!match || request.method !== "POST") return null;
@@ -259,6 +271,9 @@ async function reviewPublication({ request, env, json, body, sendEmail }) {
     "JOIN media_items mi ON mi.id=p.media_item_id AND mi.account_id=p.account_id WHERE p.id=?"
   ).bind(match[1]).first();
   if (!row || row.status !== "pending_review") return json({ error: "Pending YouTube publication request not found." }, 404);
+  if (data.status === "approved" && !await env.DB.prepare("SELECT id FROM youtube_channel_connection WHERE id='primary'").first()) {
+    return json({ error: "Connect the official YouTube channel before approving publication requests." }, 503);
+  }
   if (data.status === "approved" && (row.visibility !== "public" || row.media_status !== "ready")) {
     return json({ error: "The source recording must still be public and ready before approval." }, 409);
   }
@@ -291,6 +306,7 @@ export async function handleYouTubeRoute(context) {
   }
   if (url.pathname === "/api/admin/youtube/oauth/start" && request.method === "POST") return startOAuth(context);
   if (url.pathname === "/api/admin/youtube/status" && request.method === "GET") return youtubeStatus(context);
+  if (url.pathname === "/api/admin/youtube/publications" && request.method === "GET") return listAdminPublications(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}$/i.test(url.pathname)) return reviewPublication(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/youtube-publication$/i.test(url.pathname) && request.method === "POST") {
     return requestPublication(context);
