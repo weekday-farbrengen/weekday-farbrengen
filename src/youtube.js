@@ -268,7 +268,7 @@ async function listAdminPublications({ env, json }) {
     "FROM youtube_publications p JOIN media_items mi ON mi.id=p.media_item_id " +
     "JOIN media_accounts a ON a.id=p.account_id " +
     "WHERE p.status IN ('pending_review','approved','uploading','adding_to_playlist','published','failed') " +
-    "ORDER BY CASE p.status WHEN 'pending_review' THEN 0 ELSE 1 END,p.requested_at LIMIT 200"
+    "ORDER BY CASE p.status WHEN 'pending_review' THEN 0 ELSE 1 END,p.requested_at"
   ).all();
   return json({ publications: results });
 }
