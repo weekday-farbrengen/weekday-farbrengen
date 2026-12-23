@@ -6,7 +6,7 @@ This stage defines metadata required for the private hosted-media upload flow:
 
 - `media_items` binds each opaque object key to one owning account and records display metadata, verified byte size, visibility, lifecycle state, and a SHA-256 digest whose meaning is identified by `checksum_type` (`sha256-full-file-v1` or `sha256-part-manifest-v1`).
 - `media_upload_reservations` reserves a positive byte count before an upload is authorized. Active, unexpired reservations must count against quota alongside committed media bytes.
-- `media_upload_parts` stores the server-verified SHA-256, byte size, and R2 ETag for each part, keyed by reservation and part number. Completion uses this trusted manifest rather than browser-supplied ETags.
+- `media_upload_parts` stores the server-verified SHA-256, byte size, and R2 ETag for each part, keyed by reservation and part number. Completion uses this trusted manifest rather than browser-supplied ETags. The R2 ETag is used only as R2's multipart assembly token; it is not treated as SHA-256 or as a whole-file digest.
 - `media_audit_log` records minimal actor/action/target/outcome metadata for security-sensitive operations. Do not put bearer tokens, signed URLs, raw email tokens, filenames containing sensitive data, or media content in audit metadata.
 
 ## Security invariants encoded in D1
