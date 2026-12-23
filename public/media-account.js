@@ -192,5 +192,5 @@ uploadForm?.addEventListener("submit",async event=>{
     uploadStatus.textContent="Upload complete. Your recording is now in your private library.";
     await loadLibrary();
   }catch(error){uploadStatus.textContent=error.message||"Upload failed. Please try again."}
-  finally{uploadButton.disabled=false}
+  finally{const selected=mediaFileInput?.files?.[0];uploadButton.disabled=!!selected&&(latestAvailableBytes===null||selected.size>latestAvailableBytes)}
 });
