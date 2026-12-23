@@ -128,10 +128,10 @@ Not completed by this deployment:
 
 ## 9. Admin financial cost guard
 
-- Dedicated authenticated Admin Portal page: **Financial cost guard**.
-- Migration `0039_admin_financial_cost_guard.sql` adds the monthly expense/revenue ledger, month-end reconciliation status, and editable guard assumptions.
-- Monthly report includes livestream payment-event receipts, manual revenue/expense/adjustment entries, estimated Mux input + RealtimeKit export/host-participant usage, estimated Stripe processing fees, net result, net margin, and a 30-minute livestream cushion estimate.
-- Default livestream unit assumptions: $2.50 per 30 minutes; Mux input 2.5 cents/minute; RealtimeKit export 1 cent/minute; host participant 0.2 cents/minute; Mux delivery 0.08 cents/viewer-minute; Stripe 2.9% + $0.30 per successful charge. The unit cushion includes one viewer. Estimated provider subtotal in monthly reports excludes actual audience delivery because viewer-minutes are not captured in the broadcast database.
-- Manual ledger categories cover Mux, RealtimeKit, R2, Workers, D1, email, Stripe, taxes, refunds, support and other items. Non-livestream revenue (including hosted-storage receipts) must be entered from reconciled Stripe reports.
-- **Not a verified live financial feed:** external provider invoices, shared Cloudflare account costs, audience delivery, hosted-storage invoice revenue, tax/refund/dispute costs and other unmeasured costs require monthly reconciliation entries. A month is marked provisional until an admin confirms external invoice reconciliation; confirmation is an attestation, not an audit.
-- Production billing and hosted uploads are unaffected and remain gated by existing release requirements.
+- Dedicated authenticated Admin Portal page: **Financial cost guard & monthly actuals**.
+- Migration `0039_admin_financial_cost_guard.sql` adds the monthly expense/revenue ledger, month-end reconciliation status, and initially seeded provider pricing assumptions. Pricing assumptions are not used in the actuals dashboard.
+- **Default reporting is actuals only** for the selected current or past month: successful livestream payment events less recorded refunds, manually entered actual receipts, actual invoice/statement expenses, and actual adjustments. Future months are rejected.
+- Actuals-only net result = recorded actual revenue + actual adjustments − recorded actual expenses. No provider estimates, assumed Stripe fees, future usage projections, theoretical session cushion, or budget allocations enter the bottom line or actuals CSV.
+- Actual Stripe processing fees and Mux, RealtimeKit, R2, Workers, D1, email, taxes, refunds, support and other charges must be entered from actual statements/invoices until verified automatic feeds exist. Missing actual cost categories appear as reconciliation warnings and are excluded from recorded net rather than estimated.
+- Historical-data-based forecasting may be built later as a separate clearly labelled feature; forecast calculations must never feed actuals totals or actuals exports.
+- Month-end confirmation is an admin attestation, not an audit. Production billing and hosted uploads are unaffected and remain gated by existing release requirements.
