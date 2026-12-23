@@ -43,13 +43,13 @@ async function submit(mock, decision, sendEmail = async () => true) {
   });
 }
 
-test("admin approval grants exactly 2 GiB and sends the account a decision email", async () => {
+test("admin approval grants exactly 2 GB and sends the account a decision email", async () => {
   const mock = makeEnv();
   let emailArgs;
   const response = await submit(mock, "approved", async (...args) => { emailArgs = args; return true; });
   const result = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(result.grantBytes, 2147483648);
+  assert.equal(result.grantBytes, 2000000000);
   assert.equal(result.status, "approved");
   assert.equal(emailArgs[1], "tester@example.com");
   assert.ok(mock.calls.batch[0].some(sql => sql.includes("INSERT INTO media_storage_grants")));
