@@ -326,15 +326,9 @@ export async function handleHostedStorageSubscriptionRoute({
         message: "The new allocation will take effect after the next monthly invoice is paid; no immediate prorated charge is requested."
       });
     } catch {
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE media_storage_subscriptions SET pending_storage_blocks=NULL,pending_allocated_bytes=NULL," +
-          "pending_unit_amount_cents=NULL,pending_consent_id=NULL,pending_effective_at=NULL,updated_at=? WHERE id=? AND account_id=? AND pending_consent_id=?"
-        ).bind(nowIso, existing.id, account.id, consentId),
-        env.DB.prepare("UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL")
-          .bind(nowIso, consentId, account.id)
-      ]);
-      return json({ error: "Stripe could not confirm the storage increase. The existing paid allocation remains unchanged." }, 502);
+      return json({
+        error: "Stripe's response to the storage increase could not be confirmed. We left the request pending and did not increase your usable quota. Please contact the administrator before retrying so the Stripe subscription can be reconciled safely."
+      }, 503);
     }
   }
 
