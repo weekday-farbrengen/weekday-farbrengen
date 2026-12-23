@@ -1,7 +1,7 @@
 import { SESSION_COOKIE_NAME, hashOpaqueToken } from "./media/foundation.js";
 
 const STATE_COOKIE = "__Host-wf_youtube_oauth_state";
-const CONSENT_VERSION = "2026-12-23-v1";
+const CONSENT_VERSION = "2026-12-23-v2";
 const YOUTUBE_SCOPES = [
   "https://www.googleapis.com/auth/youtube.upload",
   "https://www.googleapis.com/auth/youtube.force-ssl"
@@ -230,7 +230,9 @@ async function requestPublication({ request, env, json, notifyAdmin = async () =
   const playlistTitleInput = String(data.playlistTitle || "").trim();
   if (!title || title.length > 100 || /[\u0000-\u001f\u007f]/.test(title)) return json({ error: "Video title must be 1–100 characters." }, 400);
   if (description.length > 5000) return json({ error: "Description must be 5,000 characters or fewer." }, 400);
-  if (data.confirmPublicCopy !== true) return json({ error: "Confirm that the YouTube copy will be public and remains separate from the hosted recording." }, 400);
+  if (data.confirmPublicCopy !== true || data.confirmRights !== true) {
+    return json({ error: "Confirm that you have the rights or permission to publish this recording publicly and understand the YouTube copy is separate from the hosted recording." }, 400);
+  }
   const existingPlaylist = await env.DB.prepare("SELECT title FROM youtube_user_playlists WHERE account_id=?").bind(account.id).first();
   const playlistTitle = existingPlaylist?.title || playlistTitleInput;
   if (!playlistTitle || playlistTitle.length < 3 || playlistTitle.length > 100) {
