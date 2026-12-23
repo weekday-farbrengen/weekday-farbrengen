@@ -487,6 +487,35 @@ async function streamMediaItem({ request, env, json }) {
 }
 
 
+const PUBLIC_MEDIA_VIEW_COOKIE = "wf_public_media_viewer";
+
+function createPublicMediaViewerToken() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), byte =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+async function recordPublicMediaView({ request, env, mediaItemId, nowIso }) {
+  // Count one successful GET per recording per browser cookie. Range requests
+  // and refreshes share the same opaque cookie; no IP address or fingerprint
+  // is collected or stored.
+  let viewerToken = readCookie(request, PUBLIC_MEDIA_VIEW_COOKIE);
+  const needsCookie = !/^[a-f0-9]{64}$/i.test(viewerToken);
+  if (needsCookie) viewerToken = createPublicMediaViewerToken();
+  const viewerHash = await hashOpaqueToken(viewerToken);
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO media_public_views(id,media_item_id,viewer_hash,created_at) VALUES(?,?,?,?)"
+    ).bind(crypto.randomUUID(), mediaItemId, viewerHash, nowIso),
+    env.DB.prepare(
+      "UPDATE media_items SET public_view_count=public_view_count+1,updated_at=? " +
+      "WHERE id=? AND visibility='public' AND status='ready' AND changes()=1"
+    ).bind(nowIso, mediaItemId)
+  ]);
+  return needsCookie ? PUBLIC_MEDIA_VIEW_COOKIE + "=" + viewerToken +
+    "; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Lax" : null;
+}
+
 async function streamPublicMediaItem({ request, env, json }) {
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
     return json({ error: "Hosted media is not enabled yet." }, 503);
@@ -521,6 +550,17 @@ async function streamPublicMediaItem({ request, env, json }) {
     throw error;
   }
   if (!object) return json({ error: "The public recording is unavailable." }, 404);
+  let viewerCookie = null;
+  if (request.method === "GET") {
+    try {
+      viewerCookie = await recordPublicMediaView({
+        request, env, mediaItemId: id, nowIso: new Date().toISOString()
+      });
+    } catch (error) {
+      // A counting failure must never make an otherwise public recording unavailable.
+      console.warn("Could not record public media view", id, String(error?.message || "view counter error").slice(0, 120));
+    }
+  }
   const download = new URL(request.url).searchParams.get("download") === "1";
   const safeName = item.display_name.replace(/[\u0000-\u001f\u007f"\\]/g, "_").slice(0, 180) || "recording";
   const range = object.range;
@@ -535,6 +575,7 @@ async function streamPublicMediaItem({ request, env, json }) {
     "Accept-Ranges": "bytes"
   });
   if (object.httpEtag) headers.set("ETag", object.httpEtag);
+  if (viewerCookie) headers.set("Set-Cookie", viewerCookie);
   if (isPartial) {
     headers.set("Content-Range", "bytes " + range.offset + "-" + (range.offset + range.length - 1) + "/" + object.size);
   }
