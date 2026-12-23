@@ -1,11 +1,13 @@
 # Hosted Recording & Media Storage — Architecture Decision
 
-**Status (reconciled 2026-12-23):** This document records the intended architecture and current implementation boundaries. Hosted-media account, library, quota, multipart upload, recovery, cancellation, public view-count, and YouTube-publishing code has been merged. This does **not** mean hosted uploads or YouTube publishing are enabled in Production. Production `MEDIA_UPLOADS_ENABLED` remains off; Google credentials/channel connection are absent; real Cloudflare, payment, provider, and device acceptance tests remain outstanding.
+**Status (reconciled 2026-12-23):** This document records the intended architecture and current implementation boundaries. Hosted-media account, library, quota, multipart upload, recovery, cancellation, public view-count, YouTube-publishing, hosted-storage subscription billing, and protected 90-day archive lifecycle code has been merged and deployed. PR #49 added the separate hosted-storage subscription system and archive lifecycle. This does **not** mean hosted uploads, hosted-storage billing, or YouTube publishing are enabled in Production. Production `MEDIA_UPLOADS_ENABLED` remains off; Google credentials/channel connection are absent; real Cloudflare, payment, provider, and device acceptance tests remain outstanding.
 
 ### Current implementation snapshot
 
 - Account-scoped hosted-media library and passwordless access flow are implemented in code.
 - Accounts that are not on a paid hosted-storage plan receive an included 2 GB allowance (2,000,000,000 bytes). Approved additions are separate 2 GB grants. If an account subscribes to paid hosted storage, its monthly charge covers the **entire allocated storage amount starting with the first 2 GB**; the first 2 GB is not free within a paid plan. Account quota is separate from the per-file upload ceiling.
+- Hosted-storage billing is implemented separately from livestream billing: its own customer/subscription, price configuration, consent, webhook-idempotency, payment-failure, cancellation, and archive records. The code requires a dedicated monthly Stripe Price, webhook signing secret, and restricted Billing Portal configuration; these have not been configured, and no hosted-storage charge has been activated.
+- Cancellation enters a fail-closed pending state, pauses new uploads, and starts the 90-day grace only after Stripe confirms cancellation. Day 88–90 archive copying, streaming SHA-256 verification, and guarded active-copy removal are implemented, but real R2 archive/restore/delete drills and the final archive-retention policy remain outstanding.
 - Multipart uploads support files up to 10 GB (decimal), using bounded 32 MiB parts and a maximum of 299 parts. The full selected file size is checked and reserved against available account storage before multipart creation; over-quota uploads are blocked before they start.
 - Upload integrity uses server-verified per-part SHA-256 manifests. Completion does not trust client-supplied ETags as proof of content integrity.
 - Interrupted uploads can be recovered and resumed using verified saved-part hashes. Cancellation is durable and race-safe; a cancellation reservation continues counting against quota until R2 cleanup is confirmed.
@@ -137,8 +139,8 @@ Add foreign keys and indexes for account/status/expiry lookups. Use migrations o
 4. **Upload intents, full-size quota reservations, multipart completion, checksums, recovery, cancellation, and cleanup — implementation merged; real R2/large-file/mobile acceptance remains pending.**
 5. **Private library/playback/download and explicit public sharing — implementation merged; browser and account-isolation acceptance remains pending.**
 6. **Admin-approved 2 GB grants and quota UX — implementation merged; real quota/reconciliation acceptance remains pending.**
-7. **Billing — livestream Stripe code exists, but test payments and webhook delivery remain unverified. Hosted-media subscription billing, customer consent/pricing, and payment-failure reconciliation must not be described as accepted until separately implemented and tested.**
-8. **Cancellation notices and 90-day grace / Day 88–90 archive lifecycle — outstanding.** Do not schedule deletion until archive restore and verification drills pass.
+7. **Billing — hosted-storage subscription code is implemented and deployed separately from livestream billing in PR #49.** Stripe Price ID, webhook secret, and dedicated restricted Billing Portal configuration are not set up; no test payments or webhook deliveries have been performed.
+8. **Cancellation notices and 90-day grace / Day 88–90 archive lifecycle — code implemented and deployed in PR #49; operational acceptance remains outstanding.** Complete R2 archive/restore/delete drills and set the archive retention policy before enabling.
 9. **Monitoring and operational runbooks — partial; maintain the separate operations/environment inventory and complete alerting/reconciliation procedures.**
 10. **Production hosted mode — disabled.** Do not enable without passing all release gates and receiving explicit approval.
 
