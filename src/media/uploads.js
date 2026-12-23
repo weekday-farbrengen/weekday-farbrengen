@@ -90,7 +90,7 @@ async function createUploadIntent({ request, env, json }) {
     "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>?),0)) " +
     "AND NOT EXISTS(SELECT 1 FROM media_upload_reservations WHERE account_id=? AND idempotency_key=?)"
   ).bind(itemId, account.id, objectKey, input.displayName, input.contentType, input.sha256, nowIso, nowIso,
-    input.sizeBytes, account.id, nowIso, account.id, account.id, nowIso, account.id, nowIso, account.id, account.id, input.idempotencyKey);
+    input.sizeBytes, account.id, nowIso, account.id, account.id, account.id, nowIso, account.id, nowIso, account.id, input.idempotencyKey);
   const insertReservation = env.DB.prepare(
     "INSERT INTO media_upload_reservations(id,account_id,media_item_id,idempotency_key,reserved_bytes,status,expires_at,created_at,updated_at) " +
     "SELECT ?,?,?,?,?,'active',?,?,? WHERE changes()=1"
@@ -425,7 +425,7 @@ async function listMediaItems({ request, env, json }) {
     "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL))),0) + " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>?),0) AS reserved_bytes"
-  ).bind(account.id, nowIso, account.id, account.id, nowIso, account.id, nowIso).first();
+  ).bind(account.id, nowIso, account.id, account.id, account.id, nowIso, account.id, nowIso).first();
   const totalBytes = Number(quota?.quota_bytes || 2000000000);
   const usedBytes = Number(quota?.used_bytes || 0);
   const reservedBytes = Number(quota?.reserved_bytes || 0);
