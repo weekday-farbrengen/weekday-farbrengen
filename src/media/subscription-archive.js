@@ -3,6 +3,7 @@ import { StreamingSha256 } from "./sha256-stream.js";
 
 const MAX_OBJECTS_PER_RUN = 8;
 const MAX_VERIFY_PARTS_PER_RUN = 4;
+const MAX_VERIFY_FULL_CHUNKS_PER_RUN = 1;
 const VERIFY_CHUNK_BYTES = 32 * 1024 * 1024;
 const ARCHIVE_PREFIX = "archives/hosted-media";
 
@@ -212,7 +213,7 @@ async function verifyFullFile(env, row, item) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > item.size_bytes ||
       hasher.bytesHashed !== BigInt(offset)) return "failed";
   let chunks = 0;
-  while (offset < item.size_bytes && chunks < MAX_VERIFY_PARTS_PER_RUN) {
+  while (offset < item.size_bytes && chunks < MAX_VERIFY_FULL_CHUNKS_PER_RUN) {
     const length = Math.min(VERIFY_CHUNK_BYTES, item.size_bytes - offset);
     const object = await env.MEDIA_BUCKET.get(row.archive_object_key, { range: { offset, length } });
     if (!object) return "failed";
