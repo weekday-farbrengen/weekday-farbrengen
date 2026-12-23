@@ -33,7 +33,7 @@ async function getReport(db,month){
  const costs=actualExpenses+estimatedCosts;
  const net=revenue+adjustments-costs;
  const margin=revenue>0?(net/revenue)*100:null;
- const cushionPer30=250-(30*(guard.mux_live_input_cents_per_minute+guard.realtimekit_export_cents_per_minute+guard.realtimekit_participant_cents_per_minute)+250*guard.stripe_percent_fee/100+guard.stripe_fixed_fee_cents_per_charge);
+ const cushionPer30=250-(30*(guard.mux_live_input_cents_per_minute+guard.realtimekit_export_cents_per_minute+guard.realtimekit_participant_cents_per_minute+guard.mux_delivery_cents_per_viewer_minute)+250*guard.stripe_percent_fee/100+guard.stripe_fixed_fee_cents_per_charge);
  const warnings=[];
  if(!status?.external_costs_confirmed)warnings.push('External provider and platform invoices have not been confirmed for this month.');
  if(Number(broadcastResult?.saved_recordings||0)>0&&!entries.some(x=>['r2','other'].includes(x.category)))warnings.push('Recording storage/operations costs may be missing.');
