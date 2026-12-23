@@ -81,8 +81,8 @@ const quotaLabel=document.getElementById("media-quota");
 const storageRequestForm=document.getElementById("media-storage-request-form");
 const storageRequestButton=document.getElementById("media-storage-request-button");
 const storageRequestStatus=document.getElementById("media-storage-request-status");
-const MAX_UPLOAD_BYTES=100*1024*1024;
-const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";return (value/(1024*1024)).toFixed(1)+" MB"};
+const MAX_UPLOAD_BYTES=10*1000**3;
+const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";if(value<1024**3)return (value/(1024*1024)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
 function mediaApi(path,options={}){return api(path,options)}
 function mediaElement(item){
   const card=document.createElement("article");

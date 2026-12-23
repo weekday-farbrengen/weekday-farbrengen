@@ -398,26 +398,31 @@ export async function handleMediaUploadRoute(context) {
   if (/^\/api\/media\/public\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && ["GET", "HEAD"].includes(request.method)) return streamPublicMediaItem(context);
   if (url.pathname === "/api/media/uploads/intents" && request.method === "POST") return createUploadIntent(context);
   if (url.pathname === "/api/media/uploads/complete" && request.method === "POST") return completeUpload(context);
+  if (/^\\/api\\/media\\/uploads\\/[0-9a-f-]{36}\\/parts\\/\\d+$/i.test(url.pathname) && request.method === "PUT") return uploadMediaPart(context);
   return null;
 }
 
-/** Expire abandoned upload reservations and remove only their incomplete objects. */
+/** Expire abandoned upload reservations and abort their incomplete R2 multipart uploads. */
 export async function purgeExpiredUploadReservations(env) {
   if (!env.MEDIA_BUCKET) return 0;
   const nowIso = new Date().toISOString();
   const { results = [] } = await env.DB.prepare(
-    "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,i.object_key FROM media_upload_reservations r " +
+    "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,r.multipart_upload_id,i.object_key FROM media_upload_reservations r " +
     "JOIN media_items i ON i.id=r.media_item_id AND i.account_id=r.account_id " +
     "WHERE r.status='active' AND r.expires_at<=? AND i.status='uploading' ORDER BY r.expires_at LIMIT 100"
   ).bind(nowIso).all();
   for (const row of results) {
-    if (env.MEDIA_BUCKET) {
-      if (row.multipart_upload_id) {
-        try { await env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id).abort(); }
-        catch (error) { console.error("Could not abort expired multipart upload", row.media_item_id, String(error?.message || "abort error").slice(0, 160)); continue; }
+    if (row.multipart_upload_id) {
+      try { await env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id).abort(); }
+      catch (error) {
+        console.error("Could not abort expired multipart upload", row.media_item_id, String(error?.message || "abort error").slice(0, 160));
+        continue;
       }
-      try { await env.MEDIA_BUCKET.delete(row.object_key);
-      catch (error) { console.error("Could not remove expired incomplete media object", row.media_item_id, String(error?.message || "storage error").slice(0, 160)); continue; }
+    }
+    try { await env.MEDIA_BUCKET.delete(row.object_key); }
+    catch (error) {
+      console.error("Could not remove expired incomplete media object", row.media_item_id, String(error?.message || "storage error").slice(0, 160));
+      continue;
     }
     await env.DB.batch([
       env.DB.prepare("UPDATE media_upload_reservations SET status='expired',updated_at=? WHERE id=? AND status='active' AND expires_at<=?")
