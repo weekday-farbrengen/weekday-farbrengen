@@ -113,7 +113,7 @@ async function createUploadIntent({ request, env, json }) {
       try {
         await env.DB.prepare(
           "UPDATE media_upload_reservations SET multipart_upload_id=COALESCE(multipart_upload_id,?),updated_at=? " +
-          "WHERE id=? AND status IN ('active','canceling')"
+          "WHERE id=? AND status='active'"
         ).bind(multipart.uploadId, failedAt, reservationId).run();
       } catch {}
       try { await multipart.abort(); abortConfirmed = true; }
@@ -284,16 +284,16 @@ async function cleanupCancelingUpload(env, row, nowIso) {
       return false;
     }
   }
-  const finalStatus = row.expires_at <= nowIso ? "expired" : "canceled";
+  const finalStatus = row.expires_at <= nowIso ? "expired" : "cancelled";
   const action = finalStatus === "expired" ? "upload.reservation.expired" : "upload.canceled";
   const actorType = finalStatus === "expired" ? "system" : "account";
   const results = await env.DB.batch([
     env.DB.prepare(
       "UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading' " +
-      "AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='canceling')"
+      "AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NOT NULL)"
     ).bind(nowIso, row.media_item_id, row.account_id, row.reservation_id, row.account_id),
     env.DB.prepare(
-      "UPDATE media_upload_reservations SET status=?,updated_at=? WHERE id=? AND account_id=? AND status='canceling' " +
+      "UPDATE media_upload_reservations SET status=?,updated_at=? WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NOT NULL " +
       "AND EXISTS(SELECT 1 FROM media_items WHERE id=? AND account_id=? AND status='quarantined')"
     ).bind(finalStatus, nowIso, row.reservation_id, row.account_id, row.media_item_id, row.account_id),
     env.DB.prepare(
@@ -302,7 +302,7 @@ async function cleanupCancelingUpload(env, row, nowIso) {
     ).bind(crypto.randomUUID(), row.account_id, actorType, action, row.media_item_id, nowIso),
     env.DB.prepare(
       "DELETE FROM media_upload_parts WHERE reservation_id=? AND EXISTS(" +
-      "SELECT 1 FROM media_upload_reservations WHERE id=? AND status IN ('canceled','expired'))"
+      "SELECT 1 FROM media_upload_reservations WHERE id=? AND status IN ('cancelled','expired'))"
     ).bind(row.reservation_id, row.reservation_id)
   ]);
   return results?.[1]?.meta?.changes === 1;
@@ -315,9 +315,9 @@ async function cancelUpload({ request, env, json }) {
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
   const mediaItemId = new URL(request.url).pathname.split("/")[4];
   if (!/^[0-9a-f-]{36}$/i.test(mediaItemId || "")) return json({ error: "Invalid upload cancellation request." }, 400);
-  const row = await env.DB.prepare(
+  let row = await env.DB.prepare(
     "SELECT i.id AS media_item_id,i.object_key,i.status AS item_status,r.id AS reservation_id," +
-    "r.status AS reservation_status,r.expires_at,r.multipart_upload_id " +
+    "r.status AS reservation_status,r.cancel_requested_at,r.expires_at,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
     "WHERE i.id=? AND i.account_id=?"
   ).bind(mediaItemId, account.id).first();
@@ -325,28 +325,35 @@ async function cancelUpload({ request, env, json }) {
   if (row.item_status === "ready" && row.reservation_status === "completed") {
     return json({ error: "This recording has already completed and cannot be canceled as an upload." }, 409);
   }
-  if (["canceled", "expired", "failed"].includes(row.reservation_status)) {
-    return json({ ok: true, status: row.reservation_status, alreadyCanceled: true }, 200);
+  if (["cancelled", "expired", "failed"].includes(row.reservation_status)) {
+    return json({ ok: true, status: row.cancel_requested_at ? "canceling" : row.reservation_status, alreadyCanceled: true }, 200);
   }
-  if (!["uploading", "quarantined"].includes(row.item_status) ||
-      (row.item_status === "quarantined" && row.reservation_status !== "canceling") ||
-      !["active", "canceling"].includes(row.reservation_status)) {
+  if (row.reservation_status !== "active" ||
+      !["uploading", "quarantined"].includes(row.item_status) ||
+      (row.item_status === "quarantined" && !row.cancel_requested_at)) {
     return json({ error: "This upload cannot be canceled in its current state." }, 409);
   }
-  if (row.reservation_status === "active" && row.item_status === "uploading") {
+  if (!row.cancel_requested_at) {
     const claimed = await env.DB.prepare(
-      "UPDATE media_upload_reservations SET status='canceling',updated_at=? WHERE id=? AND account_id=? AND status='active' " +
+      "UPDATE media_upload_reservations SET cancel_requested_at=?,updated_at=? WHERE id=? AND account_id=? " +
+      "AND status='active' AND cancel_requested_at IS NULL " +
       "AND EXISTS(SELECT 1 FROM media_items WHERE id=? AND account_id=? AND status='uploading')"
-    ).bind(nowIso, row.reservation_id, account.id, mediaItemId, account.id).run();
+    ).bind(nowIso, nowIso, row.reservation_id, account.id, mediaItemId, account.id).run();
     if (claimed?.meta?.changes !== 1) {
       const current = await env.DB.prepare(
-        "SELECT i.status AS item_status,r.status AS reservation_status FROM media_items i " +
-        "JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id WHERE i.id=? AND i.account_id=?"
+        "SELECT i.status AS item_status,r.status AS reservation_status,r.cancel_requested_at " +
+        "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
+        "WHERE i.id=? AND i.account_id=?"
       ).bind(mediaItemId, account.id).first();
       if (current?.item_status === "ready" && current?.reservation_status === "completed") {
         return json({ error: "This recording has already completed and cannot be canceled as an upload." }, 409);
       }
-      if (current?.reservation_status !== "canceling") return json({ error: "The upload changed state. Refresh and try again." }, 409);
+      if (current?.reservation_status !== "active" || !current?.cancel_requested_at) {
+        return json({ error: "The upload changed state. Refresh and try again." }, 409);
+      }
+      row = { ...row, cancel_requested_at: current.cancel_requested_at, item_status: current.item_status };
+    } else {
+      row = { ...row, cancel_requested_at: nowIso };
     }
   }
   const cleaned = await cleanupCancelingUpload(env, row, nowIso);
@@ -355,7 +362,7 @@ async function cancelUpload({ request, env, json }) {
     status: "canceling",
     error: "Cancellation has started, but storage has not yet confirmed cleanup. Your reserved space remains protected; you can retry cancellation later."
   }, 202);
-  return json({ ok: true, status: row.expires_at <= nowIso ? "expired" : "canceled" }, 200);
+  return json({ ok: true, status: row.expires_at <= nowIso ? "expired" : "cancelled" }, 200);
 }
 
 async function listActiveUploads({ request, env, json }) {
@@ -364,10 +371,10 @@ async function listActiveUploads({ request, env, json }) {
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
   const { results = [] } = await env.DB.prepare(
-    "SELECT i.id AS media_item_id,i.display_name,i.content_type,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.created_at,r.status AS reservation_status " +
+    "SELECT i.id AS media_item_id,i.display_name,i.content_type,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.created_at,r.status AS reservation_status,r.cancel_requested_at " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
-    "WHERE i.account_id=? AND ((i.status='uploading' AND (r.status='canceling' OR (r.status='active' AND r.expires_at>?))) " +
-    "OR (i.status='quarantined' AND r.status='canceling')) " +
+    "WHERE i.account_id=? AND ((i.status='uploading' AND r.status='active' AND (r.expires_at>? OR r.cancel_requested_at IS NOT NULL)) " +
+    "OR (i.status='quarantined' AND r.status='active' AND r.cancel_requested_at IS NOT NULL)) " +
     "ORDER BY r.created_at DESC LIMIT 50"
   ).bind(account.id, nowIso).all();
   const uploads = [];
@@ -556,17 +563,18 @@ export async function purgeExpiredUploadReservations(env) {
   if (!env.MEDIA_BUCKET) return 0;
   const nowIso = new Date().toISOString();
   const { results = [] } = await env.DB.prepare(
-    "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,r.multipart_upload_id,r.status AS reservation_status,r.expires_at,i.object_key " +
+    "SELECT r.id AS reservation_id,r.account_id,r.media_item_id,r.multipart_upload_id,r.status AS reservation_status," +
+    "r.cancel_requested_at,r.expires_at,i.object_key " +
     "FROM media_upload_reservations r JOIN media_items i ON i.id=r.media_item_id AND i.account_id=r.account_id " +
-    "WHERE ((r.status='active' AND r.expires_at<=? AND i.status='uploading') " +
-    "OR (r.status='canceling' AND i.status IN ('uploading','quarantined'))) " +
-    "ORDER BY r.expires_at LIMIT 100"
+    "WHERE (r.status='active' AND (r.expires_at<=? OR r.cancel_requested_at IS NOT NULL)) " +
+    "AND i.status IN ('uploading','quarantined') ORDER BY r.expires_at LIMIT 100"
   ).bind(nowIso).all();
   for (const row of results) {
-    if (row.reservation_status === "active") {
+    if (!row.cancel_requested_at) {
       const claimed = await env.DB.prepare(
-        "UPDATE media_upload_reservations SET status='canceling',updated_at=? WHERE id=? AND status='active' AND expires_at<=?"
-      ).bind(nowIso, row.reservation_id, nowIso).run();
+        "UPDATE media_upload_reservations SET cancel_requested_at=?,updated_at=? WHERE id=? AND status='active' " +
+        "AND cancel_requested_at IS NULL AND expires_at<=?"
+      ).bind(nowIso, nowIso, row.reservation_id, nowIso).run();
       if (claimed?.meta?.changes !== 1) continue;
     }
     await cleanupCancelingUpload(env, row, nowIso);
