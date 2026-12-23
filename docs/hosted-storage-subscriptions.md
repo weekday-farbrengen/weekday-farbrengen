@@ -93,7 +93,7 @@ Cloudflare's published Workers Paid plan has a $5/month account minimum and incl
 
 ## Proposed public price (not yet configured)
 
-The proposed starting rate remains **$2.99 per 2 GB per month**. It is a proposal, not an activated Stripe Price. The recurring amount must be disclosed and affirmatively accepted before Checkout. The 10% requirement is a minimum gross margin after attributable costs, not a 10% markup; use:
+The implementation rejects a configured Stripe Price below **$0.40 per 2 GB per month**, a conservative floor calculated from 4 cents of R2 storage, the 30-cent card fee, 3.6% combined Stripe percentage fees, and a 10% gross margin. This guard covers known direct costs only; shared overhead is additional. The proposed starting rate remains **$2.99 per 2 GB per month**. It is a proposal, not an activated Stripe Price. The recurring amount must be disclosed and affirmatively accepted before Checkout. The 10% requirement is a minimum gross margin after attributable costs, not a 10% markup; use:
 
 `customer price = attributable cost / 0.90`
 
