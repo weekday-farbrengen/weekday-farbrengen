@@ -41,10 +41,10 @@ The Worker now contains passwordless-session-gated multipart upload routes:
 
 ### Large-upload constraints
 - Maximum single-file size: 10 GB (decimal).
-- Part size: 32 MiB. This keeps each incoming Worker request below Cloudflare Free/Pro's documented 100 MB request-body limit.
+- Part size: 32 MiB. This keeps each incoming Worker request below Cloudflare's 100 MB request-body limit. Part requests use a dedicated per-IP limit of 400/minute and bypass the lower general API edge limit so one valid 10 GB upload is not cut off.
 - Upload reservations last 12 hours. The page must remain open during the current upload; cross-session resume is not yet implemented.
 - The per-file ceiling does not increase account storage. The 2 GiB base quota and admin-approved 2 GiB grants remain independently enforced.
-- Server-side SHA-256 verification reads the completed R2 object once more; include that additional read in cost and performance testing.
+- Server-side SHA-256 verification reads the completed R2 object once more. A 10 GB hash can exceed the Workers Free 10 ms CPU allowance; do not enable this ceiling on Workers Free. Verify the account is on Workers Paid and configure an adequate CPU limit (up to 300,000 ms) before Staging tests. Add that CPU-limit setting only after the account plan is confirmed.
 - Do not enable hosted uploads until the migration, Worker routes, cleanup, and browser tests pass.
 
 ## Admin-reviewed storage increments
