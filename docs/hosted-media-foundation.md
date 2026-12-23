@@ -7,7 +7,7 @@ This stage adds independently testable primitives only:
 - Email normalization for account lookup.
 - Cryptographically random 256-bit opaque tokens and SHA-256 token hashing. Persist only hashes, never bearer tokens.
 - Secure host-only session cookie construction and clearing.
-- Permanent 2 GiB included allowance plus active approved storage grants.
+- Included 2 GB base allowance plus active approved storage grants; paid storage subscriptions are priced from the first 2 GB.
 - Quota accounting that includes committed bytes and active upload reservations.
 - A fail-closed upload reservation decision helper.
 
