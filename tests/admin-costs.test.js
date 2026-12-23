@@ -6,7 +6,7 @@ function database(){
  return {
   prepare(sql){
    return {bind(...args){this.args=args;return this},async all(){return {results:[]}},async first(){
-    if(sql.includes('live_broadcast_payment_events'))return {net_cents:250,successful_charges:1};
+    if(sql.includes('live_broadcast_payment_events'))return {gross_cents:250,successful_charges:1};
     if(sql.includes('FROM live_broadcasts'))return {live_minutes:30,broadcasts:1,saved_recordings:0};
     if(sql.includes('admin_cost_month_status'))return null;
     return null;
