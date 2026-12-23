@@ -125,3 +125,13 @@ Not completed by this deployment:
 8. Explicit approval to enable Production hosted uploads and billing.
 
 **Operational rule:** a successful GitHub deployment is not proof that Cloudflare feature behavior, Stripe billing, media playback, or device compatibility has been tested. Update this inventory after every environment, resource, migration, secret-name, deployment, or release-gate change.
+
+## 9. Admin financial cost guard
+
+- Dedicated authenticated Admin Portal page: **Financial cost guard & monthly actuals**.
+- Migration `0039_admin_financial_cost_guard.sql` adds the monthly expense/revenue ledger, month-end reconciliation status, and initially seeded provider pricing assumptions. Pricing assumptions are not used in the actuals dashboard.
+- **Default reporting is actuals only** for the selected current or past month: successful livestream payment events less recorded refunds, manually entered actual receipts, actual invoice/statement expenses, and actual adjustments. Future months are rejected.
+- Actuals-only net result = recorded actual revenue + actual adjustments − recorded actual expenses. No provider estimates, assumed Stripe fees, future usage projections, theoretical session cushion, or budget allocations enter the bottom line or actuals CSV.
+- Actual Stripe processing fees and Mux, RealtimeKit, R2, Workers, D1, email, taxes, refunds, support and other charges must be entered from actual statements/invoices until verified automatic feeds exist. Missing actual cost categories appear as reconciliation warnings and are excluded from recorded net rather than estimated.
+- Historical-data-based forecasting may be built later as a separate clearly labelled feature; forecast calculations must never feed actuals totals or actuals exports.
+- Month-end confirmation is an admin attestation, not an audit. Production billing and hosted uploads are unaffected and remain gated by existing release requirements.
