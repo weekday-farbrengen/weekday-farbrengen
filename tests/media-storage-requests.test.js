@@ -59,7 +59,7 @@ test("storage requests fail closed when hosted media is disabled", async () => {
   assert.equal(mock.calls.sql.some(x => x.sql.includes("INSERT INTO media_storage_requests")), false);
 });
 
-test("a user can request exactly one admin-reviewed 2 GiB increment", async () => {
+test("a user can request exactly one admin-reviewed 2 GB increment", async () => {
   const mock = makeEnv();
   const notifications = [];
   const response = await handleMediaStorageRequestRoute({
@@ -69,10 +69,10 @@ test("a user can request exactly one admin-reviewed 2 GiB increment", async () =
   });
   assert.equal(response.status, 201);
   const result = await response.json();
-  assert.equal(result.request.requested_bytes, 2147483648);
+  assert.equal(result.request.requested_bytes, 2000000000);
   assert.equal(result.request.status, "pending");
   const insert = mock.calls.sql.find(x => x.sql.includes("INSERT OR IGNORE INTO media_storage_requests"));
-  assert.deepEqual(insert.values.slice(0, 3), [result.request.id, account.id, 2147483648]);
+  assert.deepEqual(insert.values.slice(0, 3), [result.request.id, account.id, 2000000000]);
   assert.equal(notifications.length, 1);
 });
 
