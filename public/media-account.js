@@ -172,7 +172,6 @@ uploadForm?.addEventListener("submit",async event=>{
     }
     uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";
     const intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
-    const parts=[];
     for(let partNumber=1;partNumber<=intent.partCount;partNumber++){
       const start=(partNumber-1)*intent.partSizeBytes,end=Math.min(file.size,start+intent.partSizeBytes),chunk=file.slice(start,end);
       let response=null,lastError=null;
@@ -188,10 +187,10 @@ uploadForm?.addEventListener("submit",async event=>{
         if(attempt<2)await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));
       }
       if(!response?.ok)throw lastError||new Error("Upload part failed. Please try again.");
-      parts.push((await response.json()).part);
+      await response.json();
     }
     uploadStatus.textContent="Verifying and assembling your recording…";
-    await mediaApi("/api/media/uploads/complete",{method:"POST",body:JSON.stringify({mediaItemId:intent.mediaItemId,parts})});
+    await mediaApi("/api/media/uploads/complete",{method:"POST",body:JSON.stringify({mediaItemId:intent.mediaItemId})});
     uploadForm.reset();
     uploadStatus.textContent="Upload complete. Your recording is now in your private library.";
     await loadLibrary();
