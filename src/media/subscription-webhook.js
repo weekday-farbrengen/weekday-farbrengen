@@ -18,7 +18,7 @@ async function findSubscription(env, stripeSubscriptionId, metadata = {}) {
   const localId = metadata?.hosted_storage_record_id;
   if (typeof localId === "string" && SAFE_ID.test(localId)) {
     const row = await env.DB.prepare(
-      "SELECT id,account_id,stripe_subscription_id,status,last_payment_status,grace_started_at,grace_until " +
+      "SELECT id,account_id,stripe_subscription_id,status,last_payment_status,pending_storage_blocks,pending_effective_at,grace_started_at,grace_until " +
       "FROM media_storage_subscriptions WHERE id=?"
     ).bind(localId).first();
     if (row && (!stripeSubscriptionId || !row.stripe_subscription_id || row.stripe_subscription_id === stripeSubscriptionId)) return row;
@@ -119,7 +119,11 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
     if (!row) return { ignored: true };
     const paid = event.type === "invoice.paid";
     const requiresAction = event.type === "invoice.payment_action_required";
-    const period = object.lines?.data?.[0]?.period || {};
+    const invoiceLine = (object.lines?.data || []).find(line => line.type === "subscription") || object.lines?.data?.[0];
+    const period = invoiceLine?.period || { start: object.period_start, end: object.period_end };
+    const periodStartIso = unixIso(period.start);
+    const applyPendingUpgrade = paid && Number(row.pending_storage_blocks) > 0 && row.pending_effective_at &&
+      periodStartIso && Date.parse(periodStartIso) >= Date.parse(row.pending_effective_at);
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?,last_invoice_id=?,last_payment_status=?," +
       "storage_blocks=CASE WHEN ?=1 AND pending_storage_blocks IS NOT NULL THEN pending_storage_blocks ELSE storage_blocks END," +
@@ -129,11 +133,14 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
       "pending_allocated_bytes=CASE WHEN ?=1 THEN NULL ELSE pending_allocated_bytes END," +
       "pending_unit_amount_cents=CASE WHEN ?=1 THEN NULL ELSE pending_unit_amount_cents END," +
       "pending_consent_id=CASE WHEN ?=1 THEN NULL ELSE pending_consent_id END," +
+      "pending_effective_at=CASE WHEN ?=1 THEN NULL ELSE pending_effective_at END," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
       "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
     ).bind(subscriptionId, paid ? "active" : "past_due", object.id || null, paid ? "paid" : requiresAction ? "requires_action" : "failed",
-      paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0,
-      unixIso(period.start), unixIso(period.end), nowIso, row.id, subscriptionId).run();
+      applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
+      applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
+      applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
+      periodStartIso, unixIso(period.end), nowIso, row.id, subscriptionId).run();
     if (paid) {
       await env.DB.prepare(
         "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
