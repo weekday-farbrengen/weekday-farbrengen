@@ -5,7 +5,7 @@
 ### Current implementation snapshot
 
 - Account-scoped hosted-media library and passwordless access flow are implemented in code.
-- The included storage allowance is 2 GiB per account; approved additions are separate 2 GiB grants. Account quota is separate from the per-file upload ceiling.
+- Accounts that are not on a paid hosted-storage plan receive an included 2 GB allowance (2,000,000,000 bytes). Approved additions are separate 2 GB grants. If an account subscribes to paid hosted storage, its monthly charge covers the **entire allocated storage amount starting with the first 2 GB**; the first 2 GB is not free within a paid plan. Account quota is separate from the per-file upload ceiling.
 - Multipart uploads support files up to 10 GB (decimal), using bounded 32 MiB parts and a maximum of 299 parts. The full selected file size is checked and reserved against available account storage before multipart creation; over-quota uploads are blocked before they start.
 - Upload integrity uses server-verified per-part SHA-256 manifests. Completion does not trust client-supplied ETags as proof of content integrity.
 - Interrupted uploads can be recovered and resumed using verified saved-part hashes. Cancellation is durable and race-safe; a cancellation reservation continues counting against quota until R2 cleanup is confirmed.
@@ -44,9 +44,10 @@ This avoids proxying large media files through the Worker and keeps authorizatio
 
 ## 4. Storage allowance and quota invariants
 
-- Every new eligible account receives **2 GiB of included storage permanently**, not a seven-day trial.
-- Additional capacity is granted only after explicit admin approval. Each approved increment is 2 GiB and is recorded as a separate grant with actor, timestamp, reason, and optional expiry.
-- Effective quota = included 2 GiB + active approved increments. Never infer quota from payment status alone.
+- Every new eligible account receives **2 GB (2,000,000,000 bytes) of included storage** while not subscribed to a paid hosted-storage plan; this is not a seven-day trial.
+- Additional capacity is granted only after explicit admin approval. Each approved increment is 2 GB (2,000,000,000 bytes) and is recorded as a separate grant with actor, timestamp, reason, and optional expiry.
+- Effective quota = included 2,000,000,000 bytes + active approved increments. Never infer quota from payment status alone.
+- **Paid-plan pricing rule:** when an account subscribes to paid hosted storage, charge monthly for its full allocated quota, including the initial 2 GB. Do not price the subscription as only the incremental storage above the first 2 GB. The account's total approved allocation determines the billable storage tier; disclose the total monthly price before affirmative auto-charge consent.
 - Count committed object bytes plus active upload reservations against quota. Reserve the declared maximum before issuing upload credentials to prevent parallel uploads from exceeding quota.
 - Reject an upload before it begins if the reservation would exceed the account's effective quota. Do not accept partial over-quota uploads.
 - On completion, verify object existence, actual size, allowed media type, and checksum before converting the reservation into committed usage. Release failed/expired reservations.
@@ -88,7 +89,7 @@ Initial supported formats should be limited to common audio/video containers and
 - Keep billing behind a provider adapter; do not bind the media data model to a payment vendor.
 - A subscription/payment provider must support signed webhooks, customer portal/cancellation, payment status, and idempotent event handling.
 - Before enabling auto-charge, obtain clear affirmative consent describing amount/frequency and how to cancel. Store consent version, timestamp, account, and payment-provider reference; never store card details.
-- Apply the requested **10% gross margin** to initial and recurring hosting costs. Pricing calculation must use customer price = attributable cost / 0.90 (not cost × 1.10, which is only a 10% markup). Show the final recurring amount before consent. Recalculate only through a disclosed price-change process.
+- Apply the requested **10% gross margin** to initial and recurring hosting costs. Pricing calculation must use customer price = attributable cost / 0.90 (not cost × 1.10, which is only a 10% markup). For paid hosted storage, the recurring price applies to the full allocated quota, beginning with the first 2 GB; no portion of the paid allocation is free. Show the final recurring amount and the full quota included before consent. Recalculate only through a disclosed price-change process.
 - Failed payment blocks new uploads and paid capacity increases. Existing downloads remain available during the grace period. Do not delete data because a webhook is delayed or missing; reconcile provider status before lifecycle actions.
 - Billing webhooks are signature-verified, idempotent, replay-safe, and logged without storing payment secrets.
 
@@ -135,7 +136,7 @@ Add foreign keys and indexes for account/status/expiry lookups. Use migrations o
 3. **Schema, passwordless auth, account ownership, and audit trail — implementation merged; real account-isolation acceptance remains pending.**
 4. **Upload intents, full-size quota reservations, multipart completion, checksums, recovery, cancellation, and cleanup — implementation merged; real R2/large-file/mobile acceptance remains pending.**
 5. **Private library/playback/download and explicit public sharing — implementation merged; browser and account-isolation acceptance remains pending.**
-6. **Admin-approved 2 GiB grants and quota UX — implementation merged; real quota/reconciliation acceptance remains pending.**
+6. **Admin-approved 2 GB grants and quota UX — implementation merged; real quota/reconciliation acceptance remains pending.**
 7. **Billing — livestream Stripe code exists, but test payments and webhook delivery remain unverified. Hosted-media subscription billing, customer consent/pricing, and payment-failure reconciliation must not be described as accepted until separately implemented and tested.**
 8. **Cancellation notices and 90-day grace / Day 88–90 archive lifecycle — outstanding.** Do not schedule deletion until archive restore and verification drills pass.
 9. **Monitoring and operational runbooks — partial; maintain the separate operations/environment inventory and complete alerting/reconciliation procedures.**
@@ -313,7 +314,7 @@ Scale: 1 = straightforward; 5 = difficult/high-risk.
 | RealtimeKit-to-Mux RTMP export | 3/5 | Server-side Mux stream creation, secure RTMP target configuration, live status and webhook handling |
 | RealtimeKit recording directly to R2 | 4/5 | S3-compatible credentials, private bucket path, object verification, retry/failure recovery, R2-to-library metadata import |
 | Mux viewer page and access control | 3/5 | HLS player, signed playback tokens, private/public policy, offline/reconnecting state, event status |
-| Quota, billing, and hosted library integration | 4/5 | Apply existing 2 GiB grants, reserve quota, verify actual object size, avoid double counting, keep account isolation |
+| Quota, billing, and hosted library integration | 4/5 | Apply existing 2 GB grants, reserve quota, verify actual object size, avoid double counting, keep account isolation |
 | Monitoring, cleanup, and support | 3/5 | Alerts, webhook retries, delete temporary Mux assets after verified archive, reconcile missing/failed recordings |
 
 ### Proof-of-concept sequence
