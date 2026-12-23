@@ -38,6 +38,38 @@ async function activeUploadsRemain(env, accountId, nowIso) {
   return Number(row?.count || 0) > 0;
 }
 
+async function sendLifecycleNotice(env, job, day, sendEmail, notifyAdmin, nowIso) {
+  const column = day === 88 ? "day88_notice_at" : day === 89 ? "day89_notice_at" : "day90_notice_at";
+  if (job[column]) return true;
+  if (!sendEmail) return false;
+  const account = await env.DB.prepare("SELECT email_normalized FROM media_accounts WHERE id=? AND status<>'closed'")
+    .bind(job.account_id).first();
+  if (!account?.email_normalized) {
+    if (notifyAdmin) await notifyAdmin(env, "hosted_storage_archive", "Hosted-storage notice could not be delivered",
+      "Archive job " + job.id + " has no deliverable account email. No active recording was deleted.");
+    return false;
+  }
+  const details = day === 88
+    ? "Your hosted-storage account is in its 90-day cancellation grace period. We are now creating a full-quality private archive copy of your retained recordings. Your active recordings remain available."
+    : day === 89
+      ? "The private archive copies have been created. We are now independently verifying their sizes and SHA-256 integrity evidence. No active recording will be deleted unless every archive object passes verification."
+      : "The 90-day grace period has ended. The archive has passed verification. We are now removing active copies; your library records will continue pointing to the verified archive copies.";
+  const sent = await sendEmail(env, account.email_normalized,
+    "Weekday Farbrengen hosted-storage archive notice — day " + day,
+    details + "\n\nGrace-period deadline: " + job.grace_until + "\n\nWeekday Farbrengen");
+  if (!sent) {
+    console.error("Hosted-storage archive notice failed", job.id, day);
+    if (notifyAdmin) {
+      try { await notifyAdmin(env, "hosted_storage_archive", "Hosted-storage archive notice failed",
+        "Archive job " + job.id + " could not deliver its day-" + day + " notice. No active recording was deleted."); } catch {}
+    }
+    return false;
+  }
+  await env.DB.prepare("UPDATE media_archive_jobs SET " + column + "=?,updated_at=? WHERE id=? AND " + column + " IS NULL")
+    .bind(nowIso, nowIso, job.id).run();
+  return true;
+}
+
 async function syncArchiveObjects(env, job, nowIso) {
   const { results: items = [] } = await env.DB.prepare(
     "SELECT id,object_key,size_bytes,sha256,checksum_type FROM media_items " +
@@ -200,6 +232,10 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
     await recordFailure(env, job, null, "not_all_archive_objects_verified", notifyAdmin);
     return false;
   }
+  const currentJob = await env.DB.prepare(
+    "SELECT status,day88_notice_at,day89_notice_at,day90_notice_at FROM media_archive_jobs WHERE id=?"
+  ).bind(job.id).first();
+  if (!currentJob?.day88_notice_at || !currentJob?.day89_notice_at || !currentJob?.day90_notice_at) return false;
   if (!mayDeleteActiveMedia({
     archiveObjectCount: total,
     verifiedArchiveObjectCount: verified,
@@ -245,7 +281,7 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
 }
 
 /** Copy on day 88, SHA-256 verify on day 89, and only then remove active copies on day 90. */
-export async function processHostedStorageArchiveJobs(env, { notifyAdmin, nowMs = Date.now() } = {}) {
+export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEmail, nowMs = Date.now() } = {}) {
   if (!env.MEDIA_BUCKET || !env.DB) return 0;
   const nowIso = new Date(nowMs).toISOString();
   const { results: jobs = [] } = await env.DB.prepare(
@@ -264,6 +300,7 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, nowMs 
     }
     if (await activeUploadsRemain(env, job.account_id, nowIso)) continue;
     const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
+    if (phase !== "grace" && !await sendLifecycleNotice(env, job, 88, sendEmail, notifyAdmin, nowIso)) continue;
     if (job.status === "scheduled" || job.status === "copying") {
       await syncArchiveObjects(env, job, nowIso);
       await copyPendingObjects(env, job, nowIso, notifyAdmin);
@@ -271,11 +308,17 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, nowMs 
       continue;
     }
     if (job.status === "verifying") {
-      await verifyCopiedObjects(env, job, nowIso, notifyAdmin);
+      const verified = await verifyCopiedObjects(env, job, nowIso, notifyAdmin);
+      if (verified && phase !== "day_88") {
+        await sendLifecycleNotice(env, job, 89, sendEmail, notifyAdmin, nowIso);
+      }
       processed++;
       continue;
     }
+    if (job.status === "verified" && phase !== "day_88" &&
+        !await sendLifecycleNotice(env, job, 89, sendEmail, notifyAdmin, nowIso)) continue;
     if ((job.status === "verified" || job.status === "deleting_active") && phase === "day_90") {
+      if (!await sendLifecycleNotice(env, job, 90, sendEmail, notifyAdmin, nowIso)) continue;
       await deleteActiveObjects(env, job, nowIso, notifyAdmin);
       processed++;
     }
