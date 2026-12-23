@@ -26,7 +26,7 @@ Checkout and upgrades are rejected unless `MEDIA_UPLOADS_ENABLED=true` in that e
 - Initial checkout requires explicit affirmative consent to the displayed full monthly total.
 - An admin-approved increment for a paid subscriber does not silently increase their bill or paid quota. The user must consent to the new full monthly amount. The Stripe quantity update uses no immediate proration; the larger paid allocation is applied only after the next monthly invoice is confirmed paid.
 - New uploads are blocked when an existing subscription is past due, unpaid, paused, or canceled. Existing recordings remain downloadable during the grace period.
-- Payment recovery uses the Stripe Billing Portal. Cancellation first enters a fail-closed `cancel_pending` state, pausing new uploads before calling Stripe. The same idempotency key permits a safe retry if the response is uncertain. Only Stripe-confirmed cancellation starts the 90-day grace period and customer notice; delayed webhooks cannot reopen uploads.
+- Payment recovery uses a dedicated Stripe Billing Portal configuration for payment-method updates and cancellation only. It requires `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`; subscription price/quantity changes must be disabled there so all storage increases continue through the Weekday Farbrengen consent flow. Cancellation first enters a fail-closed `cancel_pending` state, pausing new uploads before calling Stripe. The same idempotency key permits a safe retry if the response is uncertain. Only Stripe-confirmed cancellation starts the 90-day grace period and customer notice; delayed webhooks cannot reopen uploads.
 
 ## Webhook and lifecycle safety
 
