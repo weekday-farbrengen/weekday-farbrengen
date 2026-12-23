@@ -121,6 +121,54 @@ test("YouTube publication requests require explicit consent before creating a qu
   assert.equal(calls.some(call => call.batch), false);
 });
 
+test("a rights-confirmed owner request is queued for admin review without uploading", async () => {
+  const token = "d".repeat(64);
+  const calls = { batches: [], audit: 0, notifications: 0 };
+  const env = {
+    MEDIA_UPLOADS_ENABLED: "true", YOUTUBE_PUBLISHING_ENABLED: "true",
+    DB: {
+      prepare(sql) {
+        return {
+          async first() {
+            if (sql.includes("youtube_channel_connection")) return { id: "primary" };
+            return null;
+          },
+          bind(...args) {
+            return {
+              async first() {
+                if (sql.includes("media_sessions")) return { id: "account-1", email_normalized: "person@example.com" };
+                if (sql.includes("FROM media_items")) return {
+                  id: "12345678-1234-4234-8234-123456789abc",
+                  display_name: "Public farbrengen.mp4", content_type: "video/mp4", visibility: "public", status: "ready"
+                };
+                if (sql.includes("youtube_user_playlists")) return null;
+                return null;
+              },
+              async run() { if (sql.includes("media_audit_log")) calls.audit++; return { meta: { changes: 1 } }; }
+            };
+          }
+        };
+      },
+      async batch(statements) { calls.batches.push(statements); return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }]; }
+    }
+  };
+  const response = await handleYouTubeRoute({
+    request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "POST",
+      { Cookie: "__Host-wf_media_session=" + token },
+      { title: "Public farbrengen", description: "A learning farbrengen", playlistTitle: "My Farbrengen Recordings", confirmPublicCopy: true, confirmRights: true }),
+    env, json, body: async req => req.json(),
+    notifyAdmin: async () => { calls.notifications++; }
+  });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).status, "pending_review");
+  assert.equal(calls.batches.length, 1);
+  assert.equal(calls.batches[0].length, 2);
+  assert.equal(calls.batches[0][0].args.length, 4);
+  assert.equal(calls.batches[0][1].args.length, 12);
+  assert.equal(calls.audit, 1);
+  assert.equal(calls.notifications, 1);
+});
+
 test("owners can see only their own YouTube publication status and published link", async () => {
   const token = "c".repeat(64);
   const response = await handleYouTubeRoute({
