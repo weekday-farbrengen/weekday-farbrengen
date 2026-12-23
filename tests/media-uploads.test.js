@@ -65,8 +65,29 @@ test("10 GB cap, multipart chunk sizing, and upload validation are bounded", () 
   assert.equal(MULTIPART_PART_BYTES, 32 * 1024 * 1024);
   assert.equal(UPLOAD_RESERVATION_TTL_SECONDS, 12 * 60 * 60);
   assert.ok(validateUploadRequest(valid));
+  assert.ok(validateUploadRequest({ ...valid, sizeBytes: MAX_MEDIA_UPLOAD_BYTES }));
   assert.equal(validateUploadRequest({ ...valid, sizeBytes: MAX_MEDIA_UPLOAD_BYTES + 1 }), null);
   assert.equal(validateUploadRequest({ ...valid, contentType: "text/html" }), null);
+});
+
+test("upload intent requires authentication and remains disabled until explicitly enabled", async () => {
+  const anonymous=mockEnv();
+  const unauthenticated=await context("/api/media/uploads/intents",anonymous.env,{body:valid,authenticated:false});
+  assert.equal(unauthenticated.status,401);
+  assert.equal(anonymous.calls.batches,0);
+  const disabled=mockEnv({enabled:false});
+  const unavailable=await context("/api/media/uploads/intents",disabled.env,{body:valid});
+  assert.equal(unavailable.status,503);
+  assert.equal(disabled.calls.batches,0);
+});
+
+test("an authenticated account cannot upload parts for another account's item", async () => {
+  const mock=mockEnv({mediaRow:null});
+  const headers=new Headers({cookie:SESSION_COOKIE_NAME+"="+token,"content-length":"1024"});
+  const request=new Request("https://example.test/api/media/uploads/"+itemId+"/parts/1",{method:"PUT",headers,body:new Uint8Array(1024)});
+  const response=await handleMediaUploadRoute({request,env:mock.env,json});
+  assert.equal(response.status,404);
+  assert.deepEqual(mock.calls.partNumbers,[]);
 });
 
 test("upload intent creates a quota-reserved R2 multipart upload", async () => {
@@ -87,6 +108,14 @@ test("upload intent creates a quota-reserved R2 multipart upload", async () => {
   assert.ok(reservationInsert.sql.includes("reserved_bytes"));
   assert.deepEqual(mock.calls.events,["quota-reservation-batch","r2-multipart-create"]);
   assert.equal(mock.calls.created,1,"R2 multipart creation occurs only after the full-size quota reservation batch");
+});
+
+test("completion is idempotent after the item and reservation are ready", async () => {
+  const mock=mockEnv({mediaRow:row({item_status:"ready",reservation_status:"completed",size_bytes:1024})});
+  const response=await context("/api/media/uploads/complete",mock.env,{body:{mediaItemId:itemId,parts:[{partNumber:1,etag:"e".repeat(32)}]}});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).alreadyCompleted,true);
+  assert.equal(mock.calls.heads.length,0);
 });
 
 test("part upload is authenticated, account-scoped, and enforces exact bytes", async () => {
