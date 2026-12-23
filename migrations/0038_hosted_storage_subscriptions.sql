@@ -27,6 +27,7 @@ CREATE TABLE media_storage_subscriptions (
   current_period_start TEXT,
   current_period_end TEXT,
   cancel_at_period_end INTEGER NOT NULL DEFAULT 0 CHECK (cancel_at_period_end IN (0,1)),
+  cancel_requested_at TEXT,
   canceled_at TEXT,
   grace_started_at TEXT,
   grace_until TEXT,
