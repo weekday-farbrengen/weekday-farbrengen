@@ -206,7 +206,7 @@ test("expiry cleanup removes an assembled but uncommitted object when multipart 
   const env = {
     DB: {
       prepare(sql) {
-        return { bind() { return {
+        return { sql, bind() { return {
           all: async () => ({ results: [expired] }),
           run: async () => ({ meta: { changes: 1 } })
         }; } };
