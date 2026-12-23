@@ -85,6 +85,7 @@ const MAX_UPLOAD_BYTES=10*1000**3;
 const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";if(value<1024**3)return (value/(1024*1024)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
 const mediaFileInput=document.getElementById("media-file");
 let latestAvailableBytes=null;
+let quotaCheckGeneration=0;
 function mediaApi(path,options={}){return api(path,options)}
 async function refreshUploadQuota(){
   const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
@@ -96,12 +97,14 @@ async function refreshUploadQuota(){
   return available;
 }
 async function checkSelectedFile(file){
+  const generation=++quotaCheckGeneration;
   if(!file){uploadStatus.textContent="";uploadButton.disabled=false;return}
   if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 10 GB.";uploadButton.disabled=true;return}
   uploadButton.disabled=true;
   uploadStatus.textContent="Checking the full file size against your available storage…";
   try{
     const available=await refreshUploadQuota();
+    if(generation!==quotaCheckGeneration)return;
     if(file.size>available){
       uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
       return;
@@ -109,6 +112,7 @@ async function checkSelectedFile(file){
     uploadStatus.textContent="File size: "+formatBytes(file.size)+". Storage required: "+formatBytes(file.size)+". Available before upload: "+formatBytes(available)+". You have enough space to start.";
     uploadButton.disabled=false;
   }catch(error){
+    if(generation!==quotaCheckGeneration)return;
     latestAvailableBytes=null;
     uploadStatus.textContent="Could not verify available storage. No upload has started. Please try selecting the file again.";
   }
