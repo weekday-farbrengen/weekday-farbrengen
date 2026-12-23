@@ -99,9 +99,8 @@ async function validateCircle(env, setup, email) {
 
 async function getRecordingStorageSummary(env, accountId, nowIso) {
   const row = await env.DB.prepare(
-    "SELECT MIN(2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants " +
-    "WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0), " +
-    "COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing') ORDER BY created_at DESC LIMIT 1),9007199254740991)) AS quota_bytes, " +
+    "SELECT COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing') ORDER BY created_at DESC LIMIT 1), 2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants " +
+    "WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0)) AS quota_bytes, " +
     "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations " +
     "WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)) ),0) AS upload_reserved_bytes, " +
