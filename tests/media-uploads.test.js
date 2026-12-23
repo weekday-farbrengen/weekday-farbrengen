@@ -207,8 +207,8 @@ test("expiry cleanup removes an assembled but uncommitted object when multipart 
   const env = {
     DB: {
       prepare(sql) {
-        return { sql, bind() { return {
-          sql,
+        return { sql, bind(...values) { return {
+          sql, values,
           all: async () => ({ results: [expired] }),
           run: async () => ({ meta: { changes: 1 } })
         }; } };
@@ -230,7 +230,7 @@ test("expiry cleanup removes an assembled but uncommitted object when multipart 
   assert.ok(calls.batches[0].some(statement => statement.sql.includes("DELETE FROM media_upload_parts")));
 });
 
-test("expiry cleanup keeps the reservation active when abort fails and no assembled object exists", async () => {
+test("expiry cleanup keeps the reservation canceling when abort fails and no assembled object exists", async () => {
   const calls = { batches: 0, deleted: [] };
   const expired = { reservation_id: reservationId, account_id: account.id, media_item_id: itemId,
     multipart_upload_id: "still-open-upload", object_key: objectKey, reservation_status: "active", expires_at: new Date(Date.now()-1000).toISOString() };
