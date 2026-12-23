@@ -121,6 +121,37 @@ test("YouTube publication requests require explicit consent before creating a qu
   assert.equal(calls.some(call => call.batch), false);
 });
 
+test("owners can see only their own YouTube publication status and published link", async () => {
+  const token = "c".repeat(64);
+  const response = await handleYouTubeRoute({
+    request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "GET",
+      { Cookie: "__Host-wf_media_session=" + token }),
+    env: {
+      DB: {
+        prepare(sql) {
+          return { bind() { return { async first() {
+            if (sql.includes("media_sessions")) return { id: "account-1", email_normalized: "person@example.com" };
+            if (sql.includes("SELECT id FROM media_items")) return { id: "12345678-1234-4234-8234-123456789abc" };
+            if (sql.includes("FROM youtube_publications")) return {
+              status: "published", title: "Public farbrengen", playlist_title: "My recordings",
+              youtube_video_id: "video123", last_error_code: null, requested_at: "2026-12-23T12:00:00.000Z",
+              published_at: "2026-12-23T13:00:00.000Z"
+            };
+            if (sql.includes("FROM youtube_user_playlists")) return { title: "My recordings" };
+            return null;
+          } }; } };
+        }
+      }
+    },
+    json
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.publication.status, "published");
+  assert.equal(data.publication.videoUrl, "https://www.youtube.com/watch?v=video123");
+  assert.equal(data.playlistTitle, "My recordings");
+});
+
 test("YouTube publication is not accepted until the official channel is connected", async () => {
   const response = await handleYouTubeRoute({
     request: request("/api/media/items/12345678-1234-4234-8234-123456789abc/youtube-publication", "POST"),
