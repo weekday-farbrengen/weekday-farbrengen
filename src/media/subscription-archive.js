@@ -120,26 +120,8 @@ async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
     "WHERE o.job_id=? AND o.status='pending' ORDER BY o.id LIMIT ?"
   ).bind(job.account_id, job.id, MAX_OBJECTS_PER_RUN).all();
   for (const row of rows) {
+    let createdUpload = null;
     try {
-      const source = await env.MEDIA_BUCKET.head(row.current_object_key);
-      if (!source || source.size !== row.size_bytes) {
-        await recordFailure(env, job, row, "source_missing_or_size_mismatch", notifyAdmin);
-        return false;
-      }
-      const destination = await env.MEDIA_BUCKET.head(row.archive_object_key);
-      if (destination) {
-        if (destination.size !== row.size_bytes) {
-          await recordFailure(env, job, row, "archive_destination_size_mismatch", notifyAdmin);
-          return false;
-        }
-        await env.DB.prepare(
-          "UPDATE media_archive_objects SET status='copied',source_etag=?,archive_etag=?,copied_at=?," +
-          "archive_upload_id=NULL,copy_parts_json=NULL,copy_offset=size_bytes,last_error_code=NULL " +
-          "WHERE id=? AND job_id=? AND status='pending'"
-        ).bind(source.etag || null, destination.etag || null, nowIso, row.id, job.id).run();
-        continue;
-      }
-
       let uploadId = row.archive_upload_id;
       let parts = [];
       try { parts = row.copy_parts_json ? JSON.parse(row.copy_parts_json) : []; }
@@ -154,24 +136,57 @@ async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
         throw new Error("invalid_archive_copy_offset");
       }
 
-      let upload;
+      let sourceEtag = row.source_etag || null;
       if (!uploadId) {
+        if (offset !== 0 || parts.length) throw new Error("archive_copy_checkpoint_missing_upload_id");
+        const source = await env.MEDIA_BUCKET.head(row.current_object_key);
+        if (!source || source.size !== row.size_bytes) {
+          await recordFailure(env, job, row, "source_missing_or_size_mismatch", notifyAdmin);
+          return false;
+        }
+        sourceEtag = source.etag || null;
+        const destination = await env.MEDIA_BUCKET.head(row.archive_object_key);
+        if (destination) {
+          if (destination.size !== row.size_bytes) {
+            await recordFailure(env, job, row, "archive_destination_size_mismatch", notifyAdmin);
+            return false;
+          }
+          await env.DB.prepare(
+            "UPDATE media_archive_objects SET status='copied',source_etag=?,archive_etag=?,copied_at=?," +
+            "copy_offset=size_bytes,archive_upload_id=NULL,copy_parts_json=NULL,last_error_code=NULL " +
+            "WHERE id=? AND job_id=? AND status='pending'"
+          ).bind(sourceEtag, destination.etag || null, nowIso, row.id, job.id).run();
+          continue;
+        }
+
         const options = {};
         if (source.httpMetadata) options.httpMetadata = source.httpMetadata;
         if (source.customMetadata) options.customMetadata = source.customMetadata;
-        upload = await env.MEDIA_BUCKET.createMultipartUpload(row.archive_object_key, options);
-        uploadId = upload.uploadId;
+        createdUpload = await env.MEDIA_BUCKET.createMultipartUpload(row.archive_object_key, options);
+        uploadId = createdUpload.uploadId;
         if (typeof uploadId !== "string" || !uploadId) throw new Error("archive_multipart_create_failed");
         await env.DB.prepare(
-          "UPDATE media_archive_objects SET archive_upload_id=?,copy_offset=0,copy_parts_json='[]' " +
+          "UPDATE media_archive_objects SET archive_upload_id=?,source_etag=?,copy_offset=0,copy_parts_json='[]' " +
           "WHERE id=? AND job_id=? AND status='pending' AND archive_upload_id IS NULL"
-        ).bind(uploadId, row.id, job.id).run();
+        ).bind(uploadId, sourceEtag, row.id, job.id).run();
         offset = 0;
         parts = [];
-      } else {
-        upload = env.MEDIA_BUCKET.resumeMultipartUpload(row.archive_object_key, uploadId);
+      } else if (offset === row.size_bytes) {
+        const destination = await env.MEDIA_BUCKET.head(row.archive_object_key);
+        if (destination) {
+          if (destination.size !== row.size_bytes) {
+            await recordFailure(env, job, row, "archive_destination_size_mismatch", notifyAdmin);
+            return false;
+          }
+          await env.DB.prepare(
+            "UPDATE media_archive_objects SET status='copied',archive_etag=?,copied_at=?,archive_upload_id=NULL," +
+            "copy_parts_json=NULL,last_error_code=NULL WHERE id=? AND job_id=? AND status='pending'"
+          ).bind(destination.etag || null, nowIso, row.id, job.id).run();
+          continue;
+        }
       }
 
+      const upload = createdUpload || env.MEDIA_BUCKET.resumeMultipartUpload(row.archive_object_key, uploadId);
       let copiedParts = 0;
       while (offset < row.size_bytes && copiedParts < MAX_COPY_PARTS_PER_RUN) {
         const length = Math.min(COPY_PART_BYTES, row.size_bytes - offset);
@@ -196,16 +211,18 @@ async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
 
       if (offset === row.size_bytes) {
         const completed = await upload.complete(parts.map(part => ({ partNumber: part.partNumber, etag: part.etag })));
-        const finalObject = await env.MEDIA_BUCKET.head(row.archive_object_key);
-        if (!completed || !finalObject || finalObject.size !== row.size_bytes) {
+        if (!completed || completed.size !== row.size_bytes) {
           throw new Error("archive_multipart_completion_unverified");
         }
         await env.DB.prepare(
           "UPDATE media_archive_objects SET status='copied',source_etag=?,archive_etag=?,copied_at=?," +
           "archive_upload_id=NULL,copy_parts_json=NULL,last_error_code=NULL WHERE id=? AND job_id=? AND status='pending'"
-        ).bind(source.etag || null, finalObject.etag || null, nowIso, row.id, job.id).run();
+        ).bind(sourceEtag, completed.etag || null, nowIso, row.id, job.id).run();
       }
     } catch (error) {
+      if (createdUpload?.abort) {
+        try { await createdUpload.abort(); } catch {}
+      }
       await recordFailure(env, job, row, String(error?.message || "r2_archive_multipart_failed").slice(0, 80), notifyAdmin);
       return false;
     }
