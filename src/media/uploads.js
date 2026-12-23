@@ -122,9 +122,13 @@ async function uploadMediaPart({ request, env, json }) {
   const account = await authenticatedAccount(request, env, nowIso);
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
-  const match = new URL(request.url).pathname.match(/^\\/api\\/media\\/uploads\\/([0-9a-f-]{36})\\/parts\\/(\\d+)$/i);
-  if (!match || !request.body) return json({ error: "Invalid upload part." }, 400);
-  const mediaItemId = match[1], partNumber = Number(match[2]);
+  const pathParts = new URL(request.url).pathname.split("/");
+  if (pathParts.length !== 7 || pathParts[1] !== "api" || pathParts[2] !== "media" ||
+      pathParts[3] !== "uploads" || pathParts[5] !== "parts" ||
+      !/^[0-9a-f-]{36}$/i.test(pathParts[4]) || !/^\d+$/.test(pathParts[6]) || !request.body) {
+    return json({ error: "Invalid upload part." }, 400);
+  }
+  const mediaItemId = pathParts[4], partNumber = Number(pathParts[6]);
   if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000) return json({ error: "Invalid upload part number." }, 400);
   const row = await env.DB.prepare(
     "SELECT i.object_key,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.multipart_upload_id " +
@@ -137,19 +141,11 @@ async function uploadMediaPart({ request, env, json }) {
   if (partNumber > partCount) return json({ error: "Upload part number is outside this file." }, 400);
   const expectedBytes = Math.min(MULTIPART_PART_BYTES, row.reserved_bytes - (partNumber - 1) * MULTIPART_PART_BYTES);
   const declaredBytes = Number(request.headers.get("content-length") || 0);
-  if (declaredBytes && declaredBytes !== expectedBytes) return json({ error: "This upload part has the wrong size." }, 400);
-  let receivedBytes = 0;
-  const checkedBody = request.body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      receivedBytes += chunk.byteLength;
-      if (receivedBytes > expectedBytes) throw new Error("Upload part exceeded its reserved size.");
-      controller.enqueue(chunk);
-    },
-    flush() { if (receivedBytes !== expectedBytes) throw new Error("Upload part did not match its reserved size."); }
-  }));
+  if (declaredBytes !== expectedBytes) return json({ error: "This upload part must have its exact expected Content-Length." }, 411);
   try {
+    // Pass the original request stream through so the R2 binding retains its known content length.
     const multipart = env.MEDIA_BUCKET.resumeMultipartUpload(row.object_key, row.multipart_upload_id);
-    const uploaded = await multipart.uploadPart(partNumber, checkedBody);
+    const uploaded = await multipart.uploadPart(partNumber, request.body);
     return json({ ok: true, part: { partNumber, etag: uploaded.etag }, sizeBytes: expectedBytes });
   } catch (error) {
     console.warn("Multipart media part failed", mediaItemId, partNumber, String(error?.message || "upload error").slice(0, 160));
