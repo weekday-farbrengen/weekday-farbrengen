@@ -49,8 +49,8 @@ export async function reserveLivestreamStorage({
     "AND ? <= (2147483648 + " +
     "COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) " +
     "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) " +
-    "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND expires_at>? ),0) " +
-    "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>? ),0))"
+    "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='canceling' OR (status='active' AND expires_at>?)) ),0) " +
+    "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND (status='canceling' OR (status='active' AND expires_at>?)) ),0))"
   ).bind(
     reservationId, broadcastId, accountId, reservedBytes, expiresAt, nowIso, nowIso,
     broadcastId, accountId, reservedBytes,
@@ -154,9 +154,9 @@ export async function resizeLivestreamStorageReservation({
     "AND ? <= (2147483648 + " +
     "COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) " +
     "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) " +
-    "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND expires_at>? ),0) " +
+    "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='canceling' OR (status='active' AND expires_at>?)) ),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations " +
-    "WHERE account_id=? AND status='active' AND expires_at>? AND broadcast_id<>?),0))"
+    "WHERE account_id=? AND (status='canceling' OR (status='active' AND expires_at>?)) AND broadcast_id<>?),0))"
   ).bind(
     reservedBytes, nowIso, broadcastId, accountId, reservedBytes,
     accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso, broadcastId
