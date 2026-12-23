@@ -382,7 +382,7 @@ async function loadBilling(){
       billingCheckout.hidden=true;
       billingUpgrade.hidden=true;
       if(existing.status==="cancel_pending"){
-        billingMessage.textContent="Your cancellation request is being confirmed by Stripe. New uploads are paused, but existing downloads remain available. Do not submit another billing change until the administrator reconciles the cancellation.";
+        billingMessage.textContent="Your cancellation request is being confirmed by Stripe. New uploads are paused, but existing downloads remain available. You can safely retry cancellation confirmation below.";
       }else if(["checkout_pending","incomplete"].includes(existing.status)){
         billingMessage.textContent="A previous Stripe Checkout attempt has not yet been reconciled. Do not start another subscription; contact the site administrator so the payment status can be checked safely.";
       }else if(existing.cancel_at_period_end){
