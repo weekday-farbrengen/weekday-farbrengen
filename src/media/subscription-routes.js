@@ -103,7 +103,7 @@ async function quote(env, accountId, nowIso, fetchImpl) {
       "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused','cancel_pending') LIMIT 1"
     ).bind(accountId).first()
   ]);
-  const allocation = existing && ["active","trialing"].includes(existing.status) &&
+  const allocation = existing && ["active","trialing","past_due","unpaid","paused","cancel_pending"].includes(existing.status) &&
     Number(existing.allocated_bytes) > current.allocatedBytes
     ? { storageBlocks: Number(existing.storage_blocks), allocatedBytes: Number(existing.allocated_bytes) }
     : current;
