@@ -23,7 +23,22 @@ db.execute(
     ("acct_b", "b@example.com", now, now),
 )
 
-# A user may have only one pending 2 GiB storage request at a time.
+# Upgrade legacy 2 GiB capacity records to the intended decimal 2 GB.
+db.execute(
+    "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at) VALUES(?,?,?,?,?,?)",
+    ("legacy_grant", "acct_b", 2147483648, "Legacy 2 GiB grant", "admin", now),
+)
+db.execute(
+    """INSERT INTO media_storage_requests
+       (id,account_id,requested_bytes,reason,status,created_at,reviewed_at,reviewed_by)
+       VALUES(?,?,?,?,?,?,?,?)""",
+    ("legacy_request", "acct_b", 2147483648, "Legacy 2 GiB request", "approved", now, now, "admin"),
+)
+db.executescript((root / "migrations/0037_decimal_storage_gigabytes.sql").read_text())
+assert db.execute("SELECT bytes FROM media_storage_grants WHERE id='legacy_grant'").fetchone()[0] == 2000000000
+assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='legacy_request'").fetchone()[0] == 2000000000
+
+# A user may have only one pending 2 GB storage request at a time.
 db.execute(
     "INSERT INTO media_storage_requests(id,account_id,reason,created_at) VALUES(?,?,?,?)",
     ("request_a", "acct_a", "Several long recordings need additional space.", now),
@@ -36,11 +51,11 @@ try:
     raise AssertionError("duplicate pending storage request unexpectedly succeeded")
 except sqlite3.IntegrityError:
     pass
-assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='request_a'").fetchone()[0] == 2147483648
+assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='request_a'").fetchone()[0] == 2000000000
 try:
     db.execute(
         "INSERT INTO media_storage_requests(id,account_id,requested_bytes,reason,created_at) VALUES(?,?,?,?,?)",
-        ("request_bad", "acct_b", 1024, "Invalid non-2-GiB increment.", now),
+        ("request_bad", "acct_b", 1024, "Invalid non-2-GB increment.", now),
     )
     raise AssertionError("nonstandard storage increment unexpectedly succeeded")
 except sqlite3.IntegrityError:

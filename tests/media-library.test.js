@@ -21,7 +21,7 @@ function makeEnv({ enabled = true, accountSignedIn = true, item = null, items = 
           return {
             first: async () => {
               if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return accountSignedIn ? account : null;
-              if (sql.includes("SELECT 2147483648")) return { quota_bytes: 2147483648, used_bytes: 512 };
+              if (sql.includes("SELECT 2000000000")) return { quota_bytes: 2000000000, used_bytes: 512 };
               if (sql.includes("FROM media_items WHERE id=? AND account_id=?")) return item;
               return null;
             },
@@ -82,7 +82,7 @@ test("media library lists only the signed-in account's ready items and reports i
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.deepEqual(result.items, items);
-  assert.deepEqual(result.quota, { totalBytes: 2147483648, usedBytes: 512, reservedBytes: 0, availableBytes: 2147483136 });
+  assert.deepEqual(result.quota, { totalBytes: 2000000000, usedBytes: 512, reservedBytes: 0, availableBytes: 1999999488 });
   const listQuery = mock.calls.sql.find(call => call.sql.includes("FROM media_items WHERE account_id=?"));
   assert.ok(listQuery);
   assert.deepEqual(listQuery.values, [account.id]);
@@ -198,9 +198,9 @@ function makeTwoAccountEnv() {
               if (sql.includes("FROM media_sessions s JOIN media_accounts a")) {
                 return sessions.get(values[0]) || null;
               }
-              if (sql.includes("SELECT 2147483648")) {
+              if (sql.includes("SELECT 2000000000")) {
                 const ownerId = values[2];
-                return { quota_bytes: 2147483648, used_bytes: ownerId === accountA.id ? 14 : 0 };
+                return { quota_bytes: 2000000000, used_bytes: ownerId === accountA.id ? 14 : 0 };
               }
               if (sql.includes("FROM media_items WHERE id=? AND account_id=?")) {
                 return values[0] === ownedItem.id && values[1] === ownedItem.account_id ? ownedItem : null;

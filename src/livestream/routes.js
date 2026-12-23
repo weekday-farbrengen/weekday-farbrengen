@@ -99,7 +99,7 @@ async function validateCircle(env, setup, email) {
 
 async function getRecordingStorageSummary(env, accountId, nowIso) {
   const row = await env.DB.prepare(
-    "SELECT 2147483648 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants " +
+    "SELECT 2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants " +
     "WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0) AS quota_bytes, " +
     "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations " +
@@ -107,7 +107,7 @@ async function getRecordingStorageSummary(env, accountId, nowIso) {
     "COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations " +
     "WHERE account_id=? AND status='active' AND expires_at>? ),0) AS livestream_reserved_bytes"
   ).bind(accountId, nowIso, accountId, accountId, nowIso, accountId, nowIso).first();
-  const quotaBytes = Number(row?.quota_bytes || 2147483648);
+  const quotaBytes = Number(row?.quota_bytes || 2000000000);
   const usedBytes = Number(row?.used_bytes || 0);
   const reservedBytes = Number(row?.upload_reserved_bytes || 0) + Number(row?.livestream_reserved_bytes || 0);
   return {
@@ -861,7 +861,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       : await getRecordingStorageSummary(env, account.id, nowIso);
     if (recordingStorage && recordingStorage.availableBytes < estimatedRecordingBytes) {
       return json({
-        error: "There is no available hosted media storage for the selected maximum duration. Request another 2 GiB from your media account or choose a shorter maximum duration.",
+        error: "There is no available hosted media storage for the selected maximum duration. Request another 2 GB from your media account or choose a shorter maximum duration.",
         recordingStorage,
         estimatedRecordingBytes,
         shortfallBytes: estimatedRecordingBytes - recordingStorage.availableBytes
@@ -931,7 +931,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       : 0;
     if (recordingStorage && recordingStorage.availableBytes + reusableReservationBytes < estimatedRecordingBytes) {
       return json({
-        error: "The selected maximum duration needs more recording space than is currently available. Request another 2 GiB from your media account or choose a shorter maximum duration.",
+        error: "The selected maximum duration needs more recording space than is currently available. Request another 2 GB from your media account or choose a shorter maximum duration.",
         recordingStorage,
         estimatedRecordingBytes,
         shortfallBytes: estimatedRecordingBytes - recordingStorage.availableBytes - reusableReservationBytes
@@ -990,7 +990,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
             "UPDATE live_broadcasts SET status='cancelled',updated_at=? WHERE id=? AND account_id=? AND status='draft'"
           ).bind(createdIso, existing.id, account.id).run();
           return json({
-            error: "Recording storage could not be reserved safely. Request another 2 GiB from your media account or choose a shorter maximum duration.",
+            error: "Recording storage could not be reserved safely. Request another 2 GB from your media account or choose a shorter maximum duration.",
             recordingStorage,
             estimatedRecordingBytes
           }, 409);

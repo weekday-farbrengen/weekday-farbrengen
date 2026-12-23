@@ -462,7 +462,7 @@ export async function importMuxRecordingToR2({
     });
     if (!resized.resized) {
       try { await masterResponse.body.cancel(); } catch {}
-      throw fail("storage_quota_exceeded", "The completed recording is larger than the reserved space. Request an additional 2 GiB before retrying the archive.");
+      throw fail("storage_quota_exceeded", "The completed recording is larger than the reserved space. Request an additional 2 GB before retrying the archive.");
     }
   }
 

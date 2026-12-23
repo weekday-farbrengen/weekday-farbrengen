@@ -84,7 +84,7 @@ const storageRequestButton=document.getElementById("media-storage-request-button
 const storageRequestStatus=document.getElementById("media-storage-request-status");
 const MAX_UPLOAD_BYTES=10*1000**3;
 let youtubePublishingEnabled=false;
-const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";if(value<1024**3)return (value/(1024*1024)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
+const formatBytes=value=>{if(value<1000*1000)return (value/1000).toFixed(0)+" KB";if(value<1000**3)return (value/(1000*1000)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
 const mediaFileInput=document.getElementById("media-file");
 let latestAvailableBytes=null;
 let quotaCheckGeneration=0;
@@ -94,7 +94,7 @@ function mediaApi(path,options={}){return api(path,options)}
 async function refreshUploadQuota(){
   const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
   const q=result.quota;
-  const used=q.usedBytes||0,total=q.totalBytes||2147483648,reserved=q.reservedBytes||0;
+  const used=q.usedBytes||0,total=q.totalBytes||2000000000,reserved=q.reservedBytes||0;
   const available=q.availableBytes??Math.max(0,total-used-reserved);
   latestAvailableBytes=available;
   quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+". "+formatBytes(reserved)+" reserved for uploads/livestreams; "+formatBytes(available)+" available.";
@@ -129,7 +129,7 @@ async function checkSelectedFile(file){
     const available=await refreshUploadQuota();
     if(generation!==quotaCheckGeneration)return;
     if(file.size>available){
-      uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
+      uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GB before trying again.";
       return;
     }
     uploadStatus.textContent="File size: "+formatBytes(file.size)+". Storage required: "+formatBytes(file.size)+". Available before upload: "+formatBytes(available)+". You have enough space to start.";
@@ -195,7 +195,7 @@ async function loadLibrary(){
     try{const yt=await mediaApi("/api/media/youtube/status",{method:"GET",headers:{}});youtubePublishingEnabled=yt.enabled===true}catch{youtubePublishingEnabled=false}
     const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
     libraryPanel.hidden=false;
-    const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2147483648;
+    const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2000000000;
     const reserved=result.quota.reservedBytes||0,available=result.quota.availableBytes??Math.max(0,total-used-reserved);
     latestAvailableBytes=available;
     quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+". "+formatBytes(reserved)+" reserved for uploads/livestreams; "+formatBytes(available)+" available.";
@@ -208,7 +208,7 @@ async function loadLibrary(){
     else{uploadStatus.textContent=error.message}
   }
 }
-async function loadStorageRequest(){if(!storageRequestStatus)return;try{const r=await mediaApi("/api/media/storage-requests",{method:"GET",headers:{}});const q=r.request;if(q?.status==="pending"){storageRequestStatus.textContent="Your request for an additional 2 GiB is awaiting administrator review.";storageRequestButton.disabled=true}else if(q?.status==="approved"){storageRequestStatus.textContent="Your most recent 2 GiB storage request was approved.";storageRequestButton.disabled=false}else if(q?.status==="rejected"){storageRequestStatus.textContent="Your most recent storage request was not approved. You may submit a new request if your needs change.";storageRequestButton.disabled=false}else{storageRequestStatus.textContent="";storageRequestButton.disabled=false}}catch(e){storageRequestStatus.textContent=e.message}}storageRequestForm?.addEventListener("submit",async e=>{e.preventDefault();if(!storageRequestForm.reportValidity())return;storageRequestButton.disabled=true;storageRequestStatus.textContent="Sending your request...";try{const reason=document.getElementById("media-storage-reason").value;await mediaApi("/api/media/storage-requests",{method:"POST",body:JSON.stringify({reason})});storageRequestForm.reset();storageRequestStatus.textContent="Your request for an additional 2 GiB was sent for administrator review."}catch(e){storageRequestStatus.textContent=e.message||"Could not submit your request.";storageRequestButton.disabled=false}});
+async function loadStorageRequest(){if(!storageRequestStatus)return;try{const r=await mediaApi("/api/media/storage-requests",{method:"GET",headers:{}});const q=r.request;if(q?.status==="pending"){storageRequestStatus.textContent="Your request for an additional 2 GB is awaiting administrator review.";storageRequestButton.disabled=true}else if(q?.status==="approved"){storageRequestStatus.textContent="Your most recent 2 GB storage request was approved.";storageRequestButton.disabled=false}else if(q?.status==="rejected"){storageRequestStatus.textContent="Your most recent storage request was not approved. You may submit a new request if your needs change.";storageRequestButton.disabled=false}else{storageRequestStatus.textContent="";storageRequestButton.disabled=false}}catch(e){storageRequestStatus.textContent=e.message}}storageRequestForm?.addEventListener("submit",async e=>{e.preventDefault();if(!storageRequestForm.reportValidity())return;storageRequestButton.disabled=true;storageRequestStatus.textContent="Sending your request...";try{const reason=document.getElementById("media-storage-reason").value;await mediaApi("/api/media/storage-requests",{method:"POST",body:JSON.stringify({reason})});storageRequestForm.reset();storageRequestStatus.textContent="Your request for an additional 2 GB was sent for administrator review."}catch(e){storageRequestStatus.textContent=e.message||"Could not submit your request.";storageRequestButton.disabled=false}});
 uploadCancelButton?.addEventListener("click",async()=>{
   if(!selectedResumeUpload?.mediaItemId)return;
   uploadCancelButton.disabled=true;
@@ -259,7 +259,7 @@ uploadForm?.addEventListener("submit",async event=>{
       uploadStatus.textContent="Rechecking storage for the full "+formatBytes(file.size)+" file…";
       const available=await refreshUploadQuota();
       if(file.size>available){
-        uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
+        uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GB before trying again.";
         return;
       }
       uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";

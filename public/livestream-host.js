@@ -6,7 +6,7 @@ let circlesLoaded=false,lastValidatedPayload=null,draftIdempotencyKey=null,strip
 function hoursToMs(value){const n=Number(value);if(!Number.isFinite(n)||n<0.5||!Number.isSafeInteger(n*2))return null;const ms=n*60*60*1000;return Number.isSafeInteger(ms)?ms:null}
 function chargeCents(ms){return Math.ceil(ms/(30*60*1000))*250}
 function money(cents){return "$"+(cents/100).toFixed(2)}
-function formatBytes(bytes){if(bytes<1024*1024)return Math.round(bytes/1024)+" KiB";if(bytes<1024*1024*1024)return (bytes/(1024*1024)).toFixed(1)+" MiB";return (bytes/(1024*1024*1024)).toFixed(2)+" GiB"}
+function formatBytes(bytes){if(bytes<1000*1000)return Math.round(bytes/1000)+" KB";if(bytes<1000*1000*1000)return (bytes/(1000*1000)).toFixed(1)+" MB";return (bytes/(1000*1000*1000)).toFixed(2)+" GB"}
 function updateScheduledCountdowns(){
  const now=Date.now();
  document.querySelectorAll("[data-scheduled-start-at]").forEach(node=>{
@@ -334,7 +334,7 @@ form.addEventListener("submit",async event=>{
    if(data.estimatedRecordingBytes)result.textContent+="\\nEstimated recording space needed: "+formatBytes(data.estimatedRecordingBytes)+".";
    if(data.recordingStorage)result.textContent+="\\nAvailable: "+formatBytes(data.recordingStorage.availableBytes)+".";
    if(data.shortfallBytes)result.textContent+="\\nAdditional space needed: "+formatBytes(data.shortfallBytes)+".";
-   result.textContent+="\\nRequest another 2 GiB from your media account: /media-account.html";
+   result.textContent+="\\nRequest another 2 GB from your media account: /media-account.html";
    return;
   }
   lastValidatedPayload=payload;draftIdempotencyKey=crypto.randomUUID();

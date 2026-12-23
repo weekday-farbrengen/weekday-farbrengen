@@ -54,7 +54,7 @@ Refunds are sent to the original PaymentIntent/payment method with stable idempo
 - Deduplicate provider webhooks and capture/refund operations with stable idempotency keys.
 - Never expose provider API keys, Mux stream keys, or RealtimeKit management credentials to the browser.
 - Never mark a recording saved until its R2 object is verified and associated with the correct account.
-- Preserve the existing 2 GiB included media quota and admin-approved increments; recording does not bypass quota.
+- Preserve the existing 2 GB included media quota and admin-approved increments; recording does not bypass quota.
 
 ## Implementation sequence
 
@@ -157,7 +157,8 @@ This makes Stripe technically suitable but comparatively expensive for very smal
 
 ## Hosted-media quota awareness — 2026-12-22
 
-- Preflight and draft creation now query the existing media account quota: included 2 GiB plus unexpired admin grants, minus ready media item bytes and active upload reservations.
+- Preflight and draft creation now query the existing media account quota: included 2 GB plus unexpired admin grants, minus ready media item bytes and active upload reservations.
+- Capacity units are decimal GB (2 GB = 2,000,000,000 bytes). Accounts without a paid storage subscription receive the base 2 GB allowance; once subscribed, monthly billing covers the full allocation beginning with that first 2 GB.
 - When the host chooses public or private recording, the setup is blocked if no hosted-media capacity remains. Choosing “do not record” does not require media storage. The host page displays available capacity and links to the existing media account/storage request page.
 - This is a current-capacity check, not a reservation and not a guarantee that the full recording will fit. The actual file size depends on provider encoding and broadcast duration. The eventual start endpoint must calculate/confirm the expected recording size and atomically reserve storage before payment/start; that reservation lifecycle is not implemented yet.
 - Added route tests for available quota reporting, full-storage blocking, no-recording behavior, and draft rejection when storage is full.
@@ -288,7 +289,7 @@ GitHub Actions run 158 (`50952551833`) passed on commit `c1e3234aec0599ecf9f0cf6
 ## Recording quota reservation and Mux archive source — 2026-12-22
 
 - Recording-enabled setup now estimates archive size from a 2.3 Mbps combined 720p video/audio budget (includes a 15% safety allowance): 30 minutes ≈ 517.5 MB; 2 hours ≈ 2.07 GB; 6 hours ≈ 6.21 GB. This is a planning estimate, not a guaranteed maximum; actual file size is checked again during import.
-- Preflight blocks a recording choice when the account's currently available quota is below the estimate, even if some storage remains. The host is told the estimate, available space, and shortfall and can request another approved 2 GiB or choose a shorter maximum duration.
+- Preflight blocks a recording choice when the account's currently available quota is below the estimate, even if some storage remains. The host is told the estimate, available space, and shortfall and can request another approved 2 GB or choose a shorter maximum duration.
 - Draft creation calls the atomic `reserveLivestreamStorage` helper, which reserves capacity in the existing `live_broadcast_storage_reservations` table while accounting for ready media, upload reservations, other live-broadcast reservations, and approved storage grants. Idempotent retries reuse the same active reservation.
 - Draft cancellation and expiration release the associated reservation. “Do not record” creates no recording reservation and does not require hosted-media capacity.
 - Mux live input configuration now requests `new_asset_settings.master_access: "temporary"`. Mux documents that this makes a downloadable master MP4 available after the live-stream asset is completed; its URL expires after 24 hours. This prepares the archive-copy path to R2, but the importer is not implemented yet. Sources: [Mux live stream creation API](https://www.mux.com/docs/api-reference/video/live-streams/create-live-stream) and [Mux download-for-offline-editing guide](https://www.mux.com/docs/guides/download-for-offline-editing).
@@ -357,7 +358,7 @@ GitHub Actions run 223 (`50954383321`) passed on commit `8f6fd1c7ce81682ff94dd24
 - `src/livestream/recording-import.js` fetches the temporary Mux master only from the trusted `mezzanine.mux.com` host. If the temporary master URL has expired, the worker refreshes temporary master access and re-fetches the asset. Untrusted URLs fail closed.
 - The importer streams the MP4 into the existing account R2 bucket. Files up to 5 GiB use Cloudflare's fixed-length stream; larger files use 32 MiB R2 multipart parts. An incremental SHA-256 is calculated while streaming, and R2 object size is checked before D1 finalization.
 - Finalization atomically marks the media item ready with the preselected public/private visibility, completes the livestream storage reservation with actual bytes, and moves the broadcast from `ending` to `ended`. The Mux asset is deleted only after successful R2 verification; cleanup retries are separately scheduled.
-- If the final recording is larger than the estimate, its reservation can grow only when the account's actual remaining quota permits. If not, the import stays retryable and asks for another approved 2 GiB; it does not exceed quota or delete the Mux source.
+- If the final recording is larger than the estimate, its reservation can grow only when the account's actual remaining quota permits. If not, the import stays retryable and asks for another approved 2 GB; it does not exceed quota or delete the Mux source.
 - Added unauthenticated `GET/HEAD /api/media/public/{mediaItemId}/content`, which serves only ready items with `visibility='public'`, supports byte ranges for seeking, and returns 404 for private items. The existing private media route remains account-authenticated.
 - The media account labels each item Public/Private and provides a shareable Public link for public items. The All Farbrengens directory shows public recording links on the matching approved circle card. Public recording visibility is independent of whether the original live broadcast was public or private, as the host explicitly selects the recording visibility before starting.
 - GitHub Actions run 301 (`50956129146`) passed: **195 tests, 0 failures**, dependency audit, syntax checks, hosted-media + livestream SQLite migration validation, and staging Worker dry-run with no warnings. The dry-run did not deploy.

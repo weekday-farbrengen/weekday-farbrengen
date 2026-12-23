@@ -522,7 +522,7 @@ test("recording preflight reports the existing media quota", async () => {
 });
 
 test("recording preflight blocks when no hosted media storage remains", async () => {
-  const { env } = makeEnv({ storage: { quota_bytes: 2 * 1024 ** 3, used_bytes: 2 * 1024 ** 3, upload_reserved_bytes: 0, livestream_reserved_bytes: 0 } });
+  const { env } = makeEnv({ storage: { quota_bytes: 2_000_000_000, used_bytes: 2_000_000_000, upload_reserved_bytes: 0, livestream_reserved_bytes: 0 } });
   const result = await handleLivestreamRoute({
     request: request("/api/livestream/preflight", { payload: setup() }), env, json: jsonResponse
   });
@@ -531,7 +531,7 @@ test("recording preflight blocks when no hosted media storage remains", async ()
 });
 
 test("no-recording preflight does not require media storage", async () => {
-  const { env, calls } = makeEnv({ storage: { quota_bytes: 2 * 1024 ** 3, used_bytes: 2 * 1024 ** 3, upload_reserved_bytes: 0, livestream_reserved_bytes: 0 } });
+  const { env, calls } = makeEnv({ storage: { quota_bytes: 2_000_000_000, used_bytes: 2_000_000_000, upload_reserved_bytes: 0, livestream_reserved_bytes: 0 } });
   const result = await handleLivestreamRoute({
     request: request("/api/livestream/preflight", { payload: setup({ recordingChoice: "none" }) }), env, json: jsonResponse
   });
@@ -542,7 +542,7 @@ test("no-recording preflight does not require media storage", async () => {
 });
 
 test("saving a recording draft is blocked when hosted media storage is full", async () => {
-  const { env, rows, storageReservations } = makeEnv({ storage: { quota_bytes: 2 * 1024 ** 3, used_bytes: 2 * 1024 ** 3, upload_reserved_bytes: 0, livestream_reserved_bytes: 0 } });
+  const { env, rows, storageReservations } = makeEnv({ storage: { quota_bytes: 2_000_000_000, used_bytes: 2_000_000_000, upload_reserved_bytes: 0, livestream_reserved_bytes: 0 } });
   const result = await handleLivestreamRoute({
     request: request("/api/livestream/drafts", { payload: setup(), idempotencyKey: "request-key-000006" }),
     env, json: jsonResponse
