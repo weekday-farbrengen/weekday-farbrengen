@@ -18,7 +18,7 @@ async function findSubscription(env, stripeSubscriptionId, metadata = {}) {
   const localId = metadata?.hosted_storage_record_id;
   if (typeof localId === "string" && SAFE_ID.test(localId)) {
     const row = await env.DB.prepare(
-      "SELECT id,account_id,stripe_subscription_id,status,last_payment_status,pending_storage_blocks,pending_effective_at,grace_started_at,grace_until " +
+      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,pending_storage_blocks,pending_effective_at,grace_started_at,grace_until " +
       "FROM media_storage_subscriptions WHERE id=?"
     ).bind(localId).first();
     if (row && (!stripeSubscriptionId || !row.stripe_subscription_id || row.stripe_subscription_id === stripeSubscriptionId)) return row;
@@ -132,11 +132,19 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
     if (!row) return { ignored: true };
     const paid = event.type === "invoice.paid";
     const requiresAction = event.type === "invoice.payment_action_required";
-    const invoiceLine = (object.lines?.data || []).find(line => line.type === "subscription") || object.lines?.data?.[0];
+    const invoiceLines = object.lines?.data || [];
+    const priceIdForLine = line => {
+      const price = line.price || line.pricing?.price_details?.price;
+      return typeof price === "string" ? price : price?.id;
+    };
+    const invoiceLine = invoiceLines.find(line => line.type === "subscription" && priceIdForLine(line) === row.stripe_price_id) ||
+      invoiceLines.find(line => line.type === "subscription") || invoiceLines[0];
     const period = invoiceLine?.period || { start: object.period_start, end: object.period_end };
     const periodStartIso = unixIso(period.start);
+    const pendingLine = invoiceLines.find(line => priceIdForLine(line) === row.stripe_price_id &&
+      Number(line.quantity) === Number(row.pending_storage_blocks));
     const applyPendingUpgrade = paid && Number(row.pending_storage_blocks) > 0 && row.pending_effective_at &&
-      periodStartIso && Date.parse(periodStartIso) >= Date.parse(row.pending_effective_at);
+      periodStartIso && Date.parse(periodStartIso) >= Date.parse(row.pending_effective_at) && !!pendingLine;
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?,last_invoice_id=?,last_payment_status=?," +
       "storage_blocks=CASE WHEN ?=1 AND pending_storage_blocks IS NOT NULL THEN pending_storage_blocks ELSE storage_blocks END," +
