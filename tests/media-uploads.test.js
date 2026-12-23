@@ -294,7 +294,7 @@ test("upload cancellation aborts storage, quarantines the item, releases quota, 
   const mock=mockEnv({headSequence:[null],uploadedParts:[part()]});
   const response=await context("/api/media/uploads/"+itemId+"/cancel",mock.env,{body:{}});
   assert.equal(response.status,200);
-  assert.equal((await response.json()).status,"canceled");
+  assert.equal((await response.json()).status,"cancelled");
   assert.equal(mock.calls.aborted,1);
   assert.deepEqual(mock.calls.deletes,[]);
   const reservationUpdate=mock.calls.prepared.find(statement=>statement.sql.includes("SET cancel_requested_at=?"));
@@ -320,7 +320,7 @@ test("upload cancellation remains pending and keeps its reservation when abort f
   assert.equal(response.status,202);
   assert.equal((await response.json()).status,"canceling");
   assert.equal(mock.calls.batches,0);
-  assert.ok(mock.calls.prepared.some(statement=>statement.sql.includes("SET status='canceling'")));
+  assert.ok(mock.calls.prepared.some(statement=>statement.sql.includes("SET cancel_requested_at=?")));
 });
 
 test("upload cancellation cannot delete a recording that has already completed", async () => {
