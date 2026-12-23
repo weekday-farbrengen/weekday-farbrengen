@@ -316,7 +316,8 @@ async function finalizeReadyRecording(env, {
 }) {
   if (!existingItem || existingItem.status !== "ready" || existingItem.object_key !== objectKey ||
       !Number.isSafeInteger(Number(existingItem.size_bytes)) || Number(existingItem.size_bytes) < 1 ||
-      typeof existingItem.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(existingItem.sha256)) {
+      typeof existingItem.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(existingItem.sha256) ||
+      !["sha256-full-file-v1", "sha256-part-manifest-v1"].includes(existingItem.checksum_type || "sha256-full-file-v1")) {
     throw fail("recording_item_not_verified", "The linked recording is not verified as ready in the media library.");
   }
   const head = await env.MEDIA_BUCKET.head(objectKey);
@@ -369,7 +370,7 @@ export async function importMuxRecordingToR2({
     const mediaItemId = broadcast.recording_media_item_id;
     const objectKey = "accounts/" + broadcast.account_id + "/items/" + mediaItemId;
     const existingReadyItem = await env.DB.prepare(
-      "SELECT id,account_id,object_key,status,size_bytes,sha256 FROM media_items WHERE id=? AND account_id=?"
+      "SELECT id,account_id,object_key,status,size_bytes,sha256,checksum_type FROM media_items WHERE id=? AND account_id=?"
     ).bind(mediaItemId, broadcast.account_id).first();
     await finalizeReadyRecording(env, {
       broadcast, mediaItemId, objectKey, existingItem: existingReadyItem, nowIso
@@ -410,7 +411,7 @@ export async function importMuxRecordingToR2({
   const mediaItemId = broadcast.recording_media_item_id || broadcast.id;
   const objectKey = "accounts/" + broadcast.account_id + "/items/" + mediaItemId;
   const existingItem = await env.DB.prepare(
-    "SELECT id,account_id,object_key,status,size_bytes,sha256 FROM media_items WHERE id=? AND account_id=?"
+    "SELECT id,account_id,object_key,status,size_bytes,sha256,checksum_type FROM media_items WHERE id=? AND account_id=?"
   ).bind(mediaItemId, broadcast.account_id).first();
   if (existingItem?.status === "ready") {
     await finalizeReadyRecording(env, {
@@ -472,7 +473,7 @@ export async function importMuxRecordingToR2({
     throw error;
   }
   const linkedItem = await env.DB.prepare(
-    "SELECT id,account_id,object_key,status,size_bytes,sha256 FROM media_items WHERE id=? AND account_id=?"
+    "SELECT id,account_id,object_key,status,size_bytes,sha256,checksum_type FROM media_items WHERE id=? AND account_id=?"
   ).bind(mediaItemId, broadcast.account_id).first();
   if (!linkedItem || linkedItem.object_key !== objectKey || linkedItem.status !== "uploading") {
     try { await masterResponse.body.cancel(); } catch {}
