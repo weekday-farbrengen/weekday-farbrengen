@@ -1,6 +1,6 @@
 # Hosted Media Upload Schema — Stage 2
 
-**Status:** Draft schema and local validation only. Do not merge this migration until the Worker upload-intent and completion paths are reviewed together.
+**Status:** Integrated implementation in draft PR #38. No remote migration has been applied and no environment has been deployed or enabled. Keep hosted uploads disabled until the release gates below pass.
 
 This stage defines metadata required for the private hosted-media upload flow:
 
@@ -18,12 +18,12 @@ This stage defines metadata required for the private hosted-media upload flow:
 - Account deletion cascades media metadata and reservations. Audit rows retain their event record with a null account reference.
 - Audit metadata must be a bounded JSON object, not an arbitrary string or array.
 
-## Deliberate non-goals
+## Current boundaries
 
-- No upload route, signed URL, R2 binding, bucket, or object access is introduced.
-- No media bytes are stored in D1.
-- No migration is applied to production by this draft.
-- No public sharing, playback, downloads, billing, or library UI is enabled.
+- Recording bytes remain in the private R2 bucket; D1 stores metadata, reservations, and the opaque multipart upload ID only.
+- The browser uploads parts through authenticated, account-scoped Worker routes. No public or anonymous upload endpoint is introduced.
+- This first multipart version does not yet resume after the browser page is closed or reloaded; uploaded part tracking is not persisted.
+- The migration has not been applied remotely, and the Worker has not been deployed or enabled as part of this work.
 
 ## Integration requirements before merge
 
