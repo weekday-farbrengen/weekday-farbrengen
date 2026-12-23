@@ -136,6 +136,10 @@ export async function handleHostedStorageSubscriptionRoute({
   if (parsed.error) return json({ error: parsed.error }, parsed.status);
   const data = parsed.value;
 
+  if ((isCheckout || isUpgrade) && env.MEDIA_UPLOADS_ENABLED !== "true") {
+    return json({ error: "Hosted storage subscriptions are not available until hosted uploads are enabled for this environment." }, 503);
+  }
+
   if (isCheckout) {
     if (data.consent !== true || data.consentVersion !== HOSTED_STORAGE_CONSENT_VERSION) {
       return json({ error: "Explicit consent to the current monthly price and hosted-storage terms is required." }, 400);
@@ -298,7 +302,7 @@ export async function handleHostedStorageSubscriptionRoute({
           "items[0][id]": item.id,
           "items[0][price]": pricing.priceId,
           "items[0][quantity]": String(pricing.storageBlocks),
-          proration_behavior: "always_invoice",
+          proration_behavior: "none",
           payment_behavior: "pending_if_incomplete"
         }
       });
@@ -308,7 +312,7 @@ export async function handleHostedStorageSubscriptionRoute({
         status: "awaiting_payment_confirmation",
         storageBlocks: pricing.storageBlocks,
         monthlyAmountCents: pricing.totalAmountCents,
-        message: "The storage increase will become billable capacity only after Stripe confirms payment."
+        message: "The new allocation will take effect after the next monthly invoice is paid; no immediate prorated charge is requested."
       });
     } catch {
       await env.DB.batch([
