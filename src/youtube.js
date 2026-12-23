@@ -562,8 +562,7 @@ export async function processYouTubePublications(env) {
   const lock = await env.DB.prepare("SELECT lease_token FROM youtube_worker_lock WHERE id='primary'").first();
   if (!lock || lock.lease_token !== leaseToken) return 0;
   try {
-    await processOneYouTubePublication(env);
-    return 1;
+    return await processOneYouTubePublication(env) ? 1 : 0;
   } finally {
     await env.DB.prepare("DELETE FROM youtube_worker_lock WHERE id='primary' AND lease_token=?").bind(leaseToken).run();
   }
