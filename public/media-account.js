@@ -183,12 +183,15 @@ uploadForm?.addEventListener("submit",async event=>{
       uploadStatus.textContent="This file needs "+formatBytes(file.size)+", but only "+formatBytes(available)+" is available. No upload has started. Free storage or request another 2 GiB before trying again.";
       return;
     }
+    uploadStatus.textContent="Checking for a previous upload before starting…";
+    const active=await mediaApi("/api/media/uploads/active",{method:"GET",headers:{}});
+    const matchingUploads=(active.uploads||[]).filter(item=>item.fileName===file.name&&item.contentType===type&&item.sizeBytes===file.size&&Date.parse(item.reservationExpiresAt)>Date.now());
     let intent;
     if(selectedResumeUpload&&selectedResumeUpload.fileName===file.name&&selectedResumeUpload.contentType===type&&selectedResumeUpload.sizeBytes===file.size){
-      uploadStatus.textContent="Rechecking the unfinished upload before resuming…";
-      const active=await mediaApi("/api/media/uploads/active",{method:"GET",headers:{}});
-      intent=(active.uploads||[]).find(item=>item.mediaItemId===selectedResumeUpload.mediaItemId);
+      intent=matchingUploads.find(item=>item.mediaItemId===selectedResumeUpload.mediaItemId);
       if(!intent)throw new Error("That unfinished upload has expired or is no longer available. Select the file again to start a new upload.");
+    }else if(matchingUploads.length){
+      intent=matchingUploads[0];
     }else{
       uploadStatus.textContent="Reserving "+formatBytes(file.size)+" before any file data is uploaded…";
       intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
