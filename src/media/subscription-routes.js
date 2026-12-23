@@ -368,27 +368,32 @@ export async function handleHostedStorageSubscriptionRoute({
       }
       const graceUntil = new Date(nowMs + 90 * 24 * 60 * 60 * 1000).toISOString();
       await env.DB.prepare(
-        "UPDATE media_storage_subscriptions SET status='canceled',cancel_at_period_end=0,canceled_at=?," +
-        "grace_started_at=?,grace_until=?,updated_at=? WHERE id=? AND account_id=?"
+        "UPDATE media_storage_subscriptions SET status='canceled',cancel_at_period_end=0,canceled_at=COALESCE(canceled_at,?)," +
+        "grace_started_at=COALESCE(grace_started_at,?),grace_until=COALESCE(grace_until,?),updated_at=? WHERE id=? AND account_id=?"
       ).bind(nowIso, nowIso, graceUntil, nowIso, row.id, account.id).run();
+      const persistedGrace = await env.DB.prepare(
+        "SELECT grace_started_at,grace_until FROM media_storage_subscriptions WHERE id=? AND account_id=?"
+      ).bind(row.id, account.id).first();
+      const actualGraceStart = persistedGrace?.grace_started_at || nowIso;
+      const actualGraceUntil = persistedGrace?.grace_until || graceUntil;
       await env.DB.prepare(
         "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
         "VALUES(?,?,?, ?,?,'scheduled',?,?)"
-      ).bind(crypto.randomUUID(), account.id, row.id, nowIso, graceUntil, nowIso, nowIso).run();
+      ).bind(crypto.randomUUID(), account.id, row.id, actualGraceStart, actualGraceUntil, nowIso, nowIso).run();
       let notificationSent = false;
       if (sendEmail) {
         notificationSent = await sendEmail(env, account.email_normalized, "Your Weekday Farbrengen hosted-storage subscription was canceled",
           "Your recurring hosted-storage billing has stopped. Your recordings remain available during the 90-day grace period. The current archive deadline is " +
-          graceUntil + ". On day 88 we will create an archive copy, on day 89 verify it, and on day 90 remove active copies only if every archive object passes verification. " +
+          actualGraceUntil + ". On day 88 we will create an archive copy, on day 89 verify it, and on day 90 remove active copies only if every archive object passes verification. " +
           "If any verification or deletion step fails, your active recordings will be retained and an administrator alerted.\n\nWeekday Farbrengen");
       }
       if (notificationSent) {
         await env.DB.prepare(
           "UPDATE media_archive_jobs SET cancellation_notice_at=?,updated_at=? " +
           "WHERE account_id=? AND subscription_id=? AND grace_started_at=? AND cancellation_notice_at IS NULL"
-        ).bind(nowIso, nowIso, account.id, row.id, nowIso).run();
+        ).bind(nowIso, nowIso, account.id, row.id, actualGraceStart).run();
       }
-      return json({ canceled: true, graceUntil, notificationSent });
+      return json({ canceled: true, graceUntil: actualGraceUntil, notificationSent });
     } catch {
       return json({ error: "Cancellation could not be confirmed. No archive or deletion was started." }, 502);
     }
