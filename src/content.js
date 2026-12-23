@@ -7,7 +7,7 @@ const slugify=value=>text(value,180).toLowerCase().normalize('NFKD').replace(/[\
 const list=value=>Array.isArray(value)?[...new Set(value.filter(x=>typeof x==='string'&&x.length<=100))].slice(0,100):[];
 const validUrl=value=>{if(!value)return true;try{const u=new URL(value);return u.protocol==='https:'||u.protocol==='http:'}catch{return false}};
 const fields={
- hachlotos:{table:'hachlotos',columns:['slug','title','description','category','level','sort_order','published'],required:['title'],defaults:{description:'',category:'',level:'regular',sort_order:0,published:0}},
+ hachlotos:{table:'hachlotos',columns:['slug','title','description','category','level','emphasis_score','ripple_score','doability_score','reach_score','sort_order','published'],required:['title'],defaults:{description:'',category:'',level:'regular',emphasis_score:null,ripple_score:null,doability_score:null,reach_score:null,sort_order:0,published:0}},
  sources:{table:'sources',columns:['title','work','volume','page','letter','passage','description','url','verification_status','notes','sort_order','published'],required:['title'],defaults:{work:'',volume:'',page:'',letter:'',passage:'',description:'',url:'',verification_status:'unverified',notes:'',sort_order:0,published:1}},
  'resource-groups':{table:'resource_groups',columns:['slug','title','description','sort_order','published'],required:['title'],defaults:{description:'',sort_order:0,published:0}},
  resources:{table:'resources',columns:['group_id','title','description','url','resource_type','sort_order','published'],required:['title'],defaults:{group_id:null,description:'',url:'',resource_type:'link',sort_order:0,published:0}}
@@ -51,6 +51,7 @@ async function adminCollection(req,env,u){
   if(collection==='hachlotos'||collection==='resource-groups'){value.slug=slugify(value.slug||value.title)||('entry-'+crypto.randomUUID().slice(0,8));const duplicate=await env.DB.prepare('SELECT id FROM '+cfg.table+' WHERE slug=? AND id IS NOT ? LIMIT 1').bind(value.slug,id||'').first();if(duplicate)return json({error:'That URL slug is already in use. Choose a different one.'},409)}
   if(collection==='sources'&&!['verified','partial','unverified','reference_only'].includes(value.verification_status))return json({error:'Choose a valid source verification status.'},400);
   if(collection==='hachlotos'&&!['regular','tohu'].includes(value.level))return json({error:'Choose regular or tohu.'},400);
+  if(collection==='hachlotos'){for(const key of ['emphasis_score','ripple_score','doability_score','reach_score']){const raw=value[key];if(raw===''||raw===null||raw===undefined)value[key]=null;else{const score=Number(raw);if(!Number.isInteger(score)||score<1||score>5)return json({error:'Each Hachlota score must be an integer from 1 to 5, or left unscored.'},400);value[key]=score;}}}
   if(collection==='resources'&&!['link','document','video','audio','tool','other'].includes(value.resource_type))return json({error:'Choose a valid resource type.'},400);
   if(collection==='resources'&&value.group_id){const g=await env.DB.prepare('SELECT id FROM resource_groups WHERE id=?').bind(value.group_id).first();if(!g)return json({error:'The selected resource heading does not exist.'},400)}
   if(collection==='sources'&&!validUrl(text(value.url,1000)))return json({error:'Source URL must be a valid HTTP or HTTPS link.'},400);

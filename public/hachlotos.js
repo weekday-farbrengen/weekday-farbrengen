@@ -1,12 +1,14 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hList=document.querySelector('#hachlotos-list'),hSearch=document.querySelector('#hachlota-search'),tohuList=document.querySelector('#tohu-list'),tohuSearch=document.querySelector('#tohu-search'),sList=document.querySelector('#sources-list'),sSearch=document.querySelector('#source-search');let hItems=[],sItems=[];
 function card(h){
- const rank=Number(h.sort_order)>=1&&Number(h.sort_order)<=30?'Rank '+Number(h.sort_order):'';
+ const scoreKeys=['emphasis_score','ripple_score','doability_score','reach_score'];
+ const scoreNames=['Emphasis','Ripple','Doability','Reach'];
+ const dots='<span class="hachlota-score-dots" role="img" aria-label="'+scoreNames.map((name,i)=>name+': '+(Number(h[scoreKeys[i]])>=1&&Number(h[scoreKeys[i]])<=5?'score '+Number(h[scoreKeys[i]]):'not scored')).join('; ')+'">'+scoreKeys.map(key=>{const score=Number(h[key]);const level=Number.isInteger(score)&&score>=1&&score<=5?score:'unset';return '<i class="score-dot score-'+level+'" aria-hidden="true"></i>';}).join('')+'</span>';
  const level=h.level==='tohu'?'Tohu challenge':'';
- const summaryMeta=[rank,level].filter(Boolean).join(' · ');
+ const summaryMeta=level;
  const refs=h.sources?.length?'<div class="library-related"><strong>Sources</strong><ul>'+h.sources.map(s=>'<li><a href="#source-'+esc(s.id)+'">'+esc([s.title,s.work,s.volume,s.page,s.letter].filter(Boolean).join(' · '))+'</a>'+(s.verification_status==='verified'?' <span class="source-status">Verified</span>':s.verification_status==='partial'?' <span class="source-status">Partially verified</span>':s.verification_status==='reference_only'?' <span class="source-status">Reference details only</span>':' <span class="source-status">Not yet verified</span>')+'</li>').join('')+'</ul></div>':'';
  const resources=h.resources?.length?'<div class="library-related"><strong>Resources</strong><ul>'+h.resources.map(r=>r.group_id?'<li><a href="/resources.html#'+esc(r.group_slug)+'">'+esc(r.group_title)+' — view resources</a></li>':'<li><a href="/resources.html#resource-'+esc(r.id)+'">'+esc(r.title)+'</a></li>').join('')+'</ul></div>':'';
- return '<details class="library-hachlota-card" id="'+esc(h.slug)+'"><summary><span class="hachlota-summary-title">'+esc(h.title)+'</span>'+(summaryMeta?'<span class="hachlota-summary-meta">'+esc(summaryMeta)+'</span>':'')+'<span class="hachlota-toggle" aria-hidden="true"></span></summary><div class="hachlota-card-content">'+(h.description?'<p>'+esc(h.description).replace(/\n/g,'<br>')+'</p>':'')+refs+resources+'</div></details>';
+ return '<details class="library-hachlota-card" id="'+esc(h.slug)+'"><summary><span class="hachlota-summary-title">'+esc(h.title)+'</span>'+dots+(summaryMeta?'<span class="hachlota-summary-meta">'+esc(summaryMeta)+'</span>':'')+'<span class="hachlota-toggle" aria-hidden="true"></span></summary><div class="hachlota-card-content">'+(h.description?'<p>'+esc(h.description).replace(/\n/g,'<br>')+'</p>':'')+refs+resources+'</div></details>';
 }
 function renderGroupedHachlotos(container,items,emptyMessage){
  if(!items.length){container.innerHTML='<p class="library-empty">'+emptyMessage+'</p>';return;}
