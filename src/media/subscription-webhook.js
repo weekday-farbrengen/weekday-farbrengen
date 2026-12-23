@@ -50,7 +50,7 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       "UPDATE media_storage_subscriptions SET status='canceled',cancel_at_period_end=0,canceled_at=COALESCE(canceled_at,?)," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end)," +
       "grace_started_at=COALESCE(grace_started_at,?),grace_until=COALESCE(grace_until,?),updated_at=? " +
-      "WHERE id=? AND stripe_subscription_id=?"
+      "WHERE id=? AND stripe_subscription_id=? AND status<>'canceled'"
     ).bind(unixIso(subscription.canceled_at) || nowIso, periodStart, periodEnd,
       grace.graceStartedAt, grace.graceUntil, nowIso, row.id, id).run();
     await env.DB.prepare(
@@ -77,6 +77,10 @@ async function processEvent({ env, event, nowIso }) {
         !/^sub_[A-Za-z0-9]+$/.test(subscriptionId || "") || !/^cus_[A-Za-z0-9]+$/.test(customerId || "")) {
       return { ignored: true };
     }
+    const customer = await env.DB.prepare(
+      "SELECT stripe_customer_id FROM media_storage_billing_customers WHERE account_id=?"
+    ).bind(accountId).first();
+    if (!customer || customer.stripe_customer_id !== customerId) return { ignored: true };
     const result = await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status='incomplete',updated_at=? " +
       "WHERE id=? AND account_id=? AND checkout_session_id=? AND status='checkout_pending'"
@@ -107,9 +111,15 @@ async function processEvent({ env, event, nowIso }) {
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status=?,last_invoice_id=?,last_payment_status=?," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
-      "WHERE id=? AND stripe_subscription_id=?"
+      "WHERE id=? AND stripe_subscription_id=? AND status<>'canceled'"
     ).bind(paid ? "active" : "past_due", object.id || null, paid ? "paid" : "failed",
       unixIso(period.start), unixIso(period.end), nowIso, row.id, subscriptionId).run();
+    if (paid) {
+      await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
+        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
+      ).bind(nowIso, row.account_id).run();
+    }
     return { processed: true, subscriptionId, status: paid ? "active" : "past_due" };
   }
 
