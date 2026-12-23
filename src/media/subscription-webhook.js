@@ -155,7 +155,8 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
 
   if (event.type === "checkout.session.expired") {
     const localId = object.metadata?.hosted_storage_record_id;
-    if (!SAFE_ID.test(localId || "")) return { ignored: true };
+    const accountId = object.metadata?.weekday_farbrengen_account_id;
+    if (!SAFE_ID.test(localId || "") || !SAFE_ID.test(accountId || "")) return { ignored: true };
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status='incomplete_expired',updated_at=? " +
       "WHERE id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?)"
@@ -163,7 +164,7 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
     if (typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
       await env.DB.prepare(
         "UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL"
-      ).bind(nowIso, object.metadata.consent_id, object.metadata.weekday_farbrengen_account_id).run();
+      ).bind(nowIso, object.metadata.consent_id, accountId).run();
     }
     return { processed: true, status: "incomplete_expired" };
   }
