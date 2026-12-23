@@ -273,8 +273,8 @@ async function cleanupCancelingUpload(env, row, nowIso) {
     return false;
   }
   // An abort error plus no assembled object is ambiguous: the multipart upload
-  // may still be open. Keep the reservation in "canceling" so it continues to
-  // count against quota, and let a later retry/cleanup attempt resolve it.
+  // may still be open. Keep cancel_requested_at set on the active reservation
+  // so it continues to count against quota, and retry cleanup later.
   if (abortFailed && !assembledObject && !abortConfirmsUploadGone) return false;
   if (assembledObject) {
     try {
