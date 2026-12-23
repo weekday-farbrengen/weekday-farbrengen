@@ -34,7 +34,7 @@ Checkout and upgrades are rejected unless `MEDIA_UPLOADS_ENABLED=true` in that e
 - Invoice-paid events activate the subscription and apply any pending storage increase. Failed or action-required invoices pause new uploads.
 - A canceled subscription creates a 90-day archive job.
 - Day 88 copies hosted objects to the private archive prefix.
-- Day 89 verifies archive copies against the original SHA-256 evidence. For multipart uploads, it re-hashes each archived part and recomputes the stored part-manifest digest. For full-file SHA-256 objects, the current Worker verifier supports files up to 32 MiB. Larger full-file objects are blocked and alerted rather than deleted; a streaming SHA-256 verifier is still required for those objects.
+- Day 89 verifies archive copies against the original SHA-256 evidence. For multipart uploads, it re-hashes each archived part and recomputes the stored part-manifest digest. For full-file SHA-256 objects, the Worker uses resumable streaming SHA-256 in bounded 32 MiB chunks, persisting verification state between scheduled invocations.
 - Day 90 deletes an active source object only after all archive objects for that account have passed verification and the grace deadline has passed. It then points the media-library record to the verified archive object. Any copy, checksum, or delete uncertainty blocks deletion and raises an admin notification.
 - Resubscription before deletion supersedes the archive job. The archive process never treats a copy or size-only check as proof of SHA-256 integrity.
 
@@ -100,5 +100,5 @@ For Stripe card subscriptions, include both the 2.9% + $0.30 Payments fee and th
 - Configure a Stripe test Price and a separate hosted-storage webhook endpoint/secret in test only.
 - Test checkout, recurring invoice paid/failed/action-required events, duplicate and out-of-order webhooks, portal recovery, consent snapshots, cancellation, and resubscription.
 - Test quota caps before and after an approved increment and only activate the increment after invoice-paid confirmation.
-- Test archive copy, SHA-256 verification, retries, restoration, and deletion safeguards with test objects. Large full-file SHA-256 objects remain fail-closed until streaming verification is implemented.
+- Test archive copy, SHA-256 verification, retries, restoration, and deletion safeguards with test objects. Verify resumable streaming SHA-256 progress and restoration on large test objects.
 - No Production enablement, customer charges, or data deletion without a separate release approval.
