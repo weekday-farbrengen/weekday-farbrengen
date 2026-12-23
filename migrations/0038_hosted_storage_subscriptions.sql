@@ -36,6 +36,7 @@ CREATE TABLE media_storage_subscriptions (
   pending_allocated_bytes INTEGER CHECK (pending_allocated_bytes IS NULL OR pending_allocated_bytes = pending_storage_blocks * 2000000000),
   pending_unit_amount_cents INTEGER CHECK (pending_unit_amount_cents IS NULL OR pending_unit_amount_cents > 0),
   pending_consent_id TEXT,
+  pending_effective_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   CHECK ((grace_started_at IS NULL AND grace_until IS NULL) OR
