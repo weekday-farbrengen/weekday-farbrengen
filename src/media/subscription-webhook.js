@@ -59,8 +59,10 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       "VALUES(?,?,?,?,?,'scheduled',?,?)"
     ).bind(crypto.randomUUID(), row.account_id, row.id, grace.graceStartedAt, grace.graceUntil, nowIso, nowIso).run();
   } else {
-    const nextStatus = ["active","trialing"].includes(status) &&
-      ["failed","requires_action"].includes(row.last_payment_status) ? "past_due" : status;
+    const nextStatus = row.status === "cancel_pending" && !cancelAtPeriodEnd
+      ? "cancel_pending"
+      : ["active","trialing"].includes(status) && ["failed","requires_action"].includes(row.last_payment_status)
+        ? "past_due" : status;
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?," +
       "cancel_at_period_end=?,current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end)," +
@@ -157,7 +159,8 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
       "pending_effective_at=CASE WHEN ?=1 THEN NULL ELSE pending_effective_at END," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
       "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
-    ).bind(subscriptionId, paid ? "active" : "past_due", object.id || null, paid ? "paid" : requiresAction ? "requires_action" : "failed",
+    ).bind(subscriptionId, row.status === "cancel_pending" ? "cancel_pending" : paid ? "active" : "past_due",
+      object.id || null, paid ? "paid" : requiresAction ? "requires_action" : "failed",
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
