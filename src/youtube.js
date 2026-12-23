@@ -263,6 +263,38 @@ async function requestPublication({ request, env, json, notifyAdmin = async () =
   return json({ ok: true, status: "pending_review", id }, 201);
 }
 
+async function getOwnerPublication({ request, env, json }) {
+  const path = new URL(request.url).pathname;
+  const prefix = "/api/media/items/";
+  const suffix = "/youtube-publication";
+  if (!path.startsWith(prefix) || !path.endsWith(suffix)) return null;
+  const itemId = path.slice(prefix.length, -suffix.length);
+  if (!/^[0-9a-f-]{36}$/i.test(itemId)) return null;
+  const account = await authenticatedAccount(request, env, new Date().toISOString());
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  const item = await env.DB.prepare("SELECT id FROM media_items WHERE id=? AND account_id=?")
+    .bind(itemId, account.id).first();
+  if (!item) return json({ error: "Recording not found." }, 404);
+  const publication = await env.DB.prepare(
+    "SELECT status,title,playlist_title,youtube_video_id,last_error_code,requested_at,published_at " +
+    "FROM youtube_publications WHERE media_item_id=? AND account_id=?"
+  ).bind(item.id, account.id).first();
+  const playlist = await env.DB.prepare("SELECT title FROM youtube_user_playlists WHERE account_id=?")
+    .bind(account.id).first();
+  return json({
+    publication: publication ? {
+      status: publication.status,
+      title: publication.title,
+      playlistTitle: publication.playlist_title,
+      videoUrl: publication.youtube_video_id ? "https://www.youtube.com/watch?v=" + publication.youtube_video_id : null,
+      lastErrorCode: publication.last_error_code,
+      requestedAt: publication.requested_at,
+      publishedAt: publication.published_at
+    } : null,
+    playlistTitle: playlist?.title || null
+  });
+}
+
 async function listAdminPublications({ env, json }) {
   const { results = [] } = await env.DB.prepare(
     "SELECT p.id,p.title,p.description,p.playlist_title,p.status,p.youtube_video_id,p.last_error_code,p.requested_at,p.reviewed_at," +
@@ -648,6 +680,7 @@ export async function handleYouTubeRoute(context) {
   if (url.pathname === "/api/admin/youtube/publications" && request.method === "GET") return listAdminPublications(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}$/i.test(url.pathname)) return reviewPublication(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}\/retry$/i.test(url.pathname)) return retryFailedPublication(context);
+  if (url.pathname.startsWith("/api/media/items/") && url.pathname.endsWith("/youtube-publication") && request.method === "GET") return getOwnerPublication(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/youtube-publication$/i.test(url.pathname) && request.method === "POST") {
     return requestPublication(context);
   }
