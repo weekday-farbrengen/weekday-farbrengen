@@ -11,7 +11,7 @@
 
 ## Technical design
 
-- Use YouTube Data API v3 with the server-side OAuth authorization-code flow and offline access. Request only `youtube.upload` and `youtube.force-ssl` scopes (video upload plus playlist management).
+- Use YouTube Data API v3 with the server-side OAuth authorization-code flow and offline access. Request `youtube.upload` and `youtube.force-ssl`: the first supports video uploads; the second is needed for playlist management and also grants broader video/comment/caption permissions. The admin connection screen must disclose this before authorization.
 - Store the refresh token and resumable upload-session URL encrypted with AES-GCM using a dedicated 256-bit Cloudflare Worker secret. Never return or log either value.
 - Bind the OAuth callback to a one-time, short-lived state token stored only as a hash in D1 and compared with a Secure, HttpOnly, SameSite cookie.
 - Verify the connected channel with `channels.list(mine=true)` before saving the connection.
