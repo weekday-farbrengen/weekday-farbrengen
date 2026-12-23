@@ -101,12 +101,13 @@ async function processEvent({ env, event, nowIso }) {
     return applySubscriptionObject({ env, subscription: object, nowIso });
   }
 
-  if (event.type === "invoice.paid" || event.type === "invoice.payment_failed") {
+  if (event.type === "invoice.paid" || event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") {
     const subscriptionId = typeof object.subscription === "string" ? object.subscription : object.subscription?.id;
     if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId || "")) return { ignored: true };
     const row = await findSubscription(env, subscriptionId);
     if (!row) return { ignored: true };
     const paid = event.type === "invoice.paid";
+    const requiresAction = event.type === "invoice.payment_action_required";
     const period = object.lines?.data?.[0]?.period || {};
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status=?,last_invoice_id=?,last_payment_status=?," +
@@ -119,7 +120,7 @@ async function processEvent({ env, event, nowIso }) {
       "pending_consent_id=CASE WHEN ?=1 THEN NULL ELSE pending_consent_id END," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
       "WHERE id=? AND stripe_subscription_id=? AND status<>'canceled'"
-    ).bind(paid ? "active" : "past_due", object.id || null, paid ? "paid" : "failed",
+    ).bind(paid ? "active" : "past_due", object.id || null, paid ? "paid" : requiresAction ? "requires_action" : "failed",
       paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0, paid ? 1 : 0,
       unixIso(period.start), unixIso(period.end), nowIso, row.id, subscriptionId).run();
     if (paid) {
