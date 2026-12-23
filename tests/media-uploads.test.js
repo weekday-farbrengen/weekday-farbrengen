@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   MAX_MEDIA_UPLOAD_BYTES, MULTIPART_PART_BYTES, UPLOAD_RESERVATION_TTL_SECONDS,
-  validateUploadRequest, handleMediaUploadRoute
+  validateUploadRequest, handleMediaUploadRoute, purgeExpiredUploadReservations
 } from "../src/media/uploads.js";
 import { SESSION_COOKIE_NAME } from "../src/media/foundation.js";
 
@@ -196,4 +196,55 @@ test("completed object with the wrong size or content type is quarantined", asyn
   const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId } });
   assert.equal(response.status, 422);
   assert.deepEqual(mock.calls.deletes, [objectKey]);
+});
+
+
+test("expiry cleanup removes an assembled but uncommitted object when multipart abort reports it is already complete", async () => {
+  const calls = { deleted: [], batches: [], heads: 0 };
+  const expired = { reservation_id: reservationId, account_id: account.id, media_item_id: itemId,
+    multipart_upload_id: "already-completed-upload", object_key: objectKey };
+  const env = {
+    DB: {
+      prepare(sql) {
+        return { bind() { return {
+          all: async () => ({ results: [expired] }),
+          run: async () => ({ meta: { changes: 1 } })
+        }; } };
+      },
+      batch: async statements => { calls.batches.push(statements); return statements.map(() => ({ meta: { changes: 1 } })); }
+    },
+    MEDIA_BUCKET: {
+      resumeMultipartUpload: () => ({ abort: async () => { throw new Error("NoSuchUpload: multipart upload is already complete"); } }),
+      head: async key => { calls.heads++; assert.equal(key, objectKey); return { size: 1024 }; },
+      delete: async key => { calls.deleted.push(key); }
+    }
+  };
+  const cleaned = await purgeExpiredUploadReservations(env);
+  assert.equal(cleaned, 1);
+  assert.equal(calls.heads, 1);
+  assert.deepEqual(calls.deleted, [objectKey]);
+  assert.equal(calls.batches.length, 1);
+  assert.ok(calls.batches[0].some(statement => statement.sql.includes("status='expired'")));
+  assert.ok(calls.batches[0].some(statement => statement.sql.includes("DELETE FROM media_upload_parts")));
+});
+
+test("expiry cleanup keeps the reservation active when abort fails and no assembled object exists", async () => {
+  const calls = { batches: 0, deleted: [] };
+  const expired = { reservation_id: reservationId, account_id: account.id, media_item_id: itemId,
+    multipart_upload_id: "still-open-upload", object_key: objectKey };
+  const env = {
+    DB: {
+      prepare() { return { bind() { return { all: async () => ({ results: [expired] }) }; } }; },
+      batch: async statements => { calls.batches++; return statements.map(() => ({ meta: { changes: 1 } })); }
+    },
+    MEDIA_BUCKET: {
+      resumeMultipartUpload: () => ({ abort: async () => { throw new Error("temporary storage failure"); } }),
+      head: async () => null,
+      delete: async key => { calls.deleted.push(key); }
+    }
+  };
+  const cleaned = await purgeExpiredUploadReservations(env);
+  assert.equal(cleaned, 1);
+  assert.equal(calls.batches, 0);
+  assert.deepEqual(calls.deleted, []);
 });
