@@ -58,10 +58,12 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       "VALUES(?,?,?,?,?,'scheduled',?,?)"
     ).bind(crypto.randomUUID(), row.account_id, row.id, grace.graceStartedAt, grace.graceUntil, nowIso, nowIso).run();
   } else {
+    const nextStatus = ["active","trialing"].includes(status) &&
+      ["failed","requires_action"].includes(row.last_payment_status) ? "past_due" : status;
     await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET status=?,cancel_at_period_end=?,current_period_start=COALESCE(?,current_period_start)," +
       "current_period_end=COALESCE(?,current_period_end),updated_at=? WHERE id=? AND stripe_subscription_id=? AND status<>'canceled'"
-    ).bind(status, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, row.id, id).run();
+    ).bind(nextStatus, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, row.id, id).run();
   }
   return { processed: true, subscriptionId: id, status };
 }
