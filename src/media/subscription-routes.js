@@ -276,6 +276,12 @@ export async function handleHostedStorageSubscriptionRoute({
         (typeof stripeSubscription.customer === "string" ? stripeSubscription.customer : stripeSubscription.customer?.id) !== customer.stripe_customer_id) {
       return json({ error: "The Stripe subscription does not match this account." }, 409);
     }
+    if (!["active","trialing"].includes(stripeSubscription.status)) {
+      return json({ error: "Stripe does not report this subscription as active. Resolve billing before increasing storage." }, 409);
+    }
+    const stripePeriodEnd = Number.isSafeInteger(stripeSubscription.current_period_end) && stripeSubscription.current_period_end > 0
+      ? new Date(stripeSubscription.current_period_end * 1000).toISOString()
+      : existing.current_period_end;
     const items = stripeSubscription.items?.data || [];
     const item = items.find(value => value.price?.id === pricing.priceId);
     if (!item || Number(item.quantity) !== Number(existing.storage_blocks)) {
@@ -294,7 +300,7 @@ export async function handleHostedStorageSubscriptionRoute({
         "UPDATE media_storage_subscriptions SET pending_storage_blocks=?,pending_allocated_bytes=?," +
         "pending_unit_amount_cents=?,pending_consent_id=?,pending_effective_at=?,updated_at=? WHERE id=? AND account_id=? " +
         "AND status IN ('active','trialing') AND pending_storage_blocks IS NULL"
-      ).bind(pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, consentId, existing.current_period_end, nowIso, existing.id, account.id)
+      ).bind(pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, consentId, stripePeriodEnd, nowIso, existing.id, account.id)
     ]);
     try {
       const updated = await stripeRequest({
