@@ -88,12 +88,17 @@ function mediaElement(item){
   const card=document.createElement("article");
   card.className="record-result";
   const heading=document.createElement("h4");heading.textContent=item.display_name;card.append(heading);
-  const meta=document.createElement("p");meta.textContent=formatBytes(item.size_bytes)+" · "+item.content_type+" · "+new Date(item.created_at).toLocaleString();card.append(meta);
-  const source="/api/media/items/"+encodeURIComponent(item.id)+"/content";
+  const meta=document.createElement("p");meta.textContent=(item.visibility==="public"?"Public":"Private")+" · "+formatBytes(item.size_bytes)+" · "+item.content_type+" · "+new Date(item.created_at).toLocaleString();card.append(meta);
+  const privateSource="/api/media/items/"+encodeURIComponent(item.id)+"/content";
+  const publicSource="/api/media/public/"+encodeURIComponent(item.id)+"/content";
+  const source=item.visibility==="public"?publicSource:privateSource;
   if(item.content_type.startsWith("audio/")){
     const player=document.createElement("audio");player.controls=true;player.preload="none";player.src=source;player.style.width="100%";card.append(player);
   }else if(item.content_type.startsWith("video/")){
     const player=document.createElement("video");player.controls=true;player.preload="none";player.src=source;player.style.width="100%";player.style.maxHeight="360px";card.append(player);
+  }
+  if(item.visibility==="public"){
+    const publicLink=document.createElement("a");publicLink.href=publicSource;publicLink.textContent="Public link";publicLink.target="_blank";publicLink.rel="noopener noreferrer";card.append(publicLink);
   }
   const link=document.createElement("a");link.href=source+"?download=1";link.textContent="Download";link.setAttribute("download",item.display_name);card.append(link);
   return card;
@@ -103,7 +108,8 @@ async function loadLibrary(){
     const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
     libraryPanel.hidden=false;
     const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2147483648;
-    quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+".";
+    const reserved=result.quota.reservedBytes||0,available=result.quota.availableBytes??Math.max(0,total-used-reserved);
+    quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+". "+formatBytes(reserved)+" reserved for uploads/livestreams; "+formatBytes(available)+" available.";
     await loadStorageRequest();
     libraryList.replaceChildren();
     if(!result.items.length){const empty=document.createElement("p");empty.textContent="Your library is empty. Upload a recording to get started.";libraryList.append(empty)}

@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const source = await readFile(new URL("../public/livestream-host.js", import.meta.url), "utf8");
+const directorySource = await readFile(new URL("../public/all-farbrengens.js", import.meta.url), "utf8");
+
+test("final-payment bank authentication can run without a mounted Payment Element", () => {
+  assert.ok(source.includes('(!stripeElements&&!(currentPaymentStage==="final_balance"&&!currentPaymentNeedsCard))'));
+  assert.ok(source.includes('?await stripeClient.handleNextAction({clientSecret:currentPaymentClientSecret})'));
+});
+
+test("already-processing and already-succeeded final payments wait for webhook confirmation without another charge", () => {
+  assert.match(source, /data\.status==="succeeded"\|\|data\.status==="processing"/);
+  assert.match(source, /await waitForPaymentConfirmation\(currentPaymentBroadcastId,currentPaymentStage\)/);
+  assert.match(source, /form\.classList\.add\("hidden"\)/);
+});
+
+test("scheduled public livestreams appear on their associated circle cards without exposing a watch link before going live", () => {
+  assert.ok(directorySource.includes("upcomingByCircle=new Map()"));
+  assert.ok(directorySource.includes("for(const stream of live.upcoming||[])"));
+  assert.ok(directorySource.includes("UPCOMING LIVESTREAM"));
+  assert.ok(directorySource.includes("The host will start manually."));
+  assert.ok(directorySource.includes("upcomingByCircle.get(c.id).map(s=>'<p class=\"map-note\">"));
+});

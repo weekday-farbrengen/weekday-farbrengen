@@ -82,7 +82,7 @@ test("media library lists only the signed-in account's ready items and reports i
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.deepEqual(result.items, items);
-  assert.deepEqual(result.quota, { totalBytes: 2147483648, usedBytes: 512 });
+  assert.deepEqual(result.quota, { totalBytes: 2147483648, usedBytes: 512, reservedBytes: 0, availableBytes: 2147483136 });
   const listQuery = mock.calls.sql.find(call => call.sql.includes("FROM media_items WHERE account_id=?"));
   assert.ok(listQuery);
   assert.deepEqual(listQuery.values, [account.id]);

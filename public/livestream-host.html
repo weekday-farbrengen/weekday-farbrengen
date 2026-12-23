@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Host a Livestream — Weekday Farbrengen</title>
+  <style>
+    :root{color-scheme:light;--ink:#25251f;--muted:#66665e;--line:#deded5;--paper:#faf9f5;--accent:#5c6447;--soft:#efefe8}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    header{padding:18px 20px;border-bottom:1px solid var(--line);background:#fff}header a{color:inherit;text-decoration:none;font-weight:650}
+    main{width:min(720px,100%);margin:0 auto;padding:28px 18px 56px}h1{font-size:1.8rem;line-height:1.2;margin:0 0 8px}p{margin:8px 0 18px;color:var(--muted)}
+    .panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;margin:18px 0}
+    label,legend{font-weight:600;display:block;margin:0 0 7px}input[type=text],input[type=number],select{width:100%;min-height:46px;border:1px solid #bdbdb3;border-radius:8px;padding:10px 12px;background:#fff;color:var(--ink);font:inherit}
+    .field{margin:18px 0}.choice{display:flex;align-items:flex-start;gap:10px;margin:12px 0;font-weight:450}.choice input{margin-top:5px}
+    .hint{font-size:.92rem;color:var(--muted);margin:5px 0 0}.quote{font-size:1.15rem;font-weight:700;color:var(--ink)}button{min-height:48px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:600 1rem system-ui;padding:12px 18px;cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}
+    .notice{padding:14px;border-radius:8px;background:var(--soft);margin-top:16px;white-space:pre-wrap}.error{background:#f8e9e5;color:#702a1c}.success{background:#eaf0e6;color:#263a20}
+    .hidden{display:none!important}a{color:#3e5331}footer{margin-top:24px;font-size:.9rem;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header><a href="/">Weekday Farbrengen</a></header>
+  <main>
+    <h1>Host a livestream</h1>
+    <p>Set your broadcast choices before you begin. Livestreaming, circles, and media use one shared Weekday Farbrengen account.</p>
+    <div id="account-status" class="notice">Checking your account…</div>
+    <form id="setup-form" class="hidden">
+      <section class="panel">
+        <h2>1. Who can watch?</h2>
+        <div class="field">
+          <label for="visibility">Livestream visibility</label>
+          <select id="visibility" name="visibility">
+            <option value="public">Public — listed on the Livestream page and its circle page</option>
+            <option value="private">Private — only people with the private link</option>
+          </select>
+        </div>
+        <div class="field" id="circle-field">
+          <label for="circle">Farbrengen circle</label>
+          <select id="circle" name="circleId" required><option value="">Loading circles…</option></select>
+          <p class="hint">Public broadcasts must belong to an active, publicly listed circle.</p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>2. Schedule (optional)</h2>
+        <div class="field">
+          <label for="scheduled-start">Start date and time</label>
+          <input id="scheduled-start" name="scheduledStartAt" type="datetime-local">
+          <p class="hint">Leave this blank to start whenever you are ready. Scheduled events can be set 15 minutes to 30 days ahead. The host must open the studio and manually join/start the broadcast; the site never turns on your camera or microphone automatically. Public, paid events appear on the Livestream page as upcoming.</p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>3. What happens to the recording?</h2>
+        <label for="recording">Recording choice</label>
+        <select id="recording" name="recordingChoice">
+          <option value="private">Save privately to my media library</option>
+          <option value="public">Save publicly</option>
+          <option value="none">Do not record or save</option>
+        </select>
+        <p class="hint">Choose this before the broadcast. Existing storage allowance and approved storage increments apply. <a href="/media-account.html">View your media storage or request more</a>.</p>
+      </section>
+
+      <section class="panel">
+        <h2>4. Maximum broadcast duration</h2>
+        <div class="field">
+          <label for="duration">Maximum total duration (hours)</label>
+          <input id="duration" name="maxDurationHours" type="number" min="0.5" max="12" step="0.5" value="6" required>
+          <p class="hint">Six hours is the default. Select a longer maximum here before starting if needed (up to 12 hours). Paid extensions during the broadcast cannot exceed this ceiling.</p>
+        </div>
+        <label class="choice" id="six-hour-ack"><input id="ack-six" type="checkbox"> I understand the livestream automatically ends after six hours unless I select a longer maximum before starting.</label>
+        <label class="choice hidden" id="longer-ack"><input id="ack-longer" type="checkbox"> I understand that I selected a longer maximum duration and the livestream automatically ends when that maximum is reached.</label>
+      </section>
+
+      <section class="panel">
+        <h2>5. Payment authorization</h2>
+        <p>Livestreaming costs <strong>$2.50 per half-hour</strong>, rounded up based on actual broadcast time. The first $2.50 is paid before the broadcast and counts toward the final total. The stream is not interrupted at half-hour billing boundaries.</p>
+        <p class="quote" id="maximum-charge">Maximum authorized charge: $30.00</p>
+        <label class="choice"><input id="authorize-charge" type="checkbox"> I authorize an initial $2.50 payment and the final duration-based charge, up to the maximum shown above, at $2.50 per half-hour. Any initial payment is credited toward the final total.</label>
+      </section>
+
+      <div class="field" style="display:flex;gap:10px;flex-wrap:wrap">
+        <button id="preflight-button" type="submit">Review my livestream setup</button>
+        <button id="save-draft-button" type="button" class="hidden">Save setup as draft</button>
+      </div>
+      <div id="result" class="notice hidden" role="status" aria-live="polite"></div>
+    </form>
+    <section id="drafts-panel" class="panel hidden">
+      <h2>Your livestream drafts</h2>
+      <div id="drafts-list"></div>
+    </section>
+    <section id="payment-panel" class="panel hidden">
+      <h2 id="payment-heading">Secure card payment</h2>
+      <p id="payment-intro">Your card details are entered directly into Stripe's secure payment element.</p>
+      <div id="payment-element"></div>
+      <form id="stripe-payment-form" class="hidden">
+        <button id="pay-button" type="submit" disabled>Confirm card payment</button>
+      </form>
+      <div id="payment-message" class="notice hidden" role="status" aria-live="polite"></div>
+    </section>
+    <footer>Saving a draft does not charge you. The initial $2.50 payment is taken before a broadcast; any final balance is calculated after it ends, up to the maximum you approved.</footer>
+  </main>
+  <script src="https://js.stripe.com/v3/" defer></script>
+  <script src="/livestream-host.js" defer></script>
+</body>
+</html>
