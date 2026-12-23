@@ -66,3 +66,25 @@ test('direct resource relationship binds sort order before resource ID',()=>{
  const source=readFileSync(new URL('../src/content.js',import.meta.url),'utf8');
  assert.ok(source.includes('.bind(id,i,resourceIds[i])'));
 });
+
+test('Hachlota score migration adds four optional validated factor scores',()=>{
+ const schema=readFileSync(new URL('../migrations/0033_hachlota_factor_scores.sql',import.meta.url),'utf8');
+ for(const field of ['emphasis_score','ripple_score','doability_score','reach_score']){
+  assert.match(schema,new RegExp('ADD COLUMN '+field+' INTEGER'));
+  assert.match(schema,new RegExp(field+' IS NULL OR ('+field+' BETWEEN 1 AND 5)'));
+ }
+});
+test('public Hachlota cards display four factor dots instead of numeric ranks',()=>{
+ const source=readFileSync(new URL('../public/hachlotos.js',import.meta.url),'utf8');
+ assert.match(source,/emphasis_score.*ripple_score.*doability_score.*reach_score/);
+ assert.match(source,/hachlota-score-dots/);
+ assert.doesNotMatch(source,/Rank '\+Number\(h\.sort_order\)/);
+ const page=readFileSync(new URL('../public/hachlotos.html',import.meta.url),'utf8');
+ assert.match(page,/How to read the four indicators/);
+ assert.match(page,/score-5/);
+});
+test('admin Hachlota editor exposes all four factor scores',()=>{
+ const admin=readFileSync(new URL('../public/admin.js',import.meta.url),'utf8');
+ for(const field of ['emphasis_score','ripple_score','doability_score','reach_score'])assert.ok(admin.includes(field));
+ assert.match(admin,/Not scored/);
+});
