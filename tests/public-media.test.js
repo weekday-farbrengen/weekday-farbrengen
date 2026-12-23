@@ -102,7 +102,7 @@ test("public media endpoint supports byte ranges for browser seeking", async () 
 });
 
 test("public media HEAD requests return headers without a response body", async () => {
-  const { env } = makeEnv();
+  const { env, calls } = makeEnv();
   const response = await handleMediaUploadRoute({
     request: new Request("https://farbrengen.test/api/media/public/" + itemId + "/content", { method: "HEAD" }),
     env,
