@@ -94,7 +94,15 @@ jobs:
           db.executescript(open('migrations/0029_hachlotos_sources_resources.sql', encoding='utf-8').read())
           now = '2026-12-22T12:00:00.000Z'
           db.executescript(open('migrations/0030_content_suggestions.sql', encoding='utf-8').read())
+          db.executescript(open('migrations/0031_seed_hachlotos_content.sql', encoding='utf-8').read())
           db.execute("INSERT INTO content_suggestions(id,page,request_type,title,description,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", ('s1','resources','suggest_resource','Guide','Suggested guide',now,now))
+          assert db.execute("SELECT COUNT(*) FROM hachlotos WHERE published=1").fetchone()[0] >= 50
+          assert db.execute("SELECT COUNT(*) FROM sources WHERE published=1").fetchone()[0] >= 40
+          assert db.execute("SELECT level FROM hachlotos WHERE slug='finish-a-sefer'").fetchone()[0] == 'tohu'
+          assert db.execute("SELECT COUNT(*) FROM hachlotos WHERE level='tohu' AND published=1").fetchone()[0] >= 5
+          assert db.execute("SELECT COUNT(*) FROM hachlotos WHERE slug IN ('extra-kitzur-month','extra-kitzur-year') AND published=1").fetchone()[0] == 2
+          assert db.execute("SELECT COUNT(*) FROM hachlotos WHERE slug IN ('mivtza-purim','mivtza-chanukah') AND published=1").fetchone()[0] == 2
+          assert db.execute("SELECT COUNT(*) FROM hachlotos WHERE slug='tzedakah-box-home' AND published=1").fetchone()[0] == 0
           assert db.execute('SELECT status FROM content_suggestions WHERE id=?', ('s1',)).fetchone()[0] == 'pending'
           db.execute("INSERT INTO hachlotos(id,slug,title,created_at,updated_at) VALUES(?,?,?,?,?)", ('h1','commitment','Commitment',now,now))
           db.execute("INSERT INTO resource_groups(id,slug,title,created_at,updated_at) VALUES(?,?,?,?,?)", ('g1','learning','Learning',now,now))
