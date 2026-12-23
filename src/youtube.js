@@ -252,11 +252,11 @@ async function requestPublication({ request, env, json, notifyAdmin = async () =
 
 async function listAdminPublications({ env, json }) {
   const { results = [] } = await env.DB.prepare(
-    "SELECT p.id,p.title,p.description,p.playlist_title,p.status,p.requested_at,p.reviewed_at," +
+    "SELECT p.id,p.title,p.description,p.playlist_title,p.status,p.youtube_video_id,p.last_error_code,p.requested_at,p.reviewed_at," +
     "mi.display_name,mi.size_bytes,mi.content_type,a.email_normalized " +
     "FROM youtube_publications p JOIN media_items mi ON mi.id=p.media_item_id " +
     "JOIN media_accounts a ON a.id=p.account_id " +
-    "WHERE p.status IN ('pending_review','approved','uploading','adding_to_playlist','failed') " +
+    "WHERE p.status IN ('pending_review','approved','uploading','adding_to_playlist','published','failed') " +
     "ORDER BY CASE p.status WHEN 'pending_review' THEN 0 ELSE 1 END,p.requested_at LIMIT 200"
   ).all();
   return json({ publications: results });
