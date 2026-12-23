@@ -1,22 +1,28 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hList=document.querySelector('#hachlotos-list'),hSearch=document.querySelector('#hachlota-search'),tohuList=document.querySelector('#tohu-list'),tohuSearch=document.querySelector('#tohu-search'),sList=document.querySelector('#sources-list'),sSearch=document.querySelector('#source-search');let hItems=[],sItems=[];
 function card(h){
- const rank=Number(h.sort_order)>=1&&Number(h.sort_order)<=30?'<span class="source-status">Rank '+Number(h.sort_order)+'</span>':'';
- const level=h.level==='tohu'?'<span class="source-status">Tohu challenge</span>':'';
- const category='<div class="library-card-meta">'+esc(h.category||'Hachlota')+' '+rank+' '+level+'</div>';
+ const rank=Number(h.sort_order)>=1&&Number(h.sort_order)<=30?'Rank '+Number(h.sort_order):'';
+ const level=h.level==='tohu'?'Tohu challenge':'';
+ const summaryMeta=[rank,level].filter(Boolean).join(' · ');
  const refs=h.sources?.length?'<div class="library-related"><strong>Sources</strong><ul>'+h.sources.map(s=>'<li><a href="#source-'+esc(s.id)+'">'+esc([s.title,s.work,s.volume,s.page,s.letter].filter(Boolean).join(' · '))+'</a>'+(s.verification_status==='verified'?' <span class="source-status">Verified</span>':s.verification_status==='partial'?' <span class="source-status">Partially verified</span>':s.verification_status==='reference_only'?' <span class="source-status">Reference details only</span>':' <span class="source-status">Not yet verified</span>')+'</li>').join('')+'</ul></div>':'';
  const resources=h.resources?.length?'<div class="library-related"><strong>Resources</strong><ul>'+h.resources.map(r=>r.group_id?'<li><a href="/resources.html#'+esc(r.group_slug)+'">'+esc(r.group_title)+' — view resources</a></li>':'<li><a href="/resources.html#resource-'+esc(r.id)+'">'+esc(r.title)+'</a></li>').join('')+'</ul></div>':'';
- return '<article class="library-card" id="'+esc(h.slug)+'">'+category+'<h3>'+esc(h.title)+'</h3>'+(h.description?'<p>'+esc(h.description).replace(/\n/g,'<br>')+'</p>':'')+refs+resources+'</article>';
+ return '<details class="library-hachlota-card" id="'+esc(h.slug)+'"><summary><span class="hachlota-summary-title">'+esc(h.title)+'</span>'+(summaryMeta?'<span class="hachlota-summary-meta">'+esc(summaryMeta)+'</span>':'')+'<span class="hachlota-toggle" aria-hidden="true"></span></summary><div class="hachlota-card-content">'+(h.description?'<p>'+esc(h.description).replace(/\n/g,'<br>')+'</p>':'')+refs+resources+'</div></details>';
+}
+function renderGroupedHachlotos(container,items,emptyMessage){
+ if(!items.length){container.innerHTML='<p class="library-empty">'+emptyMessage+'</p>';return;}
+ const groups=new Map();
+ items.forEach(item=>{const name=item.category||'Other Hachlotos';if(!groups.has(name))groups.set(name,[]);groups.get(name).push(item);});
+ container.innerHTML=Array.from(groups.entries()).map(([name,entries])=>'<section class="library-category"><h3 class="library-category-banner">'+esc(name)+'</h3><div class="library-category-items">'+entries.map(card).join('')+'</div></section>').join('');
 }
 function renderHachlotos(){
  const q=hSearch.value.trim().toLowerCase();
  const filtered=hItems.filter(x=>(x.title+' '+x.description+' '+x.category+' '+x.level).toLowerCase().includes(q));
- hList.innerHTML=filtered.length?filtered.map(card).join(''):'<p class="library-empty">No published Hachlotos match that search.</p>';
+ renderGroupedHachlotos(hList,filtered,'No published Hachlotos match that search.');
 }
 function renderTohu(){
  const q=tohuSearch.value.trim().toLowerCase();
  const filtered=hItems.filter(x=>x.level==='tohu'&&(x.title+' '+x.description+' '+x.category).toLowerCase().includes(q));
- tohuList.innerHTML=filtered.length?filtered.map(card).join(''):'<p class="library-empty">No published Tohu challenges match that search.</p>';
+ renderGroupedHachlotos(tohuList,filtered,'No published Tohu challenges match that search.');
 }
 function renderSources(){
  const q=sSearch.value.trim().toLowerCase();
