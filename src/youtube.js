@@ -397,7 +397,7 @@ async function beginYouTubeUpload(env, job, accessToken) {
     },
     body: JSON.stringify({
       snippet: { title: job.title, description: job.description, categoryId: "22" },
-      status: { privacyStatus: "public", selfDeclaredMadeForKids: false }
+      status: { privacyStatus: "public" }
     })
   });
   if (!response.ok) await youtubeJson(response);
@@ -450,16 +450,13 @@ async function uploadYouTubeChunk(env, job, accessToken, uploadUrl) {
     return;
   }
   if (response.status === 404 || response.status === 410) {
-    await env.DB.prepare(
-      "UPDATE youtube_publications SET status='approved',upload_session_ciphertext=NULL,upload_session_iv=NULL,bytes_uploaded=0,next_attempt_at=?,updated_at=? WHERE id=?"
-    ).bind(new Date(Date.now() + 60_000).toISOString(), new Date().toISOString(), job.id).run();
-    return;
+    throw youtubeError("youtube_upload_session_expired", "The resumable upload session expired or closed unexpectedly. Admin review is required before restarting to avoid duplicate public videos.");
   }
   const result = await youtubeJson(response);
   if (!result.id) throw youtubeError("youtube_upload_video_id_missing", "YouTube completed the upload without returning a video ID.");
   await env.DB.prepare(
-    "UPDATE youtube_publications SET status='adding_to_playlist',youtube_video_id=?,bytes_uploaded=size_bytes,upload_session_ciphertext=NULL,upload_session_iv=NULL,updated_at=? WHERE id=?"
-  ).bind(result.id, new Date().toISOString(), job.id).run();
+    "UPDATE youtube_publications SET status='adding_to_playlist',youtube_video_id=?,bytes_uploaded=?,upload_session_ciphertext=NULL,upload_session_iv=NULL,updated_at=? WHERE id=?"
+  ).bind(result.id, job.size_bytes, new Date().toISOString(), job.id).run();
 }
 
 async function addYouTubeVideoToPlaylist(env, job, accessToken) {
@@ -503,14 +500,16 @@ async function processOneYouTubePublication(env) {
   ).bind(leaseToken, leaseUntil, nowIso, job.id, nowIso).run();
   if (claimed.meta?.changes !== 1) return false;
   try {
-    const current = await env.DB.prepare(
-      "SELECT visibility,status FROM media_items WHERE id=? AND account_id=?"
-    ).bind(job.media_item_id, job.account_id).first();
-    if (!current || current.visibility !== "public" || current.status !== "ready") {
-      await env.DB.prepare(
-        "UPDATE youtube_publications SET status='cancelled',last_error_code='source_no_longer_public',lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=? AND lease_token=?"
-      ).bind(new Date().toISOString(), job.id, leaseToken).run();
-      return true;
+    if (job.status !== "adding_to_playlist") {
+      const current = await env.DB.prepare(
+        "SELECT visibility,status FROM media_items WHERE id=? AND account_id=?"
+      ).bind(job.media_item_id, job.account_id).first();
+      if (!current || current.visibility !== "public" || current.status !== "ready") {
+        await env.DB.prepare(
+          "UPDATE youtube_publications SET status='cancelled',last_error_code='source_no_longer_public',lease_token=NULL,lease_until=NULL,updated_at=? WHERE id=? AND lease_token=?"
+        ).bind(new Date().toISOString(), job.id, leaseToken).run();
+        return true;
+      }
     }
     const accessToken = await getYouTubeAccessToken(env);
     if (job.status === "adding_to_playlist") {
