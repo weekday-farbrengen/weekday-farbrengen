@@ -83,6 +83,7 @@ const storageRequestForm=document.getElementById("media-storage-request-form");
 const storageRequestButton=document.getElementById("media-storage-request-button");
 const storageRequestStatus=document.getElementById("media-storage-request-status");
 const MAX_UPLOAD_BYTES=10*1000**3;
+let youtubePublishingEnabled=false;
 const formatBytes=value=>{if(value<1024*1024)return (value/1024).toFixed(0)+" KB";if(value<1024**3)return (value/(1024*1024)).toFixed(1)+" MB";return (value/(1000**3)).toFixed(2)+" GB"};
 const mediaFileInput=document.getElementById("media-file");
 let latestAvailableBytes=null;
@@ -157,10 +158,28 @@ function mediaElement(item){
     const publicLink=document.createElement("a");publicLink.href=publicSource;publicLink.textContent="Public link";publicLink.target="_blank";publicLink.rel="noopener noreferrer";card.append(publicLink);
   }
   const link=document.createElement("a");link.href=source+"?download=1";link.textContent="Download";link.setAttribute("download",item.display_name);card.append(link);
+  if(youtubePublishingEnabled&&item.visibility==="public"&&item.content_type.startsWith("video/")){
+    const publish=document.createElement("button");publish.type="button";publish.className="btn";publish.textContent="Request YouTube publication";
+    publish.addEventListener("click",async()=>{
+      if(!confirm("This sends a separate copy of this public video to the official Weekday Farbrengen YouTube channel. The YouTube copy will remain separate and may stay public even if you later make this hosted recording private or delete it. Continue?"))return;
+      const playlistTitle=prompt("Name your personal Weekday Farbrengen YouTube playlist (3–100 characters):","Weekday Farbrengen recordings");
+      if(playlistTitle===null)return;
+      const title=prompt("YouTube video title (up to 100 characters):",item.display_name);
+      if(title===null)return;
+      const description=prompt("Optional YouTube description (up to 5,000 characters):","")||"";
+      publish.disabled=true;
+      try{
+        await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/youtube-publication",{method:"POST",body:JSON.stringify({title,description,playlistTitle,confirmPublicCopy:true})});
+        publish.textContent="YouTube publication submitted for admin review";
+      }catch(error){publish.disabled=false;showStatus(error.message,true)}
+    });
+    card.append(publish);
+  }
   return card;
 }
 async function loadLibrary(){
   try{
+    try{const yt=await mediaApi("/api/media/youtube/status",{method:"GET",headers:{}});youtubePublishingEnabled=yt.enabled===true}catch{youtubePublishingEnabled=false}
     const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
     libraryPanel.hidden=false;
     const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2147483648;
