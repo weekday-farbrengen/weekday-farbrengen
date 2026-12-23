@@ -408,8 +408,8 @@ export async function purgeExpiredUploadReservations(env) {
       env.DB.prepare("UPDATE media_items SET status='quarantined',updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND changes()=1")
         .bind(nowIso, row.media_item_id, row.account_id),
       env.DB.prepare("INSERT INTO media_audit_log(id,account_id,actor_type,action,target_type,target_id,outcome,metadata_json,created_at) SELECT ?,?,'system','upload.reservation.expired','media_item',?,'success','{}',? WHERE changes()=1")
-        .bind(crypto.randomUUID(), row.account_id, row.media_item_id, nowIso)
-      ,env.DB.prepare("DELETE FROM media_upload_parts WHERE reservation_id=?").bind(row.reservation_id)
+        .bind(crypto.randomUUID(), row.account_id, row.media_item_id, nowIso),
+      env.DB.prepare("DELETE FROM media_upload_parts WHERE reservation_id=?").bind(row.reservation_id)
     ]);
   }
   return results.length;
