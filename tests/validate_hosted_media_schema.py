@@ -151,6 +151,21 @@ assert db.execute(
 assert db.execute("SELECT checksum_type FROM media_items WHERE id='item_a'").fetchone()[0] == "sha256-part-manifest-v1"
 assert db.execute("SELECT checksum_type FROM media_items WHERE id='item_b'").fetchone()[0] == "sha256-full-file-v1"
 
+# A cancellation awaiting storage confirmation must continue reserving its bytes,
+# even after the original upload TTL has elapsed.
+db.execute(
+    """INSERT INTO media_upload_reservations
+       (id,account_id,media_item_id,idempotency_key,reserved_bytes,status,expires_at,created_at,updated_at)
+       VALUES(?,?,?,?,?,'canceling',?,?,?)""",
+    ("res_canceling", "acct_a", "item_b", "canceling-key-0001", 100,
+     "2026-12-19T12:00:00.000Z", now, now),
+)
+canceling_reserved = db.execute(
+    "SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='canceling' OR (status='active' AND expires_at>?))",
+    ("acct_a", now),
+).fetchone()[0]
+assert canceling_reserved == 100
+
 # Audit metadata must be a JSON object and records retain a minimal outcome.
 db.execute(
     """INSERT INTO media_audit_log
