@@ -112,7 +112,8 @@ export async function handleHostedStorageSubscriptionRoute({
   const isCheckout = url.pathname === "/api/media/billing/checkout" && request.method === "POST";
   const isUpgrade = url.pathname === "/api/media/billing/upgrade" && request.method === "POST";
   const isCancel = url.pathname === "/api/media/billing/cancel" && request.method === "POST";
-  if (!isQuote && !isStatus && !isCheckout && !isUpgrade && !isCancel) return null;
+  const isPortal = url.pathname === "/api/media/billing/portal" && request.method === "POST";
+  if (!isQuote && !isStatus && !isCheckout && !isUpgrade && !isCancel && !isPortal) return null;
 
   const nowIso = new Date(nowMs).toISOString();
   const account = await accountForRequest(request, env, nowIso);
@@ -201,6 +202,7 @@ export async function handleHostedStorageSubscriptionRoute({
         params: {
           mode: "subscription",
           customer: customerId,
+          "payment_method_types[0]": "card",
           client_reference_id: account.id,
           success_url: url.origin + "/media-account.html?storage=success",
           cancel_url: url.origin + "/media-account.html?storage=cancelled",
@@ -324,6 +326,26 @@ export async function handleHostedStorageSubscriptionRoute({
           .bind(nowIso, consentId, account.id)
       ]);
       return json({ error: "Stripe could not confirm the storage increase. The existing paid allocation remains unchanged." }, 502);
+    }
+  }
+
+  if (isPortal) {
+    const customer = await env.DB.prepare(
+      "SELECT stripe_customer_id FROM media_storage_billing_customers WHERE account_id=?"
+    ).bind(account.id).first();
+    if (!customer?.stripe_customer_id) return json({ error: "No hosted-storage billing customer exists yet." }, 404);
+    try {
+      const session = await stripeRequest({
+        env, path: "/billing_portal/sessions", fetchImpl,
+        idempotencyKey: "hosted-storage-portal:" + account.id + ":" + Math.floor(nowMs / 60000),
+        params: { customer: customer.stripe_customer_id, return_url: url.origin + "/media-account.html" }
+      });
+      if (typeof session.url !== "string" || !session.url.startsWith("https://")) {
+        throw new Error("Stripe did not return a valid billing portal URL.");
+      }
+      return json({ portalUrl: session.url });
+    } catch {
+      return json({ error: "Stripe's billing portal is not available yet. Contact the administrator to update your payment method." }, 503);
     }
   }
 
