@@ -39,3 +39,8 @@ No secret values belong in GitHub, D1 plaintext, source code, or chat.
 - Verify playlist creation, one small test video, interruption/resume, duplicate prevention, quota errors, rejection, cancellation, and private-source revocation in a non-production environment.
 - Confirm channel ownership, privacy disclosures, and user-facing consent text before enabling public publication.
 - No live upload or YouTube channel mutation occurs during CI or this implementation phase.
+
+
+## Google OAuth production note
+
+Use a Google OAuth **Web application** client. An External OAuth consent screen left in Testing mode can issue refresh tokens that expire after seven days; move the app to In production before relying on unattended uploads. Google may require app verification for the requested YouTube scopes. Review Google's current [OAuth web-server guidance](https://developers.google.com/identity/protocols/oauth2/web-server) and [YouTube API authorization guidance](https://developers.google.com/youtube/data/guides/authentication) before connecting the channel.
