@@ -178,7 +178,7 @@ test("completion rejects missing or incorrect-sized server-recorded parts before
 
 test("completion uses the server-recorded manifest and does not re-read the full object", async () => {
   const mock = mockEnv({ uploadedParts: [part()], headSequence: [null, { size: 1024, httpMetadata: { contentType: "video/mp4" } }] });
-  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId } });
+  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId, parts: [{ partNumber: 1, etag: "forged-client-etag" }] } });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).status, "ready");
   assert.equal(mock.calls.heads.length, 2);
