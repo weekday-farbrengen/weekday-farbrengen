@@ -2,6 +2,7 @@ import {HebrewCalendar, Location, Zmanim, flags, getSedra} from '@hebcal/core';
 import {handleMediaAuthRoute} from './media/auth.js';
 import {handleHostedStorageSubscriptionRoute} from './media/subscription-routes.js';
 import {handleHostedStorageStripeWebhookRoute} from './media/subscription-webhook.js';
+import {processHostedStorageArchiveJobs} from './media/subscription-archive.js';
 import {handleMediaUploadRoute,purgeExpiredUploadReservations} from './media/uploads.js';
 import {handleContentRoute} from './content.js';
 import {handleMediaStorageRequestRoute,handleMediaStorageAdminRoute} from './media/storage-requests.js';
@@ -352,7 +353,7 @@ async function purgeExpiredRecords(env){
  await env.DB.batch(statements);
 }
 export default {async scheduled(event,env,ctx){
- const tasks=[enforceLivestreamDeadlines(env),processPendingRecordingImports(env),cleanupCompletedMuxAssets(env),processPendingLivestreamSettlements(env,{notifyCustomer:sendEmail}),processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail}),processLivestreamEmailOutbox(env,{sendEmail}),processYouTubePublications(env)];
+ const tasks=[enforceLivestreamDeadlines(env),processPendingRecordingImports(env),cleanupCompletedMuxAssets(env),processPendingLivestreamSettlements(env,{notifyCustomer:sendEmail}),processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail}),processLivestreamEmailOutbox(env,{sendEmail}),processYouTubePublications(env),processHostedStorageArchiveJobs(env,{notifyAdmin})];
  if(event?.cron==="17 4 * * *")tasks.push(purgeExpiredRecords(env),purgeExpiredUploadReservations(env));
  const task=Promise.all(tasks);
  if(ctx?.waitUntil)ctx.waitUntil(task);else await task;
