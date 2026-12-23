@@ -551,12 +551,12 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
       continue;
     }
     const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
+    if (!job.cancellation_notice_at && !await sendLifecycleNotice(env, job, 0, sendEmail, notifyAdmin, nowIso)) continue;
+    if (phase === "grace") continue;
     if (await activeUploadsRemain(env, job.account_id, nowIso)) {
       if (phase === "day_90") await recordFailure(env, job, null, "active_uploads_still_pending_at_day_90", notifyAdmin);
       continue;
     }
-    if (!job.cancellation_notice_at && !await sendLifecycleNotice(env, job, 0, sendEmail, notifyAdmin, nowIso)) continue;
-    if (phase === "grace") continue;
     if (!job.day88_notice_at && !await sendLifecycleNotice(env, job, 88, sendEmail, notifyAdmin, nowIso)) continue;
     if (job.status === "scheduled" || job.status === "copying") {
       if (phase === "day_90") {
