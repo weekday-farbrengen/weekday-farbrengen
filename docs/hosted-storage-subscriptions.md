@@ -83,6 +83,8 @@ At the new R2 rate, the known direct monthly cost becomes $0.44464 and the remai
 
 This means the known direct-cost gross margin at $2.99 is approximately 85.36% at the current R2 rate, or 85.13% at the new rate. These figures are not a final all-in margin: Worker/D1 plan allocation, email, monitoring, taxes, support, refunds, disputes, and any other shared service costs still need actual usage data.
 
+Using only these known direct costs, the mathematical floor for a 10% gross margin on a one-block $2 GB subscription is about $0.39/month at the current R2 rate and $0.40/month at the new rate. These are not recommended prices: they exclude shared Worker/D1, email, monitoring, support, taxes, refunds, and disputes. The proposed $2.99 price provides substantially more headroom.
+
 For additional 2 GB blocks on the same subscription, the $0.30 fixed card fee is not repeated for every block. At $2.99 per block, the marginal known cost of each additional block is approximately $0.13764 at the current R2 rate ($0.03 storage + 3.6% variable Stripe fees), or $0.14464 at the new rate.
 
 ### Shared Worker and D1 overhead
