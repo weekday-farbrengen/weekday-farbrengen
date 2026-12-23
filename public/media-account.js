@@ -75,6 +75,7 @@ completeSignIn().then(checkSession);
 const libraryPanel=document.getElementById("media-library-panel");
 const uploadForm=document.getElementById("media-upload-form");
 const uploadButton=document.getElementById("media-upload-button");
+const uploadCancelButton=document.getElementById("media-upload-cancel");
 const uploadStatus=document.getElementById("media-upload-status");
 const libraryList=document.getElementById("media-library-list");
 const quotaLabel=document.getElementById("media-quota");
@@ -101,7 +102,7 @@ async function refreshUploadQuota(){
 async function checkSelectedFile(file){
   const generation=++quotaCheckGeneration;
   selectedResumeUpload=null;
-  if(!file){uploadStatus.textContent="";uploadButton.disabled=false;return}
+  if(!file){uploadStatus.textContent="";uploadButton.disabled=false;if(uploadCancelButton)uploadCancelButton.hidden=true;return}
   if(file.size<1||file.size>MAX_UPLOAD_BYTES){uploadStatus.textContent="Choose a file no larger than 10 GB.";uploadButton.disabled=true;return}
   uploadButton.disabled=true;
   uploadStatus.textContent="Checking for an unfinished upload before checking available storage…";
@@ -111,11 +112,18 @@ async function checkSelectedFile(file){
     const matches=(active.uploads||[]).filter(item=>item.fileName===file.name&&item.contentType===file.type.toLowerCase()&&item.sizeBytes===file.size&&Date.parse(item.reservationExpiresAt)>Date.now());
     if(matches.length){
       selectedResumeUpload=matches[0];
-      const saved=selectedResumeUpload.completedParts.length;
-      uploadStatus.textContent="An unfinished upload of this exact file was found ("+saved+" of "+selectedResumeUpload.partCount+" parts already received). Select Upload recording to verify the saved parts against this file and resume safely.";
-      uploadButton.disabled=false;
+      if(uploadCancelButton)uploadCancelButton.hidden=false;
+      if(selectedResumeUpload.status==="canceling"){
+        uploadStatus.textContent="Cancellation is still being completed for this file. Retry Cancel unfinished upload; do not start another upload yet.";
+        uploadButton.disabled=true;
+      }else{
+        const saved=selectedResumeUpload.completedParts.length;
+        uploadStatus.textContent="An unfinished upload of this exact file was found ("+saved+" of "+selectedResumeUpload.partCount+" parts already received). Select Upload recording to verify the saved parts against this file and resume safely, or cancel it.";
+        uploadButton.disabled=false;
+      }
       return;
     }
+    if(uploadCancelButton)uploadCancelButton.hidden=true;
     const available=await refreshUploadQuota();
     if(generation!==quotaCheckGeneration)return;
     if(file.size>available){
@@ -168,6 +176,31 @@ async function loadLibrary(){
   }
 }
 async function loadStorageRequest(){if(!storageRequestStatus)return;try{const r=await mediaApi("/api/media/storage-requests",{method:"GET",headers:{}});const q=r.request;if(q?.status==="pending"){storageRequestStatus.textContent="Your request for an additional 2 GiB is awaiting administrator review.";storageRequestButton.disabled=true}else if(q?.status==="approved"){storageRequestStatus.textContent="Your most recent 2 GiB storage request was approved.";storageRequestButton.disabled=false}else if(q?.status==="rejected"){storageRequestStatus.textContent="Your most recent storage request was not approved. You may submit a new request if your needs change.";storageRequestButton.disabled=false}else{storageRequestStatus.textContent="";storageRequestButton.disabled=false}}catch(e){storageRequestStatus.textContent=e.message}}storageRequestForm?.addEventListener("submit",async e=>{e.preventDefault();if(!storageRequestForm.reportValidity())return;storageRequestButton.disabled=true;storageRequestStatus.textContent="Sending your request...";try{const reason=document.getElementById("media-storage-reason").value;await mediaApi("/api/media/storage-requests",{method:"POST",body:JSON.stringify({reason})});storageRequestForm.reset();storageRequestStatus.textContent="Your request for an additional 2 GiB was sent for administrator review."}catch(e){storageRequestStatus.textContent=e.message||"Could not submit your request.";storageRequestButton.disabled=false}});
+uploadCancelButton?.addEventListener("click",async()=>{
+  if(!selectedResumeUpload?.mediaItemId)return;
+  uploadCancelButton.disabled=true;
+  uploadButton.disabled=true;
+  uploadStatus.textContent="Canceling the unfinished upload and safely releasing its reserved storage…";
+  try{
+    const result=await mediaApi("/api/media/uploads/"+encodeURIComponent(selectedResumeUpload.mediaItemId)+"/cancel",{method:"POST",body:JSON.stringify({})});
+    if(result.status==="canceling"){
+      selectedResumeUpload.status="canceling";
+      uploadStatus.textContent=result.error||"Cancellation is still being completed. Your reserved space remains protected; retry cancellation later.";
+      return;
+    }
+    selectedResumeUpload=null;
+    if(uploadCancelButton)uploadCancelButton.hidden=true;
+    uploadForm.reset();
+    uploadStatus.textContent="Upload canceled. Its unfinished recording was removed and its reserved storage was released.";
+    await loadLibrary();
+  }catch(error){
+    uploadStatus.textContent=error.message||"Could not cancel the upload. Please retry.";
+  }finally{
+    uploadCancelButton.disabled=false;
+    const selected=mediaFileInput?.files?.[0];
+    uploadButton.disabled=!!selected&&(!selectedResumeUpload||selectedResumeUpload.status==="canceling");
+  }
+});
 uploadForm?.addEventListener("submit",async event=>{
   event.preventDefault();
   const file=document.getElementById("media-file").files[0];
@@ -181,11 +214,13 @@ uploadForm?.addEventListener("submit",async event=>{
     const active=await mediaApi("/api/media/uploads/active",{method:"GET",headers:{}});
     const matchingUploads=(active.uploads||[]).filter(item=>item.fileName===file.name&&item.contentType===type&&item.sizeBytes===file.size&&Date.parse(item.reservationExpiresAt)>Date.now());
     let intent;
+    const matchingUpload=matchingUploads.find(item=>item.mediaItemId===selectedResumeUpload?.mediaItemId)||matchingUploads[0];
+    if(matchingUpload?.status==="canceling")throw new Error("This upload is still being canceled. Retry cancellation before starting another upload.");
     if(selectedResumeUpload&&selectedResumeUpload.fileName===file.name&&selectedResumeUpload.contentType===type&&selectedResumeUpload.sizeBytes===file.size){
       intent=matchingUploads.find(item=>item.mediaItemId===selectedResumeUpload.mediaItemId);
       if(!intent)throw new Error("That unfinished upload has expired or is no longer available. Select the file again to start a new upload.");
-    }else if(matchingUploads.length){
-      intent=matchingUploads[0];
+    }else if(matchingUpload){
+      intent=matchingUpload;
     }else{
       uploadStatus.textContent="Rechecking storage for the full "+formatBytes(file.size)+" file…";
       const available=await refreshUploadQuota();
@@ -227,9 +262,10 @@ uploadForm?.addEventListener("submit",async event=>{
     uploadStatus.textContent="Verifying and assembling your recording…";
     await mediaApi("/api/media/uploads/complete",{method:"POST",body:JSON.stringify({mediaItemId:intent.mediaItemId})});
     selectedResumeUpload=null;
+    if(uploadCancelButton)uploadCancelButton.hidden=true;
     uploadForm.reset();
     uploadStatus.textContent="Upload complete. Your recording is now in your private library.";
     await loadLibrary();
   }catch(error){uploadStatus.textContent=error.message||"Upload failed. Please try again."}
-  finally{const selected=mediaFileInput?.files?.[0];uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||(!selectedResumeUpload&&(latestAvailableBytes===null||selected.size>latestAvailableBytes)))}
+  finally{const selected=mediaFileInput?.files?.[0];uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||selectedResumeUpload?.status==="canceling"||(!selectedResumeUpload&&(latestAvailableBytes===null||selected.size>latestAvailableBytes)))}
 });
