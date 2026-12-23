@@ -17,7 +17,7 @@ const etag = "e".repeat(32);
 const digest = "a".repeat(64);
 function json(data, status = 200) { return new Response(JSON.stringify(data), { status }); }
 function row(overrides = {}) {
-  return { id: itemId, media_item_id: itemId, object_key: objectKey, content_type: "video/mp4", sha256: null, size_bytes: 0,
+  return { id: itemId, media_item_id: itemId, account_id: account.id, object_key: objectKey, content_type: "video/mp4", sha256: null, size_bytes: 0,
     item_status: "uploading", reservation_id: reservationId,
     reserved_bytes: valid.sizeBytes, expires_at: new Date(Date.now() + 60000).toISOString(),
     reservation_status: "active", cancel_requested_at: null, multipart_upload_id: "mock-upload-id", ...overrides };
