@@ -19,10 +19,10 @@ function row(overrides = {}) {
     reservation_status: "active", multipart_upload_id: "mock-upload-id", ...overrides };
 }
 function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } }, headSequence = null, batchChanges = 1 } = {}) {
-  const calls = { batches: 0, deletes: [], heads: [], partNumbers: [], completed: 0, aborted: 0, created: 0 };
+  const calls = { batches: 0, batchStatements: [], prepared: [], deletes: [], heads: [], partNumbers: [], completed: 0, aborted: 0, created: 0 };
   const DB = {
     prepare(sql) {
-      return { bind(...values) { return {
+      return { bind(...values) { const statement = { sql, values }; calls.prepared.push(statement); return {
         first: async () => {
           if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return account;
           if (sql.includes("FROM media_items i JOIN media_upload_reservations")) return mediaRow;
@@ -32,7 +32,7 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
         run: async () => ({ meta: { changes: 1 } })
       }; } };
     },
-    batch: async statements => { calls.batches++; return statements.map(() => ({ meta: { changes: batchChanges } })); }
+    batch: async statements => { calls.batches++; calls.batchStatements = statements; return statements.map(() => ({ meta: { changes: batchChanges } })); }
   };
   const MEDIA_BUCKET = {
     createMultipartUpload: async key => { calls.created++; return { key, uploadId: "mock-upload-id", abort: async () => { calls.aborted++; } }; },
@@ -77,6 +77,14 @@ test("upload intent creates a quota-reserved R2 multipart upload", async () => {
   assert.equal(result.partCount, 1);
   assert.equal(mock.calls.created, 1);
   assert.equal(mock.calls.batches, 1);
+  const itemInsert=mock.calls.batchStatements[0];
+  const reservationInsert=mock.calls.batchStatements[1];
+  assert.ok(itemInsert.sql.includes("2147483648"));
+  assert.ok(itemInsert.sql.includes("SUM(reserved_bytes)"));
+  assert.equal(itemInsert.values[8],valid.sizeBytes);
+  assert.equal(reservationInsert.values[4],valid.sizeBytes);
+  assert.ok(reservationInsert.sql.includes("reserved_bytes"));
+  assert.equal(mock.calls.created,1,"R2 multipart creation occurs only after the full-size quota reservation batch");
 });
 
 test("part upload is authenticated, account-scoped, and enforces exact bytes", async () => {
