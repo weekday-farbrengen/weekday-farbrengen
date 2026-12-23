@@ -18,7 +18,7 @@ async function findSubscription(env, stripeSubscriptionId, metadata = {}) {
   const localId = metadata?.hosted_storage_record_id;
   if (typeof localId === "string" && SAFE_ID.test(localId)) {
     const row = await env.DB.prepare(
-      "SELECT id,account_id,stripe_subscription_id,status,grace_started_at,grace_until " +
+      "SELECT id,account_id,stripe_subscription_id,status,last_payment_status,grace_started_at,grace_until " +
       "FROM media_storage_subscriptions WHERE id=?"
     ).bind(localId).first();
     if (row && (!stripeSubscriptionId || !row.stripe_subscription_id || row.stripe_subscription_id === stripeSubscriptionId)) return row;
@@ -66,7 +66,7 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
   return { processed: true, subscriptionId: id, status };
 }
 
-async function processEvent({ env, event, nowIso }) {
+async function processEvent({ env, event, nowIso, sendEmail }) {
   const object = event.data?.object || {};
   if (event.type === "checkout.session.completed") {
     const localId = object.metadata?.hosted_storage_record_id;
@@ -129,6 +129,21 @@ async function processEvent({ env, event, nowIso }) {
         "AND status IN ('scheduled','copying','verifying','verified','blocked')"
       ).bind(nowIso, row.account_id).run();
     }
+    if (sendEmail && (!paid || row.status !== "active" || row.last_payment_status !== "paid")) {
+      const owner = await env.DB.prepare("SELECT email_normalized FROM media_accounts WHERE id=?").bind(row.account_id).first();
+      if (owner?.email_normalized) {
+        const subject = paid
+          ? "Your Weekday Farbrengen hosted-storage payment was successful"
+          : "Action needed: your Weekday Farbrengen hosted-storage payment";
+        const body = paid
+          ? "Stripe confirmed your hosted-storage subscription payment. Your paid storage allocation is active and new uploads are available again."
+          : "Stripe could not complete your hosted-storage subscription payment" +
+            (requiresAction ? " because additional bank authentication is required." : ".") +
+            " New uploads are paused, but existing recordings remain available to download. Sign in to your Weekday Farbrengen media account and choose Update payment method in the Hosted Storage Subscription section. Your recordings will not be deleted because of a delayed or failed webhook.";
+        try { await sendEmail(env, owner.email_normalized, subject, body + "\n\nWeekday Farbrengen"); }
+        catch (error) { console.error("Hosted-storage payment notice failed", String(error?.message || "email failure").slice(0, 120)); }
+      }
+    }
     return { processed: true, subscriptionId, status: paid ? "active" : "past_due" };
   }
 
@@ -144,7 +159,7 @@ async function processEvent({ env, event, nowIso }) {
   return { ignored: true };
 }
 
-export async function handleHostedStorageStripeWebhookRoute({ request, env, json, nowMs = Date.now() }) {
+export async function handleHostedStorageStripeWebhookRoute({ request, env, json, sendEmail, nowMs = Date.now() }) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/webhooks/stripe/hosted-storage" || request.method !== "POST") return null;
   let secret;
@@ -189,7 +204,7 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
   }
 
   try {
-    const result = await processEvent({ env, event, nowIso });
+    const result = await processEvent({ env, event, nowIso, sendEmail });
     if (result.retry) {
       await env.DB.prepare(
         "UPDATE media_storage_billing_events SET processing_status='retry',processing_started_at=NULL,last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
