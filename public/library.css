@@ -18,3 +18,10 @@
 .hachlota-card-content{padding:4px 18px 18px}
 .hachlota-card-content>p{line-height:1.65}
 @media(max-width:600px){.library-category-items{padding-left:5px}.library-hachlota-card>summary{padding:13px 12px;gap:8px}.hachlota-summary-meta{font-size:.68rem}.hachlota-card-content{padding:3px 13px 15px}}
+
+/* Four compact score dots replace the former public rank label. */
+.hachlota-score-dots{display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:0 0 40px;width:40px;min-width:40px}
+.score-dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;box-sizing:border-box}
+.score-5{background:#238636}.score-4{background:#2878c7}.score-3{background:#e3bd24}.score-2{background:#e97822}.score-1{background:#c83b35}.score-unset{background:#aeb7b1}
+.hachlota-score-legend{display:flex;flex-wrap:wrap;gap:9px 16px;margin:14px 0 20px;font-size:.86rem;color:#46564d}
+.hachlota-score-legend span{display:inline-flex;align-items:center;gap:6px}
