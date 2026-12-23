@@ -123,7 +123,7 @@ test("YouTube publication requests require explicit consent before creating a qu
 
 test("a rights-confirmed owner request is queued for admin review without uploading", async () => {
   const token = "d".repeat(64);
-  const calls = { batches: [], audit: 0, notifications: 0 };
+  const calls = { batches: [], bindArgs: [], audit: 0, notifications: 0 };
   const env = {
     MEDIA_UPLOADS_ENABLED: "true", YOUTUBE_PUBLISHING_ENABLED: "true",
     DB: {
@@ -134,6 +134,7 @@ test("a rights-confirmed owner request is queued for admin review without upload
             return null;
           },
           bind(...args) {
+            calls.bindArgs.push({ sql, args });
             return {
               async first() {
                 if (sql.includes("media_sessions")) return { id: "account-1", email_normalized: "person@example.com" };
@@ -163,8 +164,10 @@ test("a rights-confirmed owner request is queued for admin review without upload
   assert.equal((await response.json()).status, "pending_review");
   assert.equal(calls.batches.length, 1);
   assert.equal(calls.batches[0].length, 2);
-  assert.equal(calls.batches[0][0].args.length, 4);
-  assert.equal(calls.batches[0][1].args.length, 12);
+  const playlistInsert = calls.bindArgs.find(x => x.sql.includes("INSERT OR IGNORE INTO youtube_user_playlists"));
+  const publicationInsert = calls.bindArgs.find(x => x.sql.includes("INSERT INTO youtube_publications"));
+  assert.equal(playlistInsert.args.length, 4);
+  assert.equal(publicationInsert.args.length, 12);
   assert.equal(calls.audit, 1);
   assert.equal(calls.notifications, 1);
 });
