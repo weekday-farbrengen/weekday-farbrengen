@@ -1,0 +1,134 @@
+name: Deploy Weekday Farbrengen Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging_only:
+        description: "Confirm that this workflow deploys only to the isolated Staging Worker and D1 database."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekday-farbrengen-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm_staging_only }}
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Verify application before Staging changes
+        run: |
+          node --check src/worker.js
+          node --check src/media/subscription-routes.js
+          node --check src/media/subscription-webhook.js
+          node --check src/media/subscription-archive.js
+          node --check src/livestream/recording-import.js
+          node --check src/livestream/scheduler.js
+          node --check public/admin.js
+          npm test
+          npm audit --audit-level=high
+
+      - name: Require isolated Staging Cloudflare credentials
+        run: |
+          test -n "$STAGING_CLOUDFLARE_API_TOKEN" || { echo "STAGING_CLOUDFLARE_API_TOKEN is required in the GitHub staging environment."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "CLOUDFLARE_ACCOUNT_ID is required."; exit 1; }
+        env:
+          STAGING_CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Apply remote Staging D1 migrations
+        run: npx wrangler d1 migrations apply weekday-farbrengen-staging-db --remote --env staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy Worker and assets to Staging only
+        run: npx wrangler deploy --env staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Configure isolated Staging secrets when provided
+        shell: bash
+        run: |
+          set -euo pipefail
+          put_secret() {
+            local worker_name="$1"
+            local value="$2"
+            if [ -n "$value" ]; then
+              printf '%s' "$value" | npx wrangler secret put "$worker_name" --env staging
+              echo "Configured Staging secret: $worker_name"
+            else
+              echo "Staging secret not supplied; left unchanged: $worker_name"
+            fi
+          }
+          put_secret ADMIN_TOKEN "$STAGING_ADMIN_TOKEN"
+          put_secret RESEND_API_KEY "$STAGING_RESEND_API_KEY"
+          put_secret ADMIN_EMAIL "$STAGING_ADMIN_EMAIL"
+          put_secret NOTIFICATION_FROM "$STAGING_NOTIFICATION_FROM"
+          put_secret STRIPE_SECRET_KEY "$STAGING_STRIPE_SECRET_KEY"
+          put_secret STRIPE_PUBLISHABLE_KEY "$STAGING_STRIPE_PUBLISHABLE_KEY"
+          put_secret STRIPE_WEBHOOK_SECRET "$STAGING_STRIPE_WEBHOOK_SECRET"
+          put_secret STRIPE_HOSTED_STORAGE_PRICE_ID "$STAGING_STRIPE_HOSTED_STORAGE_PRICE_ID"
+          put_secret STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET "$STAGING_STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET"
+          put_secret STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID "$STAGING_STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID"
+          put_secret MUX_TOKEN_ID "$STAGING_MUX_TOKEN_ID"
+          put_secret MUX_TOKEN_SECRET "$STAGING_MUX_TOKEN_SECRET"
+          put_secret MUX_SIGNING_KEY_ID "$STAGING_MUX_SIGNING_KEY_ID"
+          put_secret MUX_SIGNING_PRIVATE_KEY "$STAGING_MUX_SIGNING_PRIVATE_KEY"
+          put_secret MUX_WEBHOOK_SECRET "$STAGING_MUX_WEBHOOK_SECRET"
+          put_secret REALTIMEKIT_ACCOUNT_ID "$STAGING_REALTIMEKIT_ACCOUNT_ID"
+          put_secret REALTIMEKIT_APP_ID "$STAGING_REALTIMEKIT_APP_ID"
+          put_secret REALTIMEKIT_API_TOKEN "$STAGING_REALTIMEKIT_API_TOKEN"
+          put_secret REALTIMEKIT_HOST_PRESET "$STAGING_REALTIMEKIT_HOST_PRESET"
+          put_secret YOUTUBE_OAUTH_CLIENT_ID "$STAGING_YOUTUBE_OAUTH_CLIENT_ID"
+          put_secret YOUTUBE_OAUTH_CLIENT_SECRET "$STAGING_YOUTUBE_OAUTH_CLIENT_SECRET"
+          put_secret YOUTUBE_TOKEN_ENCRYPTION_KEY "$STAGING_YOUTUBE_TOKEN_ENCRYPTION_KEY"
+          put_secret TURNSTILE_SECRET "$STAGING_TURNSTILE_SECRET"
+          put_secret GOOGLE_MAPS_API_KEY "$STAGING_GOOGLE_MAPS_API_KEY"
+        env:
+          STAGING_ADMIN_TOKEN: ${{ secrets.STAGING_ADMIN_TOKEN }}
+          STAGING_RESEND_API_KEY: ${{ secrets.STAGING_RESEND_API_KEY }}
+          STAGING_ADMIN_EMAIL: ${{ secrets.STAGING_ADMIN_EMAIL }}
+          STAGING_NOTIFICATION_FROM: ${{ secrets.STAGING_NOTIFICATION_FROM }}
+          STAGING_STRIPE_SECRET_KEY: ${{ secrets.STAGING_STRIPE_SECRET_KEY }}
+          STAGING_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STAGING_STRIPE_PUBLISHABLE_KEY }}
+          STAGING_STRIPE_WEBHOOK_SECRET: ${{ secrets.STAGING_STRIPE_WEBHOOK_SECRET }}
+          STAGING_STRIPE_HOSTED_STORAGE_PRICE_ID: ${{ secrets.STAGING_STRIPE_HOSTED_STORAGE_PRICE_ID }}
+          STAGING_STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET: ${{ secrets.STAGING_STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET }}
+          STAGING_STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID: ${{ secrets.STAGING_STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID }}
+          STAGING_MUX_TOKEN_ID: ${{ secrets.STAGING_MUX_TOKEN_ID }}
+          STAGING_MUX_TOKEN_SECRET: ${{ secrets.STAGING_MUX_TOKEN_SECRET }}
+          STAGING_MUX_SIGNING_KEY_ID: ${{ secrets.STAGING_MUX_SIGNING_KEY_ID }}
+          STAGING_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.STAGING_MUX_SIGNING_PRIVATE_KEY }}
+          STAGING_MUX_WEBHOOK_SECRET: ${{ secrets.STAGING_MUX_WEBHOOK_SECRET }}
+          STAGING_REALTIMEKIT_ACCOUNT_ID: ${{ secrets.STAGING_REALTIMEKIT_ACCOUNT_ID }}
+          STAGING_REALTIMEKIT_APP_ID: ${{ secrets.STAGING_REALTIMEKIT_APP_ID }}
+          STAGING_REALTIMEKIT_API_TOKEN: ${{ secrets.STAGING_REALTIMEKIT_API_TOKEN }}
+          STAGING_REALTIMEKIT_HOST_PRESET: ${{ secrets.STAGING_REALTIMEKIT_HOST_PRESET }}
+          STAGING_YOUTUBE_OAUTH_CLIENT_ID: ${{ secrets.STAGING_YOUTUBE_OAUTH_CLIENT_ID }}
+          STAGING_YOUTUBE_OAUTH_CLIENT_SECRET: ${{ secrets.STAGING_YOUTUBE_OAUTH_CLIENT_SECRET }}
+          STAGING_YOUTUBE_TOKEN_ENCRYPTION_KEY: ${{ secrets.STAGING_YOUTUBE_TOKEN_ENCRYPTION_KEY }}
+          STAGING_TURNSTILE_SECRET: ${{ secrets.STAGING_TURNSTILE_SECRET }}
+          STAGING_GOOGLE_MAPS_API_KEY: ${{ secrets.STAGING_GOOGLE_MAPS_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
