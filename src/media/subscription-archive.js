@@ -36,7 +36,7 @@ async function recordFailure(env, job, object, code, notifyAdmin) {
         if (object.archive_upload_id && !archive) {
           try { await env.MEDIA_BUCKET.resumeMultipartUpload(object.archive_object_key, object.archive_upload_id).abort(); } catch {}
         }
-      } else if (!source && archive && object.status === "verified") {
+      } else if (!source && matchesVerifiedArchiveObject(object, archive) && object.status === "verified") {
         await env.DB.prepare(
           "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
         ).bind(object.archive_object_key, new Date().toISOString(), object.media_item_id, job.account_id, object.source_object_key).run();
@@ -494,21 +494,37 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
   return false;
 }
 
-async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
+export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
   const { results: rows = [] } = await env.DB.prepare(
     "SELECT o.*,i.object_key AS current_object_key FROM media_archive_objects o " +
     "JOIN media_items i ON i.id=o.media_item_id AND i.account_id=? WHERE o.job_id=?"
   ).bind(job.account_id, job.id).all();
   for (const row of rows) {
     try {
-      const activeKey = row.current_object_key === row.archive_object_key;
+      let activeKey = row.current_object_key === row.archive_object_key;
       const source = await env.MEDIA_BUCKET.head(row.source_object_key);
       const archive = await env.MEDIA_BUCKET.head(row.archive_object_key);
-      if (activeKey) {
-        if (!archive) {
-          await recordFailure(env, job, row, "resubscription_archive_pointer_missing", notifyAdmin);
+      if (activeKey && !matchesVerifiedArchiveObject(row, archive)) {
+        // A resubscription can supersede an archive job after the library
+        // pointer has moved. Never discard the original until the archive
+        // still matches its verified size/ETag; restore the original source
+        // when its own captured size/ETag remain intact.
+        const sourceIntact = !!source && source.size === Number(row.size_bytes) &&
+          (!row.source_etag || source.etag === row.source_etag);
+        if (!sourceIntact) {
+          await recordFailure(env, job, row, "resubscription_archive_and_source_integrity_unconfirmed", notifyAdmin);
           return false;
         }
+        const restored = await env.DB.prepare(
+          "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
+        ).bind(row.source_object_key, nowIso, row.media_item_id, job.account_id, row.archive_object_key).run();
+        if (Number(restored.meta?.changes || 0) !== 1) {
+          await recordFailure(env, job, row, "resubscription_archive_source_restore_failed", notifyAdmin);
+          return false;
+        }
+        activeKey = false;
+      }
+      if (activeKey) {
         if (source) {
           await env.MEDIA_BUCKET.delete(row.source_object_key);
           const remainingSource = await env.MEDIA_BUCKET.head(row.source_object_key);
@@ -530,7 +546,7 @@ async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
           "UPDATE media_archive_objects SET archive_upload_id=NULL,copy_parts_json=NULL,status=CASE WHEN status='deleted' THEN status ELSE 'failed' END," +
           "last_error_code='superseded_before_active_delete' WHERE id=? AND job_id=?"
         ).bind(row.id, job.id).run();
-      } else if (archive && ["verified","deleted"].includes(row.status)) {
+      } else if (matchesVerifiedArchiveObject(row, archive) && ["verified","deleted"].includes(row.status)) {
         await env.DB.prepare(
           "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
         ).bind(row.archive_object_key, nowIso, row.media_item_id, job.account_id, row.source_object_key).run();
