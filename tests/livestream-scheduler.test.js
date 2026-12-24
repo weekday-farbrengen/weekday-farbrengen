@@ -1492,6 +1492,8 @@ test("a definitive failed refund is recorded and retried later with a fresh idem
   const eventInsert = calls.find(call => call.sql.includes("INSERT OR IGNORE INTO live_broadcast_payment_events"));
   assert.equal(eventInsert.args[7], "failed");
   assert.equal(eventInsert.args[4], "refund.unstarted");
+  const refundLedger = calls.find(call => call.sql.includes("INSERT INTO live_broadcast_refunds"));
+  assert.equal(refundLedger.args[4], "failed");
   const queued = calls.find(call => call.sql.includes("live_broadcast_email_outbox"));
   assert.ok(queued, "failed refund email should be durably queued");
   assert.equal(queued.args[3], due.account_email);
@@ -1541,4 +1543,8 @@ test("unstarted livestream refund sends one progress email when Stripe is still 
   assert.match(queued.args[4], /refund is in progress/);
   assert.match(queued.args[5], /do not need to submit another payment or refund request/);
   assert.ok(calls.some(call => call.sql.includes("INSERT OR IGNORE INTO live_broadcast_payment_events")));
+  const refundLedger = calls.find(call => call.sql.includes("INSERT INTO live_broadcast_refunds"));
+  assert.ok(refundLedger);
+  assert.equal(refundLedger.args[4], "pending");
+  assert.equal(refundLedger.args[8], null, "a pending refund has no provider-success timestamp");
 });
