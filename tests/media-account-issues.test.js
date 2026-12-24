@@ -30,3 +30,50 @@ test("admin issue route rejects unsupported statuses before database access",asy
   assert.equal(response.status,400);
   assert.match((await response.json()).error,/Choose open/);
 });
+
+
+test("authenticated account can submit an issue with a supported category and required notes",async()=>{
+  const calls=[];
+  const account={id:"acct-user-123",email_normalized:"user@example.com"};
+  const DB={prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},
+    async first(){calls.push({kind:"first",sql,args:this.args});return account},
+    async all(){calls.push({kind:"all",sql,args:this.args});return {results:[]}},
+    async run(){calls.push({kind:"run",sql,args:this.args});return {meta:{changes:1}}}
+  }}};
+  let adminNotice="",userEmail="";
+  const response=await handleMediaAccountIssueRoute({
+    request:new Request("https://example.test/api/media/issues",{method:"POST",headers:{
+      "content-type":"application/json","cookie":"wf_media_session="+"a".repeat(64)
+    },body:JSON.stringify({category:"other",notes:"I cannot find the recording I uploaded yesterday."})}),
+    env:{DB},json,
+    notifyAdmin:async(_env,_type,_title,details)=>{adminNotice=details},
+    sendEmail:async(_env,to,subject,body)=>{userEmail=to+" "+subject+" "+body;return true}
+  });
+  assert.equal(response.status,201);
+  const result=await response.json();
+  assert.equal(result.issue.category,"other");
+  assert.equal(result.issue.status,"open");
+  assert.ok(calls.some(call=>call.kind==="run"&&call.sql.includes("INSERT INTO media_account_issues")&&call.args.includes(account.id)));
+  assert.ok(calls.some(call=>call.kind==="run"&&call.sql.includes("INSERT INTO media_audit_log")));
+  assert.match(adminNotice,/user@example.com/);
+  assert.match(userEmail,/user@example.com/);
+});
+
+test("authenticated issue history is scoped to the session account",async()=>{
+  const account={id:"acct-user-456",email_normalized:"second@example.com"};
+  let issueQuery;
+  const DB={prepare(sql){return {sql,bind(...args){this.args=args;return this},
+    async first(){return account},
+    async all(){issueQuery={sql,args:this.args};return {results:[]}},
+    async run(){return {meta:{changes:1}}}
+  }}};
+  const response=await handleMediaAccountIssueRoute({
+    request:new Request("https://example.test/api/media/issues",{method:"GET",headers:{
+      "cookie":"wf_media_session="+"b".repeat(64)
+    }}),
+    env:{DB},json
+  });
+  assert.equal(response.status,200);
+  assert.match(issueQuery.sql,/WHERE account_id=\?/);
+  assert.deepEqual(issueQuery.args,[account.id]);
+});
