@@ -92,7 +92,7 @@ async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer })
     : current?.final_payment_status;
   const shouldNotify = ["payment_intent.succeeded", "payment_intent.processing", "payment_intent.requires_action"].includes(event.type);
   if (shouldNotify && persistedStatus === nextStatus && broadcast.email_normalized) {
-    const amount = (refund.amount / 100).toFixed(2);
+    const amount = (expectedAmount / 100).toFixed(2);
     const processing = event.type === "payment_intent.processing";
     const requiresAction = event.type === "payment_intent.requires_action";
     const subject = processing
@@ -207,7 +207,7 @@ async function processChargeRefundedEvent({ env, event, nowIso, notifyCustomer, 
     const amount = (expectedAmount / 100).toFixed(2);
     const label = stage === "initial" ? "initial livestream payment" : "final duration payment";
     await enqueueLivestreamEmail(env, {
-      broadcastId: broadcast.id, dedupeKey: fullyRefunded ? "stripe-refund:" + paymentIntentId + ":" + stage + ":succeeded" : "stripe-refund:" + refund.id + ":succeeded",
+      broadcastId: broadcast.id, dedupeKey: "stripe-refund:" + paymentIntentId + ":" + stage + ":succeeded",
       recipient: broadcast.email_normalized,
       subject: "Your Weekday Farbrengen livestream refund was confirmed",
       body: "Stripe confirmed a refund of $" + amount + " for your " + label + ". The refund is being returned to your original payment method; your bank may take additional time to display it.\n\nWeekday Farbrengen",
@@ -305,7 +305,7 @@ async function processRefundLifecycleEvent({ env, event, nowIso }) {
   ).bind(refund.id).first();
   const persistedStatus = current?.status || status;
   if (broadcast.email_normalized && ["pending", "succeeded", "failed"].includes(persistedStatus)) {
-    const amount = (expectedAmount / 100).toFixed(2);
+    const amount = (refund.amount / 100).toFixed(2);
     const label = stage === "initial" ? "initial livestream payment" : "final duration payment";
     const details = {
       pending: {
@@ -315,7 +315,7 @@ async function processRefundLifecycleEvent({ env, event, nowIso }) {
           " and is still processing it. You do not need to submit another payment or refund request. We will update you when Stripe confirms the result."
       },
       succeeded: {
-        dedupeKey: "stripe-refund:" + paymentIntentId + ":" + stage + ":succeeded",
+        dedupeKey: fullyRefunded ? "stripe-refund:" + paymentIntentId + ":" + stage + ":succeeded" : "stripe-refund:" + refund.id + ":succeeded",
         subject: "Your Weekday Farbrengen livestream refund was confirmed",
         body: "Stripe confirmed a refund of $" + amount + " for your " + label +
           ". The refund is being returned to your original payment method; your bank may take additional time to display it."
