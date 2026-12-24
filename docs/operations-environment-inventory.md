@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-23 (after PR #54 merge; latest runtime deployment remains PR #52)  
+**Last reconciled:** 2026-12-24 (after PR #61 merge and successful Production deployment)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
 
@@ -8,7 +8,7 @@
 
 | Environment | Worker name | Worker URL / custom domain | D1 database | R2 bucket | Hosted uploads flag | Status |
 |---|---|---|---|---|---|---|
-| Production | `weekday-farbrengen` | `https://weekday-farbrengen.farbrengen.workers.dev` | `weekday-farbrengen-db` (`5202b441-2f62-4473-8cac-35f931192b41`) | `weekday-farbrengen-media` | Not enabled in production `wrangler.jsonc` vars | PR #52 deployment verified successful; PR #53 is test-only and does not require redeployment |
+| Production | `weekday-farbrengen` | `https://weekday-farbrengen.farbrengen.workers.dev` | `weekday-farbrengen-db` (`5202b441-2f62-4473-8cac-35f931192b41`) | `weekday-farbrengen-media` | Not enabled in production `wrangler.jsonc` vars | PR #61 deployment verified successful (run `51478548092`); includes PR #60 livestream checkout safeguard and PR #61 Nigunim content correction |
 | Staging | `weekday-farbrengen-staging` | `workers_dev: true`; exact URL not verified | `weekday-farbrengen-staging-db` (`3e27032b-f605-4318-be79-0272de54c19a`) | `weekday-farbrengen-media-test` | `MEDIA_UPLOADS_ENABLED=true` | Configuration verified; live feature tests not performed |
 | Preview | Per-PR preview Worker name/URL not recorded | Not verified | Uses staging D1 `weekday-farbrengen-staging-db` | Uses test bucket `weekday-farbrengen-media-test` | `MEDIA_UPLOADS_ENABLED=true` | Configuration verified; live feature tests not performed |
 
@@ -33,11 +33,11 @@ Preview configuration inherits the staging D1/R2 bindings and has its own rate-l
 
 | Item | Verified value |
 |---|---|
-| Main commit | `7be93ef0b49abfd2cf1fe6ea427aa345bda54506` |
-| Merged PR | #49 — hosted-storage subscriptions and protected archive lifecycle |
-| Deployment workflow | Run `51434563420` |
+| Main commit | `70c1ba2cfebb303a6a5003b972a9f1dcbcccd607` |
+| Merged PR | #61 — Keep Nichoach out of the Nigunim library (includes PR #60 already deployed) |
+| Deployment workflow | Run `51478548092` |
 | Deployment result | Success |
-| Remote D1 migration | `0038_hosted_storage_subscriptions.sql` — applied successfully |
+| Remote D1 migration | All pending migrations through `0039_admin_financial_cost_guard.sql` applied successfully; PR #61 added no new migration |
 | Worker/assets deployment | Success |
 | Production hosted uploads | Still disabled; no `MEDIA_UPLOADS_ENABLED=true` in production `wrangler.jsonc` vars |
 | Live Stripe billing | Not activated or tested |
@@ -76,7 +76,7 @@ Approved customer price rule: $0.76 per 2 GB block per month, including the firs
 
 ## 5. D1 migrations and feature state
 
-- Production D1 migrations through `0039_admin_financial_cost_guard.sql` were applied by the successful PR #52 deployment workflow above.
+- Production D1 migrations through `0039_admin_financial_cost_guard.sql` were applied successfully by the PR #61 deployment workflow `51478548092`; PR #61 added no migration.
 - Staging D1 migration state is not verified; no Staging migration or live feature test was performed as part of this change.
 - Hosted uploads remain disabled in Production.
 - Stripe hosted-storage billing is not configured or active.
@@ -142,7 +142,8 @@ Not completed by this deployment:
 - Intended soft-launch scope: the public Weekday Farbrengen community experience (circle discovery/submission, approved listings, public content/resources, and feedback). This is a limited soft launch, not certification that every integrated media/payment feature is production-ready.
 - Latest Production Worker URL is verified from deployment logs: `https://weekday-farbrengen.farbrengen.workers.dev`.
 - PR #52 is deployed successfully (workflow run `51468296587`); Production D1 migration `0039_admin_financial_cost_guard.sql` was applied in that deployment.
-- PR #53 is merged at `721c0c703e4d7574258d835964812c785870d9a8`; it adds tests only and was not deployed because it does not change Worker/frontend runtime code.
+- PR #53 is merged at `721c0c703e4d7574258d835964812c785870d9a8`; it adds tests only and was not deployed. PR #60 is included in the deployed PR #61 mainline, so its livestream checkout-readiness guard is now in Production.
+- PR #61 merged at `70c1ba2cfebb303a6a5003b972a9f1dcbcccd607` and Production deployment run `51478548092` completed successfully. It removes Nichoach from the Nigunim page/search and removes the unfinished lyrics placeholder while retaining the requested Heichal Haneginah collection layout.
 - Live unauthenticated request to `GET /api/admin/overview` returned HTTP 401 with `Admin authorization required.`; no admin data was exposed. Automated regression tests also verify an ordinary hosted-media session cookie and the same value presented as a Bearer token both receive HTTP 401. A live signed-in regular-account browser test is deliberately deferred until after implementation, per owner decision.
 - Staging D1 migration state and end-to-end browser/provider verification remain unverified. Do not label these as complete based on CI or Production deployment success.
 - Production hosted uploads and hosted-storage billing remain disabled. Stripe hosted-storage Price ID, webhook secret, and dedicated Billing Portal configuration remain unconfigured. Do not enable either for the soft launch.
@@ -153,6 +154,7 @@ Not completed by this deployment:
 
 ## 11. Documentation reconciliation — December 23, 2026
 
-- README now describes the limited community soft-launch scope and clearly separates it from gated livestream, hosted recording/storage billing, and YouTube features.
+- README describes the limited community soft-launch scope and clearly separates it from gated livestream, hosted recording/storage billing, and YouTube features.
+- PR #60's fail-closed livestream checkout readiness safeguard and PR #61's Nigunim content correction are merged and deployed to Production.
 - Historical livestream implementation notes are chronological; older TODOs about storage reservation, payment-gated provisioning, and recording import are superseded by later implementation sections/current source. Live provider/browser acceptance remains outstanding.
 - The livestream release checklist now reflects the merged implementation and current Staging/provider acceptance gates rather than obsolete PR #35/#36 merge steps or migration-only range 0025–0028.
