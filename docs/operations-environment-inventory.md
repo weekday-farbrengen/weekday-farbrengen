@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-24 (after PR #61 merge and successful Production deployment)  
+**Last reconciled:** 2026-12-24 (after PR #63 merge and successful Production deployment)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
 
@@ -8,7 +8,7 @@
 
 | Environment | Worker name | Worker URL / custom domain | D1 database | R2 bucket | Hosted uploads flag | Status |
 |---|---|---|---|---|---|---|
-| Production | `weekday-farbrengen` | `https://weekday-farbrengen.farbrengen.workers.dev` | `weekday-farbrengen-db` (`5202b441-2f62-4473-8cac-35f931192b41`) | `weekday-farbrengen-media` | Not enabled in production `wrangler.jsonc` vars | PR #61 deployment verified successful (run `51478548092`); includes PR #60 livestream checkout safeguard and PR #61 Nigunim content correction |
+| Production | `weekday-farbrengen` | `https://weekday-farbrengen.farbrengen.workers.dev` | `weekday-farbrengen-db` (`5202b441-2f62-4473-8cac-35f931192b41`) | `weekday-farbrengen-media` | Not enabled in production `wrangler.jsonc` vars | PR #63 deployment verified successful (run `51479943203`); includes Turnstile protection for Hachlota/Source/Resource suggestions, PR #61 Nigunim content correction and PR #60 livestream checkout safeguard |
 | Staging | `weekday-farbrengen-staging` | `workers_dev: true`; exact URL not verified | `weekday-farbrengen-staging-db` (`3e27032b-f605-4318-be79-0272de54c19a`) | `weekday-farbrengen-media-test` | `MEDIA_UPLOADS_ENABLED=true` | Configuration verified; live feature tests not performed |
 | Preview | Per-PR preview Worker name/URL not recorded | Not verified | Uses staging D1 `weekday-farbrengen-staging-db` | Uses test bucket `weekday-farbrengen-media-test` | `MEDIA_UPLOADS_ENABLED=true` | Configuration verified; live feature tests not performed |
 
@@ -33,9 +33,9 @@ Preview configuration inherits the staging D1/R2 bindings and has its own rate-l
 
 | Item | Verified value |
 |---|---|
-| Main commit | `70c1ba2cfebb303a6a5003b972a9f1dcbcccd607` |
-| Merged PR | #61 — Keep Nichoach out of the Nigunim library (includes PR #60 already deployed) |
-| Deployment workflow | Run `51478548092` |
+| Main commit | `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97` |
+| Merged PR | #63 — Protect public content suggestions with Turnstile (includes PR #61 Nigunim correction and PR #60 livestream checkout safeguard) |
+| Deployment workflow | Run `51479943203` |
 | Deployment result | Success |
 | Remote D1 migration | All pending migrations through `0039_admin_financial_cost_guard.sql` applied successfully; PR #61 added no new migration |
 | Worker/assets deployment | Success |
@@ -137,19 +137,21 @@ Not completed by this deployment:
 - Month-end confirmation is an admin attestation, not an audit. Production billing and hosted uploads are unaffected and remain gated by existing release requirements.
 
 
-## 10. Soft-launch readiness — December 24, 2026
+## 10. Full-scope soft-launch readiness — December 24, 2026
 
-- Intended soft-launch scope: the public Weekday Farbrengen community experience (circle discovery/submission, approved listings, public content/resources, and feedback). This is a limited soft launch, not certification that every integrated media/payment feature is production-ready.
+- Intended soft-launch scope: the entire Weekday Farbrengen product, including community/circles, calendar, Hachlotos/Sources/Resources, Blog, Nigunim, Duch, Contact, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing. See `docs/full-scope-launch-map.md`.
 - Latest Production Worker URL is verified from deployment logs: `https://weekday-farbrengen.farbrengen.workers.dev`.
 - PR #52 is deployed successfully (workflow run `51468296587`); Production D1 migration `0039_admin_financial_cost_guard.sql` was applied in that deployment.
-- PR #53 is merged at `721c0c703e4d7574258d835964812c785870d9a8`; it adds tests only and was not deployed. PR #60 is included in the deployed PR #61 mainline, so its livestream checkout-readiness guard is now in Production.
-- PR #61 merged at `70c1ba2cfebb303a6a5003b972a9f1dcbcccd607` and Production deployment run `51478548092` completed successfully. It removes Nichoach from the Nigunim page/search and removes the unfinished lyrics placeholder while retaining the requested Heichal Haneginah collection layout.
+- PR #53 is merged at `721c0c703e4d7574258d835964812c785870d9a8`; it adds tests only and was not deployed. PR #60 livestream checkout-readiness guard is included in the current deployed mainline.
+- PR #61 removed Nichoach from the Nigunim page/search and removed the unfinished lyrics placeholder while retaining the requested Heichal Haneginah collection layout.
+- PR #63 merged at `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97`; Production deployment run `51479943203` completed successfully. It adds Turnstile protection to Hachlota/Source/Resource suggestions and applies no new D1 migration.
 - Live unauthenticated request to `GET /api/admin/overview` returned HTTP 401 with `Admin authorization required.`; no admin data was exposed. Automated regression tests also verify an ordinary hosted-media session cookie and the same value presented as a Bearer token both receive HTTP 401. A live signed-in regular-account browser test is deliberately deferred until after implementation, per owner decision.
 - Staging D1 migration state and end-to-end browser/provider verification remain unverified. Do not label these as complete based on CI or Production deployment success.
 - Production hosted uploads and hosted-storage billing remain disabled. Stripe hosted-storage Price ID, webhook secret, and dedicated Billing Portal configuration remain unconfigured. Do not enable either for the soft launch.
 - Mux/RealtimeKit interoperability, real recording import/playback, Stripe test-mode payment/webhook scenarios, mobile device compatibility, R2 archive/restore/delete drills, YouTube publishing, and final archive-retention policy remain unverified or gated. Do not market or depend on these as available until the relevant release gates pass.
 - The actuals-only Admin Financial Cost Guard is deployed; missing actual provider/invoice costs remain flagged rather than estimated.
-- Soft-launch test checklist and pause/rollback criteria: see [`docs/soft-launch-runbook.md`](soft-launch-runbook.md).
+- Full-scope launch workstreams and readiness definition: see [`docs/full-scope-launch-map.md`](full-scope-launch-map.md).
+- Integrated acceptance tests and pause/rollback criteria: see [`docs/soft-launch-runbook.md`](soft-launch-runbook.md).
 
 
 ## 11. Documentation reconciliation — December 23, 2026
