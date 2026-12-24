@@ -201,7 +201,13 @@ async function uploadMediaPart({ request, env, json }) {
       "AND NOT EXISTS(SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND status IN ('past_due','unpaid','paused','cancel_pending','canceled')) " +
       "ON CONFLICT(reservation_id,part_number) DO UPDATE SET size_bytes=excluded.size_bytes,sha256=excluded.sha256,etag=excluded.etag,updated_at=excluded.updated_at"
     ).bind(crypto.randomUUID(), row.reservation_id, mediaItemId, account.id, partNumber, expectedBytes, digest, uploaded.etag, nowIso, nowIso, row.reservation_id, account.id, nowIso, account.id).run();
-    if (!saved?.meta?.changes) return json({ error: "The upload reservation expired before this part could be recorded. Start a new upload." }, 410);
+    if (!saved?.meta?.changes) {
+      if (await hostedStorageUploadsBlocked(env, account.id)) {
+        await stopUploadForBilling(env, row, nowIso);
+        return json({ error: "This upload was stopped because hosted-storage billing is not active. Existing recordings remain available during the grace period." }, 402);
+      }
+      return json({ error: "The upload reservation expired before this part could be recorded. Start a new upload." }, 410);
+    }
     return json({ ok: true, part: { partNumber, etag: uploaded.etag, sha256: digest }, sizeBytes: expectedBytes });
   } catch (error) {
     console.warn("Multipart media part failed", mediaItemId, partNumber, String(error?.message || "upload error").slice(0, 160));
@@ -274,6 +280,10 @@ async function completeUpload({ request, env, json }) {
   if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) {
     const current = await env.DB.prepare("SELECT i.size_bytes,i.status AS item_status,r.status AS reservation_status FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id WHERE i.id=? AND i.account_id=?").bind(mediaItemId, account.id).first();
     if (current?.item_status === "ready" && current?.reservation_status === "completed") return json({ ok: true, mediaItemId, sizeBytes: current.size_bytes, status: "ready", alreadyCompleted: true }, 200);
+    if (await hostedStorageUploadsBlocked(env, account.id)) {
+      await stopUploadForBilling(env, row, nowIso);
+      return json({ error: "This upload was stopped because hosted-storage billing is not active. Existing recordings remain available during the grace period." }, 402);
+    }
     return json({ error: "Upload completion could not be committed safely. Please retry or contact support." }, 409);
   }
   return json({ ok: true, mediaItemId, sizeBytes: object.size, status: "ready" }, 200);
