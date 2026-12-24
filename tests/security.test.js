@@ -152,7 +152,7 @@ test('join requests accept ordinary valid email addresses containing s',async()=
   const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;return null},async run(){return {meta:{changes:1}}}}}};
   const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},TURNSTILE_SECRET:'test-secret'};
   const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Host',email:'host@example.com',message:'Please let me join.',turnstileToken:'test-token'})}),env);
-  assert.equal(response.status,200);
+  assert.equal(response.status,201);
 });
 
 test('malformed JSON is rejected with a client error',async()=>{
