@@ -86,7 +86,7 @@ export function isStaleHostedStorageInvoiceEvent(lastEventCreated, incomingEvent
   return Number(lastEventCreated || 0) > Number(incomingEventCreated || 0);
 }
 
-async function processEvent({ env, event, nowIso, sendEmail }) {
+export async function processHostedStorageStripeEvent({ env, event, nowIso, sendEmail }) {
   const object = event.data?.object || {};
   if (event.type === "checkout.session.completed") {
     const localId = object.metadata?.hosted_storage_record_id;
@@ -306,7 +306,7 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
   }
 
   try {
-    const result = await processEvent({ env, event, nowIso, sendEmail });
+    const result = await processHostedStorageStripeEvent({ env, event, nowIso, sendEmail });
     if (result.retry) {
       await env.DB.prepare(
         "UPDATE media_storage_billing_events SET processing_status='retry',processing_started_at=NULL,last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
