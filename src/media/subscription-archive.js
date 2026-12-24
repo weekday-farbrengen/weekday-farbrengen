@@ -494,16 +494,29 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
   return false;
 }
 
-async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
+export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
   const { results: rows = [] } = await env.DB.prepare(
     "SELECT o.*,i.object_key AS current_object_key FROM media_archive_objects o " +
     "JOIN media_items i ON i.id=o.media_item_id AND i.account_id=? WHERE o.job_id=?"
   ).bind(job.account_id, job.id).all();
   for (const row of rows) {
     try {
-      const activeKey = row.current_object_key === row.archive_object_key;
+      let activeKey = row.current_object_key === row.archive_object_key;
       const source = await env.MEDIA_BUCKET.head(row.source_object_key);
       const archive = await env.MEDIA_BUCKET.head(row.archive_object_key);
+      if (activeKey && !archive && source) {
+        // A resubscription can supersede an archive job after the library
+        // pointer has moved. If that archive object is now missing, restore
+        // the still-existing source before blocking/cleaning the old job.
+        const restored = await env.DB.prepare(
+          "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
+        ).bind(row.source_object_key, nowIso, row.media_item_id, job.account_id, row.archive_object_key).run();
+        if (Number(restored.meta?.changes || 0) !== 1) {
+          await recordFailure(env, job, row, "resubscription_archive_missing_source_restore_failed", notifyAdmin);
+          return false;
+        }
+        activeKey = false;
+      }
       if (activeKey) {
         if (!archive) {
           await recordFailure(env, job, row, "resubscription_archive_pointer_missing", notifyAdmin);
