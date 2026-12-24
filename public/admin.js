@@ -169,7 +169,8 @@ async function initFinancialCostGuard(panel,headers){
  portal.querySelector('.admin-portal-main').append(section);
  const nav=portal.querySelector('.admin-portal-nav'),button=document.createElement('button');button.type='button';button.className='admin-portal-tab';button.textContent='Financial cost guard';button.dataset.portalTarget='financial-costs';nav.append(button);
  const month=section.querySelector('#cost-month'),status=section.querySelector('#cost-status'),report=section.querySelector('#cost-report'),entryForm=section.querySelector('#cost-entry-form');let currentReport=null;
- const currentMonth=new Date().toISOString().slice(0,7);month.max=currentMonth;month.value=currentMonth;
+ const reportingMonthParts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+ const currentMonth=reportingMonthParts.find(x=>x.type==='year').value+'-'+reportingMonthParts.find(x=>x.type==='month').value;month.max=currentMonth;month.value=currentMonth;
  const dollars=c=>'$'+(Number(c||0)/100).toFixed(2);
  async function load(){
   if(!month.value||month.value>currentMonth){status.textContent='Only current and past months can be reported.';currentReport=null;report.textContent='';return}
