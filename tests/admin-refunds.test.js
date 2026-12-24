@@ -66,7 +66,7 @@ test("unqualified dispute requires meaningful supporting review notes",async()=>
  const db=makeDb();
  const response=await invoke({method:"POST",path:"/api/admin/refunds",db,data:{
   account_id:account.id,payment_reference:"pi_1234567890",amount_cents:100,
-  reason:"unqualified_dispute",reason_details:"Noted"
+  reason:"unqualified_dispute",reason_details:"Noted",idempotency_key:"admin_refund:12345678-1234-1234-1234-123456789012"
  }});
  assert.equal(response.status,400);
  assert.equal(db.calls.length,0);
@@ -76,7 +76,7 @@ test("admin refund cannot exceed the remaining amount of its original payment",a
  const db=makeDb({paymentRefunded:2450});
  const response=await invoke({method:"POST",path:"/api/admin/refunds",db,data:{
   account_id:account.id,payment_reference:"pi_1234567890",amount_cents:100,
-  reason:"unqualified_dispute",reason_details:"Reviewed evidence and confirmed this dispute did not qualify for the requested remedy."
+  reason:"unqualified_dispute",reason_details:"Reviewed evidence and confirmed this dispute did not qualify for the requested remedy.",idempotency_key:"admin_refund:22345678-1234-1234-1234-123456789012"
  }});
  assert.equal(response.status,409);
  assert.ok(db.calls.some(x=>x.sql.includes("SELECT COALESCE(SUM(amount_cents),0) AS total_cents")));
@@ -97,7 +97,8 @@ test("admin refund records account, reason, payment and confirmed Stripe refund 
   const response=await invoke({method:"POST",path:"/api/admin/refunds",db,data:{
    account_id:account.id,payment_reference:"pi_1234567890",amount_cents:1200,
    reason:"unqualified_dispute",
-   reason_details:"Reviewed the submitted evidence and account history; this dispute did not qualify for the requested remedy."
+   reason_details:"Reviewed the submitted evidence and account history; this dispute did not qualify for the requested remedy.",
+   idempotency_key:"admin_refund:32345678-1234-1234-1234-123456789012"
   },env:{STRIPE_SECRET_KEY:"sk_test_123456789"}});
   assert.equal(response.status,201);
   const result=await response.json();
