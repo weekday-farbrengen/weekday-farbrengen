@@ -17,7 +17,7 @@ function webhookSecret(env) {
 function stripeEventTimestamp(value) {
   if (Number.isSafeInteger(value) && value > 0) return value;
   if (typeof value === "string") {
-    if (/^\\d+$/.test(value)) {
+    if (/^\d+$/.test(value)) {
       const numeric = Number(value);
       return Number.isSafeInteger(numeric) && numeric > 0 ? numeric : null;
     }
@@ -28,7 +28,7 @@ function stripeEventTimestamp(value) {
 }
 
 function normalizedThinEventType(value) {
-  return typeof value === "string" ? value.replace(/^v1\\./, "") : "";
+  return typeof value === "string" ? value.replace(/^v1\./, "") : "";
 }
 
 export async function retrieveThinStripeEvent({ env, notification, fetchImpl = fetch }) {
@@ -37,7 +37,7 @@ export async function retrieveThinStripeEvent({ env, notification, fetchImpl = f
     throw new Error("Stripe API credentials are not configured for thin webhook events.");
   }
   const stripeGet = async path => {
-    if (typeof path !== "string" || !/^\\/v[12]\\/[A-Za-z0-9_./-]+$/.test(path) || path.includes("..")) {
+    if (typeof path !== "string" || !/^\/v[12]\/[A-Za-z0-9_./-]+$/.test(path) || path.includes("..")) {
       throw new Error("Stripe returned an invalid thin-event resource path.");
     }
     const response = await fetchImpl("https://api.stripe.com" + path, {
