@@ -487,7 +487,7 @@ if(u.pathname.startsWith('/api/host/circles/')&&req.method==='POST'){const id=u.
  if(!validDays.includes(effective.day))return json({error:'Choose a permitted weekday or Motzaei Shabbos.'},400);
  if(!validFormats.includes(effective.format)||!validPlaces.includes(effective.place_type))return json({error:'Choose a valid farbrengen format and place type.'},400);
  if(typeof effective.address!=='string'||effective.address.length>300||typeof effective.public_location!=='string'||!effective.public_location.trim()||effective.public_location.length>200)return json({error:'Check the private address and public map location.'},400);
- if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(effective.time||''))||(effective.end_time&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(effective.end_time))))return json({error:'Enter valid start and end times.'},400);
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(effective.time||''))||(effective.end_time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(effective.end_time))))return json({error:'Enter valid start and end times.'},400);
  if(effective.end_time&&effective.end_time===effective.time)return json({error:'End time must be different from start time.'},400);
  if(!['series','one_off'].includes(effective.event_type)|| (effective.event_type==='series'&&!['Weekly','Monthly'].includes(effective.cadence)))return json({error:'Choose a valid event type and recurrence.'},400);
  if(effective.event_type==='one_off'&&effective.end_date)return json({error:'A one-off event cannot have a series end date.'},400);
