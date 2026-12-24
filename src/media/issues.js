@@ -60,10 +60,6 @@ export async function handleMediaAccountIssueRoute({request,env,json,notifyAdmin
   const notes=typeof parsed.data?.notes==="string"?parsed.data.notes.trim():"";
   if(!CATEGORIES.has(category))return json({error:"Choose an issue type from the list."},400);
   if(notes.length<10||notes.length>4000)return json({error:"Please describe the issue in 10–4,000 characters."},400);
-  const pending=await env.DB.prepare(
-    "SELECT id FROM media_account_issues WHERE account_id=? AND status IN ('open','in_progress') ORDER BY created_at DESC LIMIT 1"
-  ).bind(account.id).first();
-  if(pending)return json({error:"You already have an issue request being reviewed. You can follow its status below before submitting another."},409);
   const id=crypto.randomUUID();
   await env.DB.prepare(
     "INSERT INTO media_account_issues(id,account_id,account_email_snapshot,category,notes,status,created_at,updated_at) "+
