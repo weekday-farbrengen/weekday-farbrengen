@@ -164,8 +164,7 @@ async function handleAdminRefundRoutes({request,env,json,body}){
  if(path==='/api/admin/refunds/accounts'&&request.method==='GET'){
   const q=String(url.searchParams.get('q')||'').trim().toLowerCase();
   if(q.length<2||q.length>254)return json({error:'Enter at least two characters of an account email or account ID.'},400);
-  const escaped=q.replace(/[\\%_]/g,'\\\\export async function handleAdminCostRoute({request,env,json,body}){');
-  const found=await db.prepare("SELECT id,email_normalized,status FROM media_accounts WHERE email_normalized LIKE ? ESCAPE '\\\\' OR id=? ORDER BY email_normalized LIMIT 20").bind('%'+escaped+'%',q).all();
+  const found=await db.prepare("SELECT id,email_normalized,status FROM media_accounts WHERE email_normalized LIKE ? OR id=? ORDER BY email_normalized LIMIT 20").bind('%'+q+'%',q).all();
   const accounts=[];
   for(const account of found.results||[])accounts.push(await getRefundAccount(db,account));
   return json({accounts});
