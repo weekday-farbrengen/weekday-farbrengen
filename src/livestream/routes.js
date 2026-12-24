@@ -915,7 +915,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       },
       message: paymentAvailability(env).available
         ? "Your choices are valid. Save the setup as a draft. This preflight does not charge your card; payment is collected only after you choose to continue to checkout."
-        : "Your choices are valid. You may save this setup as a draft, but paid checkout is not available yet. No payment will be taken and no broadcast can start until the required providers are verified."
+        : "Your choices are valid. You can review this setup, but cannot save a draft or start a broadcast until paid checkout and the required providers are verified. No payment will be taken."
     }, 200);
   }
 
@@ -932,6 +932,15 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
     if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
       return json({ error: "A unique idempotency key of 16–128 safe characters is required." }, 400);
+    }
+
+    const availability = paymentAvailability(env);
+    if (!availability.available) {
+      return json({
+        error: availability.message,
+        blockedBy: availability.blockedBy,
+        paymentAvailable: false
+      }, 503);
     }
 
     const setup = validateLivestreamSetup(parsed.data, { nowMs });
