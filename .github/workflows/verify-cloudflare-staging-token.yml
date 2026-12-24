@@ -22,15 +22,13 @@ jobs:
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing STAGING_CLOUDFLARE_API_TOKEN in the staging environment."; exit 1; }
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID."; exit 1; }
           response="$(curl --fail-with-body --silent --show-error --max-time 20 \
             --request GET \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify")"
+            "https://api.cloudflare.com/client/v4/user/tokens/verify")"
           printf '%s' "$response" | node -e '
             let body = "";
             process.stdin.setEncoding("utf8");
@@ -43,7 +41,7 @@ jobs:
                 console.error("Cloudflare token verification did not return success with active status.");
                 process.exit(1);
               }
-              console.log("Cloudflare Account API token authenticated successfully.");
+              console.log("Cloudflare User API token authenticated successfully.");
               console.log("Token status: " + parsed.result.status);
               console.log("Token ID: " + parsed.result.id);
             });
