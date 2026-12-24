@@ -281,8 +281,8 @@ test("late pending and failed refund events cannot downgrade a confirmed refund"
   assert.ok(laterNotices.every(run => !/refund is in progress|refund needs attention/i.test(run.args[4])));
 });
 
-test("Stripe refund lifecycle ignores partial or unrelated refunds", async () => {
-  const { DB, batches, runs } = setupDb({ initial_payment_status: "succeeded" });
+test("Stripe refund lifecycle records partial refunds without marking the original payment fully refunded", async () => {
+  const { DB, batches, runs, row, refundRows } = setupDb({ initial_payment_status: "succeeded" });
   const payload = {
     id: "evt_partial_refund_123456",
     type: "refund.created",
@@ -294,9 +294,35 @@ test("Stripe refund lifecycle ignores partial or unrelated refunds", async () =>
   const response = await handleStripeWebhookRoute({
     request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
   });
-  assert.equal((await response.json()).ignored, true);
-  assert.equal(batches.length, 0);
-  assert.equal(runs.length, 0);
+  const result = await response.json();
+  assert.equal(result.processed, true);
+  assert.equal(result.amountCents, 100);
+  assert.equal(result.fullyRefunded, false);
+  assert.equal(batches.length, 1);
+  assert.match(batches[0][0].sql, /INSERT INTO live_broadcast_refunds/);
+  assert.equal(batches[0][0].args[4], 100);
+  assert.equal(refundRows.get("re_partial_123456789").status, "pending");
+  assert.equal(row.initial_payment_status, "succeeded");
+  assert.ok(runs.some(run=>run.sql.includes("live_broadcast_email_outbox")&&run.args[5].includes("$1.00")));
+});
+
+test("multiple partial Stripe refunds mark the payment refunded only when their successful total reaches the original amount", async () => {
+  const { DB, row, refundRows } = setupDb({ initial_payment_status: "succeeded" });
+  const send = async (id,amount) => {
+    const payload={id:"evt_"+id,type:"refund.updated",data:{object:{
+      id,payment_intent:intentId,amount,currency:"usd",status:"succeeded"
+    }}};
+    return handleStripeWebhookRoute({request:request(payload),env:{DB,STRIPE_WEBHOOK_SECRET:secret},json,nowMs});
+  };
+  const first=await send("re_partial_first_123",100);
+  assert.equal((await first.json()).fullyRefunded,false);
+  assert.equal(row.initial_payment_status,"succeeded");
+  const second=await send("re_partial_second_123",150);
+  const result=await second.json();
+  assert.equal(result.fullyRefunded,true);
+  assert.equal(row.initial_payment_status,"refunded");
+  assert.equal(refundRows.get("re_partial_first_123").status,"succeeded");
+  assert.equal(refundRows.get("re_partial_second_123").status,"succeeded");
 });
 
 test("Stripe charge.refunded webhook marks the original initial payment refunded", async () => {
