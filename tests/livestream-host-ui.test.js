@@ -23,3 +23,9 @@ test("scheduled public livestreams appear on their associated circle cards witho
   assert.ok(directorySource.includes("The host will start manually."));
   assert.ok(directorySource.includes("upcomingByCircle.get(c.id).map(s=>'<p class=\"map-note\">"));
 });
+
+test("initial livestream checkout button is hidden until the server confirms payment readiness", () => {
+  assert.match(source, /if\(item\.paymentAvailable\)/);
+  assert.match(source, /Paid checkout is not available yet\. Your draft has not been charged and no broadcast has started\./);
+  assert.match(source, /Initial payment at checkout \(not charged now\)/);
+});
