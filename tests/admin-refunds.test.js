@@ -75,7 +75,7 @@ test("unqualified dispute requires meaningful supporting review notes",async()=>
 test("admin refund cannot exceed the remaining amount of its original payment",async()=>{
  const db=makeDb({paymentRefunded:2450});
  const response=await invoke({method:"POST",path:"/api/admin/refunds",db,data:{
-  account_id:account.id,payment_reference:"pi_1234567890",amount_cents:100,
+  account_id:account.id,payment_reference:"pi_1234567890",amount_cents:100,idempotency_key:"admin_refund:123e4567-e89b-42d3-a456-426614174001",
   reason:"unqualified_dispute",reason_details:"Reviewed evidence and confirmed this dispute did not qualify for the requested remedy."
  }});
  assert.equal(response.status,409);
