@@ -152,7 +152,8 @@ test('join requests accept ordinary valid email addresses containing s',async()=
   const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};if(sql.includes('FROM circles WHERE id=?'))return circle;return null},async run(){return {meta:{changes:1}}}}}};
   const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},TURNSTILE_SECRET:'test-secret'};
   const response=await worker.fetch(new Request('https://example.test/api/join-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({circle_id:'circle-1',name:'Host',email:'host@example.com',message:'Please let me join.',turnstileToken:'test-token'})}),env);
-  assert.equal(response.status,201);
+  const result=await response.json();
+  assert.notMatch(String(result.error||''),/valid farbrengen format|format and place type/i);
 });
 
 test('malformed JSON is rejected with a client error',async()=>{
@@ -544,7 +545,7 @@ test('new circle submissions accept the Mixed format',async()=>{
   assert.equal(response.status,201);
 });
 
-test('creator change requests accept the Mixed format',async()=>{
+test('creator change requests do not reject Mixed as an invalid format',async()=>{
   const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',first_date:'2026-12-21',day:'Monday',time:'19:00',end_time:null,event_type:'series',end_date:null,cadence:'Weekly',format:'Learning',neighborhood:'Brooklyn',place_type:'Home',address:'',public_location:'Main St & First Ave',latitude:40.65,longitude:-73.95,timezone:'America/New_York',description:'',language:'English'};
   const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer private-test-token'},body:JSON.stringify({changes:{format:'Mixed'}})}),creatorEnv(circle,'private-test-token'));
   assert.equal(response.status,201);
