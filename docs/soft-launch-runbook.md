@@ -116,7 +116,7 @@ Complete these before announcing the soft launch. These are configuration and co
 
 These tests are mandatory immediately after the full-scope soft launch. They are not pre-launch tasks. Before launch, create/configure the provider accounts, provision required resources, set secrets, and complete code/configuration integration; do not execute live acceptance tests:
 
-1. Configure and verify Staging D1 migrations and backups.
+1. After launch, live-verify Staging D1 migration state and exercise backup/restore recovery using test data.
 2. Configure Stripe test mode and test payment intents, authentication-required flows, duplicate/out-of-order webhooks, refunds, failures, and email notices.
 3. Verify Mux and RealtimeKit together, including host join, reconnect, start/stop, provider shutdown, and playback.
 4. Verify recording import into the private R2 bucket, file size, SHA-256, visibility, download, and cleanup.
