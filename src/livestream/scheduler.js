@@ -533,6 +533,12 @@ export async function processUnstartedLivestreamRefunds(env, {
     const refundFailed = refund.status === "failed";
     const status = refund.status === "succeeded" ? "refunded" : "pending";
     const eventStatus = refundFailed ? "failed" : status;
+    const refundRecordStatus = refundFailed ? "failed" : status === "refunded" ? "succeeded" : "pending";
+    const refundCreatedAt = refund.createdAt || nowIso;
+    const refundSucceededAt = refundRecordStatus === "succeeded" ? refund.createdAt || nowIso : null;
+    if (!Number.isSafeInteger(refund.amountCents) || refund.amountCents < 1) {
+      throw new Error("Stripe returned an invalid unstarted-broadcast refund amount.");
+    }
     // A definitive provider failure is not an ambiguous timeout. Record it and
     // use a fresh idempotency key only after a slower retry interval.
     const savedAt = refundFailed
@@ -551,8 +557,23 @@ export async function processUnstartedLivestreamRefunds(env, {
         "AND initial_payment_ref=? AND updated_at=? AND initial_payment_status IN ('pending','refunded'))"
       ).bind(
         crypto.randomUUID(), due.id, "stripe", refund.refundId,
-        "refund.unstarted", due.initial_payment_ref, 250, eventStatus, nowIso, nowIso,
+        "refund.unstarted", due.initial_payment_ref, refund.amountCents, eventStatus, nowIso, nowIso,
         due.id, due.account_id, due.initial_payment_ref, savedAt
+      ),
+      env.DB.prepare(
+        "INSERT INTO live_broadcast_refunds " +
+        "(stripe_refund_id,broadcast_id,payment_reference,payment_stage,amount_cents,currency,status,failure_reason,created_at,updated_at,provider_succeeded_at) " +
+        "VALUES (?,?,?,'initial',?,'usd',?,?,?,?,?) ON CONFLICT(stripe_refund_id) DO UPDATE SET " +
+        "status=CASE WHEN live_broadcast_refunds.status='succeeded' THEN 'succeeded' " +
+        "WHEN excluded.status='succeeded' THEN 'succeeded' WHEN excluded.status='failed' THEN 'failed' " +
+        "ELSE live_broadcast_refunds.status END," +
+        "failure_reason=CASE WHEN excluded.status='failed' AND live_broadcast_refunds.status<>'succeeded' " +
+        "THEN excluded.failure_reason ELSE live_broadcast_refunds.failure_reason END," +
+        "provider_succeeded_at=CASE WHEN excluded.status='succeeded' THEN COALESCE(live_broadcast_refunds.provider_succeeded_at,excluded.provider_succeeded_at) " +
+        "ELSE live_broadcast_refunds.provider_succeeded_at END,updated_at=excluded.updated_at"
+      ).bind(
+        refund.refundId, due.id, due.initial_payment_ref, refund.amountCents,
+        refundRecordStatus, refund.failureReason, refundCreatedAt, nowIso, refundSucceededAt
       )
     ]);
     if (saved?.[0]?.meta?.changes !== 1) {
