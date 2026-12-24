@@ -2,12 +2,38 @@ const CATEGORIES=new Set(['mux','realtimekit','r2','workers','d1','email','strip
 const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
 const round=value=>Math.round((Number(value)||0)*100)/100;
 const validMonth=value=>typeof value==='string'&&monthPattern.test(value);
-const currentMonth=()=>new Date().toISOString().slice(0,7);
+const REPORTING_TIME_ZONE='America/New_York';
+export function currentMonth(now=new Date()){
+ const parts=new Intl.DateTimeFormat('en-US',{timeZone:REPORTING_TIME_ZONE,year:'numeric',month:'2-digit'}).formatToParts(now);
+ const year=parts.find(x=>x.type==='year')?.value,month=parts.find(x=>x.type==='month')?.value;
+ return year+'-'+month;
+}
+function localMidnightUtc(dateString){
+ const [year,month,day]=dateString.split('-').map(Number);
+ const target=Date.UTC(year,month-1,day);
+ let guess=target;
+ const formatter=new Intl.DateTimeFormat('en-US',{timeZone:REPORTING_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+ for(let i=0;i<3;i++){
+  const parts=formatter.formatToParts(new Date(guess));
+  const get=type=>Number(parts.find(x=>x.type===type)?.value);
+  const represented=Date.UTC(get('year'),get('month')-1,get('day'),get('hour'),get('minute'),get('second'));
+  const adjusted=target-(represented-guess);
+  if(adjusted===guess)break;
+  guess=adjusted;
+ }
+ return new Date(guess).toISOString();
+}
+export function monthBounds(month){
+ if(!validMonth(month))throw new Error('Choose a month in YYYY-MM format.');
+ const [year,monthNumber]=month.split('-').map(Number);
+ const nextMonth=new Date(Date.UTC(year,monthNumber,1)).toISOString().slice(0,10);
+ return {start:localMidnightUtc(month+'-01'),end:localMidnightUtc(nextMonth)};
+}
 const money=cents=>round(Number(cents||0)/100);
 async function getReport(db,month){
  if(!validMonth(month))throw new Error('Choose a month in YYYY-MM format.');
  if(month>currentMonth())throw new Error('Future months are not available in actuals reporting.');
- const start=month+'-01',end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)).toISOString().slice(0,10);
+ const {start,end}=monthBounds(month);
  const [entriesResult,paymentsResult,refundsResult,storageReceiptsResult,storageRefundsResult,broadcastResult,status]=await Promise.all([
   db.prepare('SELECT id,period_month,category,vendor,description,amount_cents,entry_kind,evidence_ref,created_at FROM admin_cost_entries WHERE period_month=? ORDER BY created_at DESC').bind(month).all(),
   db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS gross_cents,COUNT(DISTINCT payment_reference) AS successful_charges FROM live_broadcast_payment_events WHERE event_type='payment_intent.succeeded' AND status='succeeded' AND COALESCE(provider_occurred_at,processed_at,created_at)>=? AND COALESCE(provider_occurred_at,processed_at,created_at)<?").bind(start,end).first(),
