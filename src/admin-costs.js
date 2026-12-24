@@ -181,6 +181,23 @@ async function handleAdminRefundRoutes({request,env,json,body}){
   for(const account of found.results||[])accounts.push(await getRefundAccount(db,account));
   return json({accounts,threshold_cents:REFUND_REVIEW_THRESHOLD_CENTS});
  }
+ if(path==='/api/admin/refunds/review'&&request.method==='GET'){
+  const found=await db.prepare(
+   "SELECT a.id,a.email_normalized,a.status FROM media_accounts a JOIN ("+
+   "SELECT account_id FROM ("+
+   "SELECT account_id,COALESCE(stripe_refund_id,'pending:'||record_id) AS refund_key,MAX(amount_cents) AS amount_cents,"+
+   "MAX(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded FROM ("+
+   "SELECT b.account_id,r.stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id "+
+   "UNION ALL SELECT s.account_id,r.stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id "+
+   "UNION ALL SELECT account_id,stripe_refund_id,id AS record_id,amount_cents,status FROM admin_refund_records"+
+   ") GROUP BY account_id,COALESCE(stripe_refund_id,'pending:'||record_id)) WHERE succeeded=1 "+
+   "GROUP BY account_id HAVING SUM(amount_cents)>2000"+
+   ") totals ON totals.account_id=a.id ORDER BY a.email_normalized LIMIT 100"
+  ).all();
+  const accounts=[];
+  for(const account of found.results||[])accounts.push(await getRefundAccount(db,account));
+  return json({accounts,threshold_cents:REFUND_REVIEW_THRESHOLD_CENTS});
+ }
  if(path==='/api/admin/refunds/accounts'&&request.method==='GET'){
   const q=String(url.searchParams.get('q')||'').trim().toLowerCase();
   if(q.length<2||q.length>254)return json({error:'Enter at least two characters of an account email or account ID.'},400);
