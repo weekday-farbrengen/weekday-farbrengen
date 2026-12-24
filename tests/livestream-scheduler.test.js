@@ -1092,7 +1092,7 @@ test("unstarted failed broadcast receives an idempotent $2.50 refund to its orig
       assert.equal(options.headers["idempotency-key"], "wf-live-unstarted-refund-" + due.id + "-attempt-1");
       return new Response(JSON.stringify({
         id: "re_unstarted_123456", payment_intent: due.initial_payment_ref,
-        amount: 250, status: "succeeded"
+        amount: 250, status: "succeeded", created: 1_800_000_000
       }));
     }
   });
@@ -1100,6 +1100,13 @@ test("unstarted failed broadcast receives an idempotent $2.50 refund to its orig
   assert.ok(calls.some(call => call.method === "first" && call.sql.includes("initial_payment_status IN ('succeeded','pending')")));
   assert.ok(calls.some(call => call.method === "run" && call.sql.includes("initial_payment_status IN ('succeeded','pending')") && call.sql.includes("updated_at<=?")));
   assert.ok(calls.some(call => call.sql.includes("initial_payment_status=CASE")));
+  const refundLedger = calls.find(call => call.sql.includes("INSERT INTO live_broadcast_refunds"));
+  assert.ok(refundLedger, "the provider-confirmed refund is written to the financial refund ledger");
+  assert.deepEqual(refundLedger.args.slice(0, 6), [
+    "re_unstarted_123456", due.id, due.initial_payment_ref, 250, "succeeded", null
+  ]);
+  assert.equal(refundLedger.args[6], new Date(1_800_000_000 * 1000).toISOString());
+  assert.equal(refundLedger.args[8], null, "the refund creation timestamp is not misrepresented as provider success time");
 });
 
 test("an ambiguous unstarted-refund timeout retries with the same Stripe idempotency key", async () => {
@@ -1485,6 +1492,8 @@ test("a definitive failed refund is recorded and retried later with a fresh idem
   const eventInsert = calls.find(call => call.sql.includes("INSERT OR IGNORE INTO live_broadcast_payment_events"));
   assert.equal(eventInsert.args[7], "failed");
   assert.equal(eventInsert.args[4], "refund.unstarted");
+  const refundLedger = calls.find(call => call.sql.includes("INSERT INTO live_broadcast_refunds"));
+  assert.equal(refundLedger.args[4], "failed");
   const queued = calls.find(call => call.sql.includes("live_broadcast_email_outbox"));
   assert.ok(queued, "failed refund email should be durably queued");
   assert.equal(queued.args[3], due.account_email);
@@ -1534,4 +1543,8 @@ test("unstarted livestream refund sends one progress email when Stripe is still 
   assert.match(queued.args[4], /refund is in progress/);
   assert.match(queued.args[5], /do not need to submit another payment or refund request/);
   assert.ok(calls.some(call => call.sql.includes("INSERT OR IGNORE INTO live_broadcast_payment_events")));
+  const refundLedger = calls.find(call => call.sql.includes("INSERT INTO live_broadcast_refunds"));
+  assert.ok(refundLedger);
+  assert.equal(refundLedger.args[4], "pending");
+  assert.equal(refundLedger.args[8], null, "a pending refund has no provider-success timestamp");
 });

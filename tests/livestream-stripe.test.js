@@ -67,11 +67,13 @@ test("final balance rejects zero, negative, fractional, and excessive amounts", 
 });
 
 test("refund targets the original PaymentIntent and is idempotent", async () => {
-  const fetchImpl = mockFetch({ id: "re_123", payment_intent: "pi_initial", amount: 250, status: "succeeded" });
+  const fetchImpl = mockFetch({ id: "re_123", payment_intent: "pi_initial", amount: 250, status: "succeeded", created: 1_800_000_000 });
   const result = await refundLivestreamPayment({
     env, paymentIntentId: "pi_initial", idempotencyKey: "live-refund-123456789", fetchImpl
   });
   assert.equal(result.refundId, "re_123");
+  assert.equal(result.amountCents, 250);
+  assert.equal(result.createdAt, new Date(1_800_000_000 * 1000).toISOString());
   assert.equal(new URLSearchParams(mockFetch.last.options.body).get("payment_intent"), "pi_initial");
 });
 

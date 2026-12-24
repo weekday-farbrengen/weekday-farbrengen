@@ -172,7 +172,14 @@ export async function refundLivestreamPayment({ env, paymentIntentId, amountCent
   if (!payload.id || payload.payment_intent !== paymentIntent) {
     throw new Error("Stripe did not return a valid refund.");
   }
-  return { refundId: payload.id, status: payload.status, amountCents: payload.amount };
+  return {
+    refundId: payload.id,
+    status: payload.status,
+    amountCents: payload.amount,
+    createdAt: Number.isSafeInteger(payload.created) && payload.created > 0
+      ? new Date(payload.created * 1000).toISOString() : null,
+    failureReason: String(payload.failure_reason || payload.failure_code || "").slice(0, 240) || null
+  };
 }
 
 function bytesToHex(bytes) {
