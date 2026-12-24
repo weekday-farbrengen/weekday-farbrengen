@@ -1106,7 +1106,7 @@ test("unstarted failed broadcast receives an idempotent $2.50 refund to its orig
     "re_unstarted_123456", due.id, due.initial_payment_ref, 250, "succeeded", null
   ]);
   assert.equal(refundLedger.args[6], new Date(1_800_000_000 * 1000).toISOString());
-  assert.equal(refundLedger.args[8], new Date(1_800_000_000 * 1000).toISOString());
+  assert.equal(refundLedger.args[8], null, "the refund creation timestamp is not misrepresented as provider success time");
 });
 
 test("an ambiguous unstarted-refund timeout retries with the same Stripe idempotency key", async () => {
