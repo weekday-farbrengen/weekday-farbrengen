@@ -2,7 +2,7 @@
 
 **Target:** Thursday night, December 24, 2026 (America/New_York)  
 **Purpose:** Invite a limited first group to use the complete Weekday Farbrengen product and collect real feedback across every workstream.  
-**Release type:** Full-scope controlled soft launch. Community, content, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing are all part of this launch target. No major product area is intentionally deferred. Provider credentials, customer charges, media retention, and irreversible operations still require their safety checks before activation.
+**Release type:** Full-scope controlled soft launch. Community, content, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing are all part of this launch target. No major product area is intentionally deferred. **All live testing happens after the soft launch.** Before launch, all required accounts must be created, configured, and integrated; live provider, browser, device, payment, media, and end-to-end acceptance testing must not be performed before launch. Automated CI/unit tests and non-live code/configuration checks may run before launch.
 
 ## 1. What the soft launch is for
 
@@ -22,35 +22,37 @@ Do not promise that every feature is fully tested merely because its page is vis
 
 ## 2. Full-scope launch gates (not deferred features)
 
-The following are part of this launch. They must be configured and verified before being enabled for users; until then, the launch is not full-scope ready:
+The following are part of this full-scope launch. Their accounts, provider resources, credentials, secrets, webhooks, OAuth, and code/configuration integrations must be prepared before launch. **Their live acceptance tests happen only after soft launch.** Keep customer-impacting actions behind appropriate release controls until the corresponding post-launch acceptance checks pass:
 
-- **Hosted recording uploads and hosted-storage subscriptions:** keep Production `MEDIA_UPLOADS_ENABLED` off. Do not accept hosted-storage payments. The approved price remains $0.76 per decimal 2 GB block per month, but the Stripe Price ID, dedicated webhook secret, and restricted Billing Portal configuration are not set up.
-- **Paid livestreaming:** do not take real customer payments or promise a working broadcast until Stripe test-mode payment/webhook flows and Mux + RealtimeKit interoperability have passed in a non-production environment.
-- **Recording import/playback and archive lifecycle:** do not claim this is verified until actual R2 upload/import/playback, checksum, restore, and deletion drills pass.
-- **YouTube publishing:** keep disabled until Google OAuth and the official channel/playlist setup are complete and tested.
+- **Hosted recording uploads and hosted-storage subscriptions:** create the Stripe Price at $0.76 per decimal 2 GB block per month, configure the dedicated webhook secret and restricted Billing Portal, provision private R2 and integrate the flows before launch. Keep customer uploads/charges behind release controls until the post-launch live acceptance checks pass.
+- **Paid livestreaming:** configure Stripe, Mux and RealtimeKit accounts, credentials, webhooks, host preset, and integrated code before launch. Keep customer charges/broadcast activation behind release controls until post-launch live acceptance checks pass.
+- **Recording import/playback and archive lifecycle:** provision and integrate R2 before launch. Do not claim live behavior is verified until post-launch upload/import/playback, checksum, restore, and deletion drills pass.
+- **YouTube publishing:** complete Google OAuth and official channel/playlist authorization and integration before launch. Keep publishing behind a release control until post-launch live publishing/privacy/unpublish/retry checks pass.
 - **Admin access:** never share the Admin token or the hidden admin URL as a substitute for proper authorization. The admin API must continue to reject unauthenticated and ordinary-account requests.
 
-A visible page may be used for non-destructive review, but stop before any payment, upload, provider provisioning, or irreversible action that has not been approved and tested.
+A visible page may be used for non-destructive review. Before launch, finish account/provider provisioning and code/configuration integration, but do not perform live acceptance tests. After launch, execute the live acceptance matrix with controlled test accounts/data. Do not expose unverified customer-impacting operations to general users before the corresponding checks pass.
 
-## 3. Pre-invitation checks
+## 3. Pre-launch preparation (no live acceptance testing)
 
-Complete these before sending the soft-launch link:
+Complete these before announcing the soft launch. These are configuration and code-readiness checks only; do not probe the live Production site, submit real forms, test provider endpoints, use test devices against the live service, run payment/upload/broadcast flows, or perform live signed-in security tests before the soft launch.
 
-- [ ] Open the homepage and each main public page on the Production URL.
-- [ ] Confirm navigation works on a phone-sized screen.
-- [ ] Confirm the public directory and map load without exposing private addresses or unpublished submissions.
-- [ ] Confirm the Create a Circle form explains that submissions require review.
-- [ ] Confirm the admin can access the admin portal through the approved private route and that the API remains protected.
-- [ ] Confirm the Hachlotos, Sources, and Resources libraries contain the expected seeded content.
-- [ ] Confirm suggestions for Hachlotos, Sources, and Resources remain pending for admin review; they must not publish automatically.
-- [ ] Confirm Blog submissions remain pending for admin review.
-- [ ] Confirm Contact/Feedback submissions are received in the admin workflow.
-- [ ] Confirm the public site does not imply that hosted uploads, paid storage, paid livestreams, or YouTube publishing are ready if their external setup/tests remain incomplete.
-- [ ] Confirm a rollback path is available: revert the last release or disable the affected public entry point; do not delete user submissions or media as a rollback shortcut.
+- [ ] Confirm all 12 workstreams are implemented in the release candidate and automated CI/unit/static checks pass.
+- [ ] Create and configure every required external account: Stripe, Mux, RealtimeKit, Resend, Google/YouTube, and Cloudflare resources.
+- [ ] Create the hosted-storage Stripe recurring Price at exactly $0.76 USD/month per decimal 2 GB block; configure the separate hosted-storage webhook secret and restricted Billing Portal configuration.
+- [ ] Configure livestream Stripe products/prices, test-mode credentials, webhook endpoint/secrets/events, and refund settings.
+- [ ] Configure Mux project credentials, webhook secret, signing keys, and playback settings.
+- [ ] Configure RealtimeKit app/API credentials and host preset; record the external RTMP configuration as unverified until its post-launch live check.
+- [ ] Provision private Production and Staging R2 buckets/bindings, CORS configuration, and archive paths.
+- [ ] Configure Resend sender/domain and API credentials.
+- [ ] Configure Google OAuth app/client, authorize the official YouTube channel, and prepare playlist permissions.
+- [ ] Confirm required Worker secrets/configuration names are present without exposing values; verify Production and Staging resource separation.
+- [ ] Confirm D1 migration files are included, backup/restore procedures are documented, rollback controls are prepared, and feature-release controls are in place.
+- [ ] Confirm no known critical security, privacy, billing-logic, or irreversible-data-loss defect remains based on code review and automated checks.
+- [ ] Do not mark any live behavior as verified. Record unresolved setup blockers in `docs/mandatory-post-soft-launch-issues.md` and continue with other workstreams.
 
-## 4. Live soft-launch test matrix
+## 4. Post-soft-launch live test matrix
 
-Use real but low-risk test submissions. Avoid entering anyone's exact home address or unnecessary personal details.
+**Timing rule:** Start this matrix only after the full-scope soft launch has begun. Do not perform these live tests before launch. Use real but low-risk test submissions. Avoid entering anyone's exact home address or unnecessary personal details.
 
 ### A. Circle lifecycle
 
@@ -110,11 +112,11 @@ Use real but low-risk test submissions. Avoid entering anyone's exact home addre
 - [ ] Confirm private livestream links are never placed in public listings or referrers.
 - [ ] Report any unexpected access, data exposure, or cross-account visibility immediately and pause the affected feature.
 
-## 5. Integrated media, payments, and provider acceptance
+## 5. Post-soft-launch integrated media, payments, and provider acceptance
 
-These tests are required for the full-scope launch. They are not optional or post-launch tracks:
+These tests are mandatory immediately after the full-scope soft launch. They are not pre-launch tasks. Before launch, create/configure the provider accounts, provision required resources, set secrets, and complete code/configuration integration; do not execute live acceptance tests:
 
-1. Configure and verify Staging D1 migrations and backups.
+1. After launch, live-verify Staging D1 migration state and exercise backup/restore recovery using test data.
 2. Configure Stripe test mode and test payment intents, authentication-required flows, duplicate/out-of-order webhooks, refunds, failures, and email notices.
 3. Verify Mux and RealtimeKit together, including host join, reconnect, start/stop, provider shutdown, and playback.
 4. Verify recording import into the private R2 bucket, file size, SHA-256, visibility, download, and cleanup.
@@ -123,7 +125,7 @@ These tests are required for the full-scope launch. They are not optional or pos
 7. Verify Day 88 archive copy, Day 89 checksum, Day 90 pointer switch/deletion, restore, and failure alerts using test objects.
 8. Complete Android, iOS Safari, and desktop tests for recording and livestream workflows.
 9. Complete the separate live signed-in regular-account vs admin endpoint test.
-10. Decide the final archive-retention policy and obtain explicit approval before enabling Production hosted uploads or billing.
+10. After launch, remind the owner to decide the long-term archive-retention policy. Until that decision is made, do not silently delete verified archive copies; preserve them and document the unresolved policy.
 
 ## 6. Pause / rollback triggers
 
@@ -141,7 +143,7 @@ Preserve evidence without copying secrets or private user data into GitHub issue
 
 ## 7. Launch status record
 
-Update this section after each test session:
+Before launch, update only account-setup and integration readiness; leave all live-test statuses pending. After launch, update this section after each test session:
 
 | Area | Status | Notes / evidence |
 |---|---|---|
@@ -154,8 +156,8 @@ Update this section after each test session:
 | Map privacy | Not yet performed | |
 | Android / iOS / desktop (all launch features) | Not yet performed | |
 | Email delivery | Not yet verified | |
-| Livestream provider E2E | Not yet verified; required for full-scope launch | |
-| Hosted uploads and billing | Disabled / not verified; required for full-scope launch | |
-| Live signed-in regular-user security test | Deferred until implementation is complete; required before full-scope launch | |
+| Livestream provider E2E | Pending — perform only after soft launch | |
+| Hosted uploads and billing | Accounts/integration must be configured pre-launch; live verification only after soft launch | |
+| Live signed-in regular-user security test | Pending — perform only after soft launch | |
 
 **Important:** CI passing proves the automated checks passed. A successful Worker deployment proves the deployment workflow completed. Neither proves the live user experience or third-party providers have passed the tests above.
