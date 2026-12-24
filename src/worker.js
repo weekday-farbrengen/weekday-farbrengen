@@ -179,7 +179,7 @@ function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
  return new Date(guess+(guess-represented));
 }
 export function isValidLocalDateTime(dateStr,timeStr,tzid='America/New_York'){
- if(typeof dateStr!=='string'||typeof timeStr!=='string'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(dateStr)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(timeStr))return false;
+ if(typeof dateStr!=='string'||typeof timeStr!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(timeStr))return false;
  try{
   const [y,m,d]=dateStr.split('-').map(Number),[hh,mm]=timeStr.split(':').map(Number);
   const wallTime=Date.UTC(y,m-1,d,hh,mm);
