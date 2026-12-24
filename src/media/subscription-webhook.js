@@ -82,6 +82,10 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
   return { processed: true, subscriptionId: id, status };
 }
 
+export function isStaleHostedStorageInvoiceEvent(lastEventCreated, incomingEventCreated) {
+  return Number(lastEventCreated || 0) > Number(incomingEventCreated || 0);
+}
+
 async function processEvent({ env, event, nowIso, sendEmail }) {
   const object = event.data?.object || {};
   if (event.type === "checkout.session.completed") {
