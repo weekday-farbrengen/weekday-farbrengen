@@ -54,6 +54,6 @@ CI green or a successful Worker deployment alone is not READY. When a required s
 ## Current snapshot — 2026-12-24
 
 - PR #63 is merged at `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97`. It adds Turnstile protection to Hachlota/Source/Resource suggestions; branch Security, CodeQL and Livestream checks passed.
-- Production deployment run `51479943203` was still in progress when this map was created. PR #63 adds no database migration; the previous verified Production migration state is through `0039_admin_financial_cost_guard.sql`.
+- Production deployment run `51479943203` completed successfully, including the Worker/assets deploy and configured admin/email secret steps. PR #63 adds no database migration; Production migrations remain through `0039_admin_financial_cost_guard.sql`.
 - Production hosted uploads/billing remain disabled; YouTube publishing remains disabled. These are incomplete launch dependencies, not intentionally deferred product phases.
 - Live provider, device, signed-in security and integrated acceptance tests must be marked complete only with actual evidence in the operations inventory and soft-launch runbook.
