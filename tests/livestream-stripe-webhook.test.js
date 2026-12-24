@@ -18,6 +18,7 @@ function signedHeader(body) {
 function event(overrides = {}) {
   return {
     id: "evt_123456789",
+    created: Math.floor(nowMs / 1000) - 60,
     type: "payment_intent.succeeded",
     data: { object: {
       id: intentId, object: "payment_intent", status: "succeeded", amount: 250, currency: "usd",
@@ -112,6 +113,8 @@ test("Stripe webhook verifies signature and records a matching initial payment",
   assert.equal(body.stage, "initial");
   assert.equal(batches.length, 1);
   assert.match(batches[0][0].sql, /INSERT OR IGNORE INTO live_broadcast_payment_events/);
+  assert.match(batches[0][0].sql, /provider_occurred_at/);
+  assert.equal(batches[0][0].args[10], new Date((Math.floor(nowMs / 1000) - 60) * 1000).toISOString());
   assert.match(batches[0][1].sql, /initial_payment_status/);
   assert.deepEqual(batches[0][1].args.slice(0, 3), ["succeeded", "succeeded", "pm_123456789"]);
 });
