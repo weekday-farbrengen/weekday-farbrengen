@@ -25,6 +25,7 @@ function makeDb({totalRefunds=0,paymentRefunded=0,payment=true}={}){
     async all(){
      calls.push({kind:"all",sql,args:this.args});
      if(sql.includes("FROM media_accounts WHERE email_normalized LIKE"))return {results:[account]};
+     if(sql.includes("FROM media_accounts a JOIN"))return {results:[account]};
      if(sql.includes("FROM admin_refund_records WHERE account_id=?"))return {results:[]};
      if(sql.includes("FROM live_broadcast_refunds r JOIN live_broadcasts"))return {results:[]};
      if(sql.includes("FROM media_storage_refunds r JOIN media_storage_receipts"))return {results:[]};
@@ -60,6 +61,18 @@ test("refund account is flagged only when confirmed cumulative refunds exceed $2
   assert.equal(data.accounts[0].status,"active");
   assert.equal(data.accounts[0].successful_refunds_cents,total);
  }
+});
+
+test("dedicated admin review queue lists red-flag accounts without changing their active status",async()=>{
+ const db=makeDb({totalRefunds:2001});
+ const response=await invoke({path:"/api/admin/refunds/review",db});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.threshold_cents,2000);
+ assert.equal(data.accounts.length,1);
+ assert.equal(data.accounts[0].requires_review,true);
+ assert.equal(data.accounts[0].account_functioning_normally,true);
+ assert.equal(data.accounts[0].status,"active");
 });
 
 test("unqualified dispute requires meaningful supporting review notes",async()=>{
