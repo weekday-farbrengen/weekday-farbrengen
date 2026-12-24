@@ -151,5 +151,5 @@ test("Stripe checkout refuses to take payment before RealtimeKit external RTMP i
     }, json, fetchImpl: stripeFetch, nowMs: Date.parse(nowIso)
   });
   assert.equal(response.status, 503);
-  assert.match((await response.json()).error, /No payment was taken/);
+  assert.match((await response.json()).error, /No payment will be taken/);
 });
