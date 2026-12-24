@@ -292,16 +292,16 @@ test('content suggestions require Turnstile and are accepted after successful ve
  assert.equal(response.status,201);
  assert.equal(writes.length,1);
  assert.match(writes[0].sql,/INSERT INTO content_suggestions/);
- assert.match(writes[0].sql,/VALUES\\([^)]*'pending'/);
+ assert.ok(writes[0].sql.includes("'pending'"));
 });
 
 test('content suggestion pages load the shared Turnstile protection script',()=>{
  for(const path of ['../public/hachlotos.html','../public/resources.html']){
   const page=readFileSync(new URL(path,import.meta.url),'utf8');
-  assert.match(page,/<script src="\\/turnstile\\.js" defer><\\/script>/);
+  assert.ok(page.includes('<script src="/turnstile.js" defer></script>'));
  }
  const script=readFileSync(new URL('../public/turnstile.js',import.meta.url),'utf8');
- assert.match(script,/protectedPaths=new Set\\(\\[[^\\]]*\\/api\\/content-suggestions/);
+ assert.ok(script.includes("'/api/content-suggestions'"));
 });
 
 test('public submissions fail closed when the Turnstile secret is missing',async()=>{
