@@ -475,9 +475,10 @@ async function loadAccountIssues(){
   try{
     const result=await mediaApi("/api/media/issues",{method:"GET",headers:{}});
     renderAccountIssues(result.issues||[]);
+    issueSubmit.disabled=false;
     const hasPending=(result.issues||[]).some(issue=>["open","in_progress"].includes(issue.status));
     issueStatus.textContent=hasPending?"You have issue requests awaiting review. You can still submit another request if needed.":"";
-  }catch(error){issueHistory.textContent="Could not load issue requests: "+error.message}
+  }catch(error){issueHistory.textContent="Could not load issue requests: "+error.message;issueSubmit.disabled=false}
 }
 issueForm?.addEventListener("submit",async event=>{
   event.preventDefault();
