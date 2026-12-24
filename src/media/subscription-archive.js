@@ -507,7 +507,12 @@ export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
       if (activeKey && !archive && source) {
         // A resubscription can supersede an archive job after the library
         // pointer has moved. If that archive object is now missing, restore
-        // the still-existing source before blocking/cleaning the old job.
+        // only the original source whose size and captured ETag still match.
+        if (source.size !== Number(row.size_bytes) ||
+            (row.source_etag && source.etag !== row.source_etag)) {
+          await recordFailure(env, job, row, "resubscription_source_copy_integrity_mismatch", notifyAdmin);
+          return false;
+        }
         const restored = await env.DB.prepare(
           "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
         ).bind(row.source_object_key, nowIso, row.media_item_id, job.account_id, row.archive_object_key).run();
