@@ -535,7 +535,10 @@ export async function processUnstartedLivestreamRefunds(env, {
     const eventStatus = refundFailed ? "failed" : status;
     const refundRecordStatus = refundFailed ? "failed" : status === "refunded" ? "succeeded" : "pending";
     const refundCreatedAt = refund.createdAt || nowIso;
-    const refundSucceededAt = refundRecordStatus === "succeeded" ? refund.createdAt || nowIso : null;
+    // The refund object creation time is not the provider-confirmed success time.
+    // Leave this null so the signed webhook can fill the authoritative timestamp;
+    // the report falls back to updated_at if webhook delivery is delayed or missed.
+    const refundSucceededAt = null;
     if (!Number.isSafeInteger(refund.amountCents) || refund.amountCents < 1) {
       throw new Error("Stripe returned an invalid unstarted-broadcast refund amount.");
     }
