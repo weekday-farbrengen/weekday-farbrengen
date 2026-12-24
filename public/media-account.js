@@ -476,8 +476,7 @@ async function loadAccountIssues(){
     const result=await mediaApi("/api/media/issues",{method:"GET",headers:{}});
     renderAccountIssues(result.issues||[]);
     const hasPending=(result.issues||[]).some(issue=>["open","in_progress"].includes(issue.status));
-    issueSubmit.disabled=hasPending;
-    issueStatus.textContent=hasPending?"You already have an issue request being reviewed. You can submit another after it is resolved.":"";
+    issueStatus.textContent=hasPending?"You have issue requests awaiting review. You can still submit another request if needed.":"";
   }catch(error){issueHistory.textContent="Could not load issue requests: "+error.message}
 }
 issueForm?.addEventListener("submit",async event=>{
