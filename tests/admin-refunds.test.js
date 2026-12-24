@@ -106,6 +106,9 @@ test("admin refund records account, reason, payment and confirmed Stripe refund 
   assert.equal(result.refund_id,"re_1234567890");
   assert.equal(stripeRequest.options.headers["idempotency-key"].startsWith("admin_refund:"),true);
   assert.ok(db.calls.some(x=>x.sql.includes("INSERT INTO admin_refund_records")&&x.args.includes("unqualified_dispute")));
-  assert.ok(db.calls.some(x=>x.sql.includes("UPDATE admin_refund_records SET stripe_refund_id")));
+  const auditUpdate=db.calls.find(x=>x.sql.includes("UPDATE admin_refund_records SET stripe_refund_id"));
+  assert.ok(auditUpdate);
+  assert.match(auditUpdate.sql,/status=CASE WHEN status IN \('succeeded','failed'\) THEN status/);
+  assert.match(auditUpdate.sql,/provider_succeeded_at=CASE WHEN/);
  }finally{globalThis.fetch=originalFetch}
 });
