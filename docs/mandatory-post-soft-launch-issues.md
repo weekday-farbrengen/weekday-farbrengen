@@ -49,3 +49,21 @@ Add entries only when a focused attempt cannot resolve an issue. Do not wait on 
 ## E. Live-test evidence standard
 
 For every completed live test, record date/time, environment, provider/account mode (test or production), browser/device, safe reproduction steps, expected result, actual result, and evidence. Never paste API keys, tokens, webhook secrets, private addresses, or private user data into this document.
+
+
+## F. Pre-launch owner setup items (configuration, not live tests)
+
+These are known account/configuration dependencies from the operations inventory. Complete the account creation, resource provisioning, credential/secret entry, webhook/OAuth setup, and code integration before soft launch. Do **not** perform live acceptance tests as part of this checklist.
+
+| Provider / area | Required pre-launch setup | Current evidence/status | Owner action |
+|---|---|---|---|
+| Stripe hosted storage | Active USD monthly recurring Price at exactly $0.76 per decimal 2 GB block; dedicated `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`; restricted `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`; Price ID | Price ID, dedicated webhook secret, and portal configuration are recorded as not configured in the operations inventory | Create/configure these in the intended Stripe account; enter values only in the correct Worker secrets/configuration |
+| Stripe livestream | Intended account, separated test/live credentials, Staging and Production webhook endpoints/secrets/events, product/price setup, refund event configuration | Payment/provider live acceptance remains pending; do not infer account readiness from code or CI | Confirm intended Stripe account and configure both environments without performing live test transactions |
+| Mux | Project, API credentials, webhook signing secret, signing key pair, playback policy | Provider account/credentials and interoperability are not verified | Create/confirm project and add required Worker secrets/configuration |
+| Cloudflare RealtimeKit | App, API token, host preset, external RTMP output settings | App credentials and RTMP interoperability are not verified; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` must remain unset | Create/configure app and preset; integrate credentials; leave confirmation flag unset until post-launch live check |
+| Resend | Verified sender/domain, API key, notification sender configuration | Real sender authorization and delivery are not verified | Verify sender/domain and configure `RESEND_API_KEY` and `NOTIFICATION_FROM` in the correct environments |
+| Google / YouTube | OAuth client ID/secret, callback URL, token-encryption key, official channel authorization, playlist permissions | OAuth/channel authorization and publishing setup are not verified; publishing remains gated | Create OAuth client, authorize the official channel, prepare playlist access, and store secrets securely |
+| Cloudflare Staging | Staging Worker, D1, R2 bindings, environment-isolated credentials, CORS, migration deployment and backup/restore procedure | Worker/D1/R2 bindings are declared in configuration; exact Staging URL, remote migration state, and backup/restore readiness are not verified | Confirm resource ownership/configuration and prepare backup/rollback. Do not perform live restore or acceptance drills before launch |
+| Cloudflare Production | Production Worker/D1/R2 bindings, provider secrets, feature release controls, backup/rollback and monitoring | Production Worker/D1/R2 identifiers are recorded; hosted uploads/billing remain disabled | Confirm all required production secrets/configuration and release controls are present without enabling customer-impacting features prematurely |
+
+If a setup item cannot be completed after one focused attempt because it requires an account owner login, billing decision, provider approval, or unavailable credential, move it to Section B with the exact reason and continue with the remaining setup workstreams.
