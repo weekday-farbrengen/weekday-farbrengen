@@ -20,11 +20,11 @@
 | 9 | Admin & financial tools | Protected admin portal, durable inbox, moderation/content/circle/media/livestream controls, New York calendar-month actuals and reconciliation | Live ordinary-user vs admin access; permissions/queues; actual livestream and hosted-storage receipts/refunds plus recorded expenses; no estimates in actuals totals |
 | 10 | YouTube publishing | Publish eligible public media to official channel with user-specific playlists | Google OAuth, official channel authorization, playlist and permission setup; test publish/privacy/unpublish/retry |
 | 11 | Email, notifications & abuse protection | Resend delivery, durable inbox, host/requester notices, nearby signup/preferences/unsubscribe, Turnstile, rate limiting | Real sender/mailbox delivery, failure/retry/outbox, preferences/unsubscribe |
-| 12 | Operations, security & recovery | Production/Staging separation, D1 migrations/backups, private R2, scheduled jobs, monitoring, rollback, privacy, account isolation, accessibility | Staging restore/deploy, cron, backups, signed-in access boundaries, privacy scan, rollback rehearsal, supported devices |
+| 12 | Operations, security & recovery | Production/Staging separation with a manual Staging deploy workflow, D1 migrations/backups, private R2, scheduled jobs, monitoring, rollback, privacy, account isolation, accessibility | Staging restore/deploy, cron, backups, signed-in access boundaries, privacy scan, rollback rehearsal, supported devices |
 
 ## Known external dependencies / owner actions
 
-- **Staging:** confirm backup and restore, apply all migrations through 0043, verify Worker/D1/R2 bindings and exact-origin CORS, deploy and test.
+- **Staging:** use the manual Staging workflow with a dedicated `STAGING_CLOUDFLARE_API_TOKEN`; apply all migrations through 0043 and verify Worker/D1/R2 bindings and exact-origin CORS. Backup/restore drills and live acceptance remain post-soft-launch.
 - **Stripe hosted storage:** create active USD monthly Price exactly $0.76 per 2 GB block; configure `STRIPE_HOSTED_STORAGE_PRICE_ID`, separate `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`, and restricted `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`; subscribe the dedicated webhook to invoice payment, refund lifecycle, customer subscription lifecycle, and checkout completion/expiration events listed in `docs/hosted-storage-subscriptions.md`.
 - **Stripe livestream:** verify intended test account, test-mode credentials, webhook endpoint/signing secret and event subscriptions; test checkout, payment authentication, failures, refunds, duplicate/out-of-order events and retries.
 - **Mux:** project credentials, webhook secret, signing keys and playback.
@@ -54,6 +54,6 @@ CI green or a successful Worker deployment alone is not READY. When a required s
 ## Current snapshot — 2026-12-24
 
 - PR #63 is merged at `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97`. It adds Turnstile protection to Hachlota/Source/Resource suggestions; branch Security, CodeQL and Livestream checks passed.
-- Latest verified Production deployment: run `51489831193` completed successfully after PR #80. PR #79 applied `0043_livestream_provider_financial_timestamps.sql`; Production is migrated through `0043`. Staging still requires its pre-launch migration, backup, and restore verification.
+- Latest verified Production deployment: run `51491901652` completed successfully after PR #85. PR #79 applied `0043_livestream_provider_financial_timestamps.sql`; Production is migrated through `0043`. The separate manual Staging workflow is now in source; Staging remote migration state and backup/restore readiness are not yet verified.
 - Production hosted uploads/billing remain disabled; YouTube publishing remains disabled. These are incomplete launch dependencies, not intentionally deferred product phases.
 - Live provider, device, signed-in security and integrated acceptance tests must be marked complete only with actual evidence in the operations inventory and soft-launch runbook.
