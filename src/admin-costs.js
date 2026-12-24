@@ -99,7 +99,7 @@ async function paymentRefundedAmount(db,accountId,paymentReference){
   "FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id "+
   "UNION ALL "+
   "SELECT stripe_refund_id,id AS record_id,amount_cents,status,payment_reference,account_id FROM admin_refund_records"+
-  ") WHERE account_id=? AND payment_reference=? AND status IN ('pending','succeeded') "+
+  ") WHERE account_id=? AND payment_reference=? AND status IN ('pending','requires_action','succeeded') "+
   "GROUP BY COALESCE(stripe_refund_id,'pending:'||record_id))"
  ).bind(accountId,paymentReference).first();
  return Number(row?.total_cents||0);
@@ -163,6 +163,23 @@ async function issueOrRetryAdminRefund({db,env,record,now}){
 
 async function handleAdminRefundRoutes({request,env,json,body}){
  const url=new URL(request.url),path=url.pathname,db=env.DB;
+ if(path==='/api/admin/refunds/review'&&request.method==='GET'){
+  const found=await db.prepare(
+   "SELECT a.id,a.email_normalized,a.status FROM media_accounts a JOIN ("+
+   "SELECT account_id FROM ("+
+   "SELECT account_id,COALESCE(stripe_refund_id,'pending:'||record_id) AS refund_key,MAX(amount_cents) AS amount_cents,"+
+   "MAX(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded FROM ("+
+   "SELECT b.account_id,r.stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id "+
+   "UNION ALL SELECT s.account_id,r.stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id "+
+   "UNION ALL SELECT account_id,stripe_refund_id,id AS record_id,amount_cents,status FROM admin_refund_records"+
+   ") GROUP BY account_id,COALESCE(stripe_refund_id,'pending:'||record_id)) WHERE succeeded=1 "+
+   "GROUP BY account_id HAVING SUM(amount_cents)>2000"+
+   ") totals ON totals.account_id=a.id ORDER BY a.email_normalized LIMIT 100"
+  ).all();
+  const accounts=[];
+  for(const account of found.results||[])accounts.push(await getRefundAccount(db,account));
+  return json({accounts,threshold_cents:REFUND_REVIEW_THRESHOLD_CENTS});
+ }
  if(path==='/api/admin/refunds/accounts'&&request.method==='GET'){
   const q=String(url.searchParams.get('q')||'').trim().toLowerCase();
   if(q.length<2||q.length>254)return json({error:'Enter at least two characters of an account email or account ID.'},400);
@@ -174,10 +191,12 @@ async function handleAdminRefundRoutes({request,env,json,body}){
  if(path==='/api/admin/refunds'&&request.method==='POST'){
   const d=await body(request),accountId=String(d.account_id||''),paymentReference=String(d.payment_reference||'');
   const amount=Number(d.amount_cents),reason=String(d.reason||''),details=String(d.reason_details||'').trim();
+  const idempotencyKey=String(d.idempotency_key||'');
   const validAccount=/^[A-Za-z0-9_-]{8,128}$/.test(accountId);
   const validPayment=/^pi_[A-Za-z0-9_]{8,128}$/.test(paymentReference);
   if(!validAccount||!validPayment||!Number.isSafeInteger(amount)||amount<1||amount>99_999_999||
-     !REFUND_REASONS.has(reason)||details.length<1||details.length>2000){
+     !REFUND_REASONS.has(reason)||details.length<1||details.length>2000||
+     !/^admin_refund:[0-9a-f-]{36}$/i.test(idempotencyKey)){
    return json({error:'Choose a valid account, payment, refund amount, reason, and supporting notes.'},400);
   }
   if(reason==='unqualified_dispute'&&details.length<20){
@@ -185,6 +204,13 @@ async function handleAdminRefundRoutes({request,env,json,body}){
   }
   const account=await db.prepare("SELECT id,email_normalized,status FROM media_accounts WHERE id=?").bind(accountId).first();
   if(!account)return json({error:'Account not found.'},404);
+  const existing=await db.prepare("SELECT id,account_id,payment_reference,amount_cents,reason,reason_details,status,stripe_refund_id FROM admin_refund_records WHERE idempotency_key=?").bind(idempotencyKey).first();
+  if(existing){
+   if(existing.account_id!==accountId||existing.payment_reference!==paymentReference||Number(existing.amount_cents)!==amount||existing.reason!==reason||existing.reason_details!==details)return json({error:'This refund request key was already used for different details.'},409);
+   if(existing.status==='succeeded')return json({ok:true,refund_id:existing.stripe_refund_id,status:'succeeded',amount_cents:amount,duplicate_request:true});
+   if(existing.status==='failed')return json({error:'This refund request was already declined by Stripe. Start a new reviewed request if another attempt is intended.'},409);
+   return json({ok:true,refund_id:existing.stripe_refund_id,status:'pending',refund_record_id:existing.id,duplicate_request:true},202);
+  }
   const payment=await db.prepare(
    "SELECT * FROM ("+
    "SELECT b.account_id,b.id AS payment_source_id,'livestream_initial' AS payment_source,b.initial_payment_ref AS payment_reference,b.initial_payment_cents AS original_amount_cents,b.initial_payment_status AS payment_status "+
@@ -199,7 +225,7 @@ async function handleAdminRefundRoutes({request,env,json,body}){
   const alreadyRefunded=await paymentRefundedAmount(db,accountId,paymentReference);
   const remaining=Number(payment.original_amount_cents)-alreadyRefunded;
   if(amount>remaining||remaining<1)return json({error:'Refund exceeds the remaining refundable balance.'},409);
-  const id=crypto.randomUUID(),now=new Date().toISOString(),idempotencyKey='admin_refund:'+id;
+  const id=crypto.randomUUID(),now=new Date().toISOString();
   await db.prepare(
    "INSERT INTO admin_refund_records(id,stripe_refund_id,idempotency_key,account_id,account_email_snapshot,payment_reference,payment_source,payment_source_id,original_amount_cents,amount_cents,currency,reason,reason_details,admin_actor,status,failure_reason,created_at,updated_at,provider_succeeded_at) "+
    "VALUES(?,NULL,?,?,?,?,?,?,?,?, 'usd',?,?, 'admin','pending',NULL,?,?,NULL)"
