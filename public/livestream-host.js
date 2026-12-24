@@ -350,7 +350,14 @@ form.addEventListener("submit",async event=>{
   if(data.estimatedRecordingBytes)result.textContent+="\\nEstimated recording storage needed: "+formatBytes(data.estimatedRecordingBytes)+".";
   if(data.recordingStorage)result.textContent+="\\nAvailable hosted media space now: "+formatBytes(data.recordingStorage.availableBytes)+" of "+formatBytes(data.recordingStorage.quotaBytes)+".";
   result.textContent+="\\n\\nThis is an estimate; the completed recording is checked against your storage allowance before it is imported.\\n"+data.message;
-  saveDraftButton.classList.remove("hidden");
+  if(data.paymentAvailable){
+   saveDraftButton.classList.remove("hidden");
+  }else{
+   result.classList.remove("success");
+   result.classList.add("error");
+   result.textContent+="\\n\\nPaid livestream checkout is not ready yet. You can review these choices, but cannot save a draft or start a broadcast until checkout and broadcast providers are verified. No payment will be taken.";
+   saveDraftButton.classList.add("hidden");
+  }
  }catch(error){result.classList.add("error");result.textContent=error.message||"Could not validate setup."}
  finally{preflightButton.disabled=false}
 });

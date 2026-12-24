@@ -166,6 +166,20 @@ function makeEnv({ account = true, circle = true, outstandingBalance = null, sto
   return { env: { DB }, calls, rows, liveRows, storageReservations };
 }
 
+function enableCheckout(env) {
+  Object.assign(env, {
+    STRIPE_SECRET_KEY: "sk_test_123456789",
+    STRIPE_PUBLISHABLE_KEY: "pk_test_123456789",
+    MUX_TOKEN_ID: "mux-test-id",
+    MUX_TOKEN_SECRET: "mux-test-secret",
+    REALTIMEKIT_ACCOUNT_ID: "realtime-account",
+    REALTIMEKIT_APP_ID: "realtime-app",
+    REALTIMEKIT_API_TOKEN: "realtime-token",
+    REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED: "true"
+  });
+  return env;
+}
+
 function setup(overrides = {}) {
   return {
     visibility: "public",
@@ -277,21 +291,35 @@ test("private preflight does not query a public circle", async () => {
   assert.equal(calls.some(call => call.sql.includes("FROM circles")), false);
 });
 
-test("draft creation persists setup and consent but cannot start or charge", async () => {
+test("draft creation is rejected until paid checkout and broadcast providers are ready", async () => {
   const { env, rows, storageReservations } = makeEnv();
   const result = await handleLivestreamRoute({
     request: request("/api/livestream/drafts", { payload: setup(), idempotencyKey: "request-key-000001" }),
     env, json: jsonResponse
   });
   const payload = await result.json();
+  assert.equal(result.status, 503);
+  assert.equal(payload.paymentAvailable, false);
+  assert.equal(payload.blockedBy, "broadcast_providers_not_integrated");
+  assert.match(payload.error, /no payment will be taken/i);
+  assert.equal(rows.length, 0);
+  assert.equal(storageReservations.length, 0);
+});
+
+test("draft creation persists setup and consent only after checkout and providers are ready", async () => {
+  const { env, rows, storageReservations } = makeEnv();
+  enableCheckout(env);
+  const result = await handleLivestreamRoute({
+    request: request("/api/livestream/drafts", { payload: setup(), idempotencyKey: "request-key-ready-01" }),
+    env, json: jsonResponse
+  });
+  const payload = await result.json();
   assert.equal(result.status, 201);
   assert.equal(payload.canStart, false);
   assert.equal(payload.draft.status, "draft");
-  assert.equal(payload.draft.maximumChargeCents, 3000);
-  assert.equal(payload.paymentAvailable, false);
-  assert.equal(payload.draft.paymentAvailable, false);
-  assert.equal(payload.paymentBlockedBy, "broadcast_providers_not_integrated");
-  assert.match(payload.message, /has not been charged/i);
+  assert.equal(payload.paymentAvailable, true);
+  assert.equal(payload.draft.paymentAvailable, true);
+  assert.equal(payload.paymentBlockedBy, null);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].billing_consent_version, "2026-12-21-v1");
   assert.equal(rows[0].private_link_token_hash, null);
@@ -303,6 +331,7 @@ test("draft creation persists setup and consent but cannot start or charge", asy
 
 test("draft creation is idempotent for the same setup and key", async () => {
   const { env, rows, storageReservations } = makeEnv();
+  enableCheckout(env);
   const first = await handleLivestreamRoute({
     request: request("/api/livestream/drafts", { payload: setup(), idempotencyKey: "request-key-000002" }),
     env, json: jsonResponse
@@ -320,6 +349,7 @@ test("draft creation is idempotent for the same setup and key", async () => {
 
 test("reusing an idempotency key for different choices is rejected", async () => {
   const { env } = makeEnv();
+  enableCheckout(env);
   await handleLivestreamRoute({
     request: request("/api/livestream/drafts", { payload: setup(), idempotencyKey: "request-key-000003" }),
     env, json: jsonResponse
@@ -343,6 +373,7 @@ test("draft creation requires a valid idempotency key", async () => {
 
 test("private draft creation does not query or require a circle", async () => {
   const { env, calls, rows } = makeEnv({ circle: false });
+  enableCheckout(env);
   const result = await handleLivestreamRoute({
     request: request("/api/livestream/drafts", {
       payload: setup({ visibility: "private", circleId: null }), idempotencyKey: "request-key-000004"
@@ -447,6 +478,7 @@ test("circle picker requires an authenticated account", async () => {
 
 test("account cannot accumulate more than five unexpired drafts", async () => {
   const { env, rows } = makeEnv();
+  enableCheckout(env);
   for (let i = 0; i < 5; i++) rows.push({
     id: "33333333-3333-4333-8333-33333333333" + i,
     account_id: "acct-1", status: "draft",
@@ -596,6 +628,7 @@ test("no-recording preflight does not require media storage", async () => {
 
 test("saving a recording draft is blocked when hosted media storage is full", async () => {
   const { env, rows, storageReservations } = makeEnv({ storage: { quota_bytes: 2_000_000_000, used_bytes: 2_000_000_000, upload_reserved_bytes: 0, livestream_reserved_bytes: 0 } });
+  enableCheckout(env);
   const result = await handleLivestreamRoute({
     request: request("/api/livestream/drafts", { payload: setup(), idempotencyKey: "request-key-000006" }),
     env, json: jsonResponse
@@ -619,6 +652,7 @@ test("recording preflight blocks a long session when some but insufficient space
 
 test("no-recording draft does not create a storage reservation", async () => {
   const { env, storageReservations } = makeEnv({ storage: { quota_bytes: 0, used_bytes: 0, upload_reserved_bytes: 0, livestream_reserved_bytes: 0 } });
+  enableCheckout(env);
   const result = await handleLivestreamRoute({
     request: request("/api/livestream/drafts", {
       payload: setup({ recordingChoice: "none" }), idempotencyKey: "request-key-000007"
