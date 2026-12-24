@@ -504,29 +504,27 @@ export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
       let activeKey = row.current_object_key === row.archive_object_key;
       const source = await env.MEDIA_BUCKET.head(row.source_object_key);
       const archive = await env.MEDIA_BUCKET.head(row.archive_object_key);
-      if (activeKey && !archive && source) {
+      if (activeKey && !matchesVerifiedArchiveObject(row, archive)) {
         // A resubscription can supersede an archive job after the library
-        // pointer has moved. If that archive object is now missing, restore
-        // only the original source whose size and captured ETag still match.
-        if (source.size !== Number(row.size_bytes) ||
-            (row.source_etag && source.etag !== row.source_etag)) {
-          await recordFailure(env, job, row, "resubscription_source_copy_integrity_mismatch", notifyAdmin);
+        // pointer has moved. Never discard the original until the archive
+        // still matches its verified size/ETag; restore the original source
+        // when its own captured size/ETag remain intact.
+        const sourceIntact = !!source && source.size === Number(row.size_bytes) &&
+          (!row.source_etag || source.etag === row.source_etag);
+        if (!sourceIntact) {
+          await recordFailure(env, job, row, "resubscription_archive_and_source_integrity_unconfirmed", notifyAdmin);
           return false;
         }
         const restored = await env.DB.prepare(
           "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
         ).bind(row.source_object_key, nowIso, row.media_item_id, job.account_id, row.archive_object_key).run();
         if (Number(restored.meta?.changes || 0) !== 1) {
-          await recordFailure(env, job, row, "resubscription_archive_missing_source_restore_failed", notifyAdmin);
+          await recordFailure(env, job, row, "resubscription_archive_source_restore_failed", notifyAdmin);
           return false;
         }
         activeKey = false;
       }
       if (activeKey) {
-        if (!archive) {
-          await recordFailure(env, job, row, "resubscription_archive_pointer_missing", notifyAdmin);
-          return false;
-        }
         if (source) {
           await env.MEDIA_BUCKET.delete(row.source_object_key);
           const remainingSource = await env.MEDIA_BUCKET.head(row.source_object_key);
