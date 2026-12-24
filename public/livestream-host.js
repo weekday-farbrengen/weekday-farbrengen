@@ -126,10 +126,17 @@ function renderDrafts(items){
    row.append(recover);
   }
   if(["draft","awaiting_payment"].includes(item.status)&&["not_started","failed"].includes(item.initialPaymentStatus||"not_started")){
-   const pay=document.createElement("button");
-   pay.type="button";pay.textContent="Pay $2.50 and continue";
-   pay.addEventListener("click",()=>beginPayment(item.id,pay));
-   row.append(pay);
+   if(item.paymentAvailable){
+    const pay=document.createElement("button");
+    pay.type="button";pay.textContent="Pay $2.50 and continue";
+    pay.addEventListener("click",()=>beginPayment(item.id,pay));
+    row.append(pay);
+   }else{
+    const unavailable=document.createElement("div");
+    unavailable.className="hint";
+    unavailable.textContent="Paid checkout is not available yet. Your draft has not been charged and no broadcast has started.";
+    row.append(unavailable);
+   }
   }
   if(item.status==="draft"){
    const cancel=document.createElement("button");
@@ -339,7 +346,7 @@ form.addEventListener("submit",async event=>{
   }
   lastValidatedPayload=payload;draftIdempotencyKey=crypto.randomUUID();
   result.classList.add("success");
-  result.textContent="Your choices are valid.\\nInitial payment: "+money(data.quote.initialPaymentCents)+"\\nMaximum authorized charge: "+money(data.quote.maximumAuthorizedChargeCents);
+  result.textContent="Your choices are valid.\\nInitial payment at checkout (not charged now): "+money(data.quote.initialPaymentCents)+"\\nMaximum authorized charge at checkout: "+money(data.quote.maximumAuthorizedChargeCents);
   if(data.estimatedRecordingBytes)result.textContent+="\\nEstimated recording storage needed: "+formatBytes(data.estimatedRecordingBytes)+".";
   if(data.recordingStorage)result.textContent+="\\nAvailable hosted media space now: "+formatBytes(data.recordingStorage.availableBytes)+" of "+formatBytes(data.recordingStorage.quotaBytes)+".";
   result.textContent+="\\n\\nThis is an estimate; the completed recording is checked against your storage allowance before it is imported.\\n"+data.message;
