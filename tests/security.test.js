@@ -342,7 +342,7 @@ test('public circle directory response excludes private address and credential f
   const fullRow={
     id:'circle-1',name:'Public circle',neighborhood:'Brooklyn',place_type:'Shul',
     public_location:'Main Street & First Avenue',latitude:40.65,longitude:-73.95,
-    timezone:'America/New_York',first_date:null,day:'Monday',time:'19:00',
+    timezone:'America/New_York',first_date:'2026-12-28',day:'Monday',time:'19:00',
     end_time:null,event_type:'series',end_date:null,cadence:'Weekly',
     format:'Learning',audience:'Men',language:'English',separate_gender:null,
     description:'A public description',status:'open',
@@ -351,7 +351,7 @@ test('public circle directory response excludes private address and credential f
   };
   let query='';
   const env={
-    DB:{prepare(sql){query=sql;return {bind(){return this},async first(){return {count:1}},async all(){return {results:[Object.fromEntries(Object.entries(fullRow).filter(([key])=>!['address','host_email','host_token_hash'].includes(key)))]}}}}},
+    DB:{prepare(sql){query=sql;return {bind(){return this},async first(){return sql.includes('SELECT value FROM settings')?null:{count:1}},async all(){return {results:[Object.fromEntries(Object.entries(fullRow).filter(([key])=>!['address','host_email','host_token_hash'].includes(key)))]}}}}},
     ASSETS:{async fetch(){return new Response('not found',{status:404})}}
   };
   const response=await worker.fetch(new Request('https://example.test/api/circles'),env);
