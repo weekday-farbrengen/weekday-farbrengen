@@ -29,7 +29,9 @@ db.executescript((root / "migrations/0025_livestream_email_outbox.sql").read_tex
 db.executescript((root / "migrations/0026_livestream_refund_lifecycle.sql").read_text())
 db.executescript((root / "migrations/0027_livestream_email_admin_alerts.sql").read_text())
 db.executescript((root / "migrations/0028_livestream_scheduling.sql").read_text())
+db.executescript((root / "migrations/0042_hosted_storage_financial_receipts.sql").read_text())
 db.executescript((root / "migrations/0043_livestream_provider_financial_timestamps.sql").read_text())
+db.executescript((root / "migrations/0044_admin_refund_review_records.sql").read_text())
 
 now = "2026-12-21T12:00:00.000Z"
 for account_id, email in (("acct-a", "a@example.com"), ("acct-b", "b@example.com")):
@@ -279,3 +281,42 @@ assert db.execute(
 ).fetchone()[0] == "2026-12-20T11:58:00.000Z"
 
 print("Livestream migration SQLite checks passed.")
+
+
+# Admin refund audit records are durable, reasoned, and survive account deletion.
+refund_columns = {row[1] for row in db.execute("PRAGMA table_info(admin_refund_records)")}
+assert {"stripe_refund_id", "idempotency_key", "account_id", "account_email_snapshot", "payment_reference", "payment_source", "payment_source_id", "original_amount_cents", "amount_cents", "reason", "reason_details", "admin_actor", "status", "failure_reason", "provider_succeeded_at"} <= refund_columns
+db.execute(
+    """INSERT INTO admin_refund_records
+       (id,stripe_refund_id,idempotency_key,account_id,account_email_snapshot,payment_reference,
+        payment_source,payment_source_id,original_amount_cents,amount_cents,currency,reason,
+        reason_details,admin_actor,status,created_at,updated_at)
+       VALUES('refund-a','re_admin_123','admin_refund:12345678-1234-1234-1234-123456789012',
+        'acct-b','b@example.com','pi_admin_123','hosted_storage','invoice-b',5000,2500,'usd',
+        'unqualified_dispute','Reviewed the dispute and documented the supporting evidence.',
+        'admin','succeeded',?,?)""",
+    (now, now),
+)
+assert db.execute(
+    "SELECT reason,amount_cents,account_email_snapshot FROM admin_refund_records WHERE id='refund-a'"
+).fetchone() == ("unqualified_dispute", 2500, "b@example.com")
+try:
+    db.execute(
+        """INSERT INTO admin_refund_records
+           (id,idempotency_key,account_id,account_email_snapshot,payment_reference,payment_source,
+            payment_source_id,original_amount_cents,amount_cents,currency,reason,reason_details,
+            admin_actor,status,created_at,updated_at)
+           VALUES('refund-invalid','admin_refund:22345678-1234-1234-1234-123456789012',
+            'acct-b','b@example.com','pi_admin_123','hosted_storage','invoice-b',100,101,'usd',
+            'unqualified_dispute','A documented reason.','admin','pending',?,?)""",
+        (now, now),
+    )
+    raise AssertionError("refund above original payment amount unexpectedly accepted")
+except sqlite3.IntegrityError:
+    pass
+# The audit row is deliberately independent of the live account FK.
+db.execute("DELETE FROM media_items WHERE account_id='acct-b'")
+db.execute("DELETE FROM media_accounts WHERE id='acct-b'")
+assert db.execute(
+    "SELECT account_email_snapshot,reason,amount_cents FROM admin_refund_records WHERE id='refund-a'"
+).fetchone() == ("b@example.com", "unqualified_dispute", 2500)
