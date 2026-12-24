@@ -37,13 +37,13 @@
 
 ## Execution order
 
-1. Close source-level implementation gaps; merge focused fixes with green CI.
-2. Make Staging a real acceptance environment: backup, restore proof, all migrations, isolated test credentials, R2 CORS, deploy.
-3. Run provider tracks in parallel where safe: Stripe hosted-storage and livestream test mode; Mux/RealtimeKit; R2; Resend; Google OAuth/YouTube.
-4. Run integrated end-to-end acceptance across all 12 workstreams and supported devices.
-5. Prepare Production: backup/rollback, exact Production provider configuration, final deploy/migrations, monitoring, and explicit owner approval for customer charges, uploads, broadcasts and YouTube publishing.
-6. Launch the full approved scope together; monitor closely and keep a pause switch for any failing or unsafe workstream.
-7. Fix ordinary usability defects after launch. Security/privacy leaks, incorrect charges, lost media, unsafe deletion/archive behavior, and paid-feature failures are stop-launch issues.
+1. Close source-level implementation gaps; merge focused fixes with green automated CI.
+2. Set up every required external account and provider configuration before soft launch: Stripe products/prices/webhooks and restricted portal, Mux, RealtimeKit, R2 buckets/CORS/bindings, Resend sender/domain, Google OAuth/YouTube channel/playlists, and all required secrets. Complete code/configuration integration, but do not run live provider acceptance tests.
+3. Prepare Staging and Production infrastructure: migrations, backups, restore capability, isolated credentials, bindings, monitoring, rollback, and release guards. Automated CI/unit tests are allowed; no live browser/device/provider acceptance testing before soft launch.
+4. Resolve source-level security, privacy, billing-logic, and data-loss risks. If a non-critical integration/setup issue remains stuck after a focused attempt, record it in `docs/mandatory-post-soft-launch-issues.md` and continue with other workstreams.
+5. Prepare the complete full-scope release, including all 12 workstreams, with external accounts configured and integrated. Keep dangerous customer-facing actions behind release controls until the owner authorizes activation.
+6. Launch the full approved scope together as one controlled soft launch. Only after launch, begin all live provider, browser, device, payment, media, security, and integrated acceptance testing.
+7. Fix ordinary usability defects after launch. Pause only the affected feature for security/privacy leaks, incorrect charges, lost media, unsafe deletion/archive behavior, or other material safety failures.
 
 ## Definition of READY
 
