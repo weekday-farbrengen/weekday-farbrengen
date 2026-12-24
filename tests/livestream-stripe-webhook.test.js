@@ -283,7 +283,8 @@ test("Stripe refund lifecycle ignores partial or unrelated refunds", async () =>
   });
   assert.equal((await response.json()).ignored, true);
   assert.equal(batches.length, 0);
-  assert.equal(runs.length, 0);
+  assert.equal(runs.length, 1);
+  assert.match(runs[0].sql,/UPDATE admin_refund_records/);
 });
 
 test("Stripe charge.refunded webhook marks the original initial payment refunded", async () => {
