@@ -107,11 +107,11 @@ async function paymentRefundedAmount(db,accountId,paymentReference){
 
 async function refundHistoryForAccount(db,accountId){
  const [admin,live,storage]=await Promise.all([
-  db.prepare("SELECT id,stripe_refund_id,account_email_snapshot,payment_reference,payment_source,payment_source_id,original_amount_cents,amount_cents,currency,reason,reason_details,admin_actor,status,failure_reason,created_at,updated_at,provider_succeeded_at FROM admin_refund_records WHERE account_id=? ORDER BY created_at DESC LIMIT 100").bind(accountId).all(),
-  db.prepare("SELECT r.stripe_refund_id,r.payment_reference,r.payment_stage AS payment_source,r.broadcast_id AS payment_source_id,r.amount_cents,r.currency,r.status,r.failure_reason,r.created_at,r.updated_at,r.provider_succeeded_at FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id WHERE b.account_id=? AND NOT EXISTS (SELECT 1 FROM admin_refund_records a WHERE a.stripe_refund_id=r.stripe_refund_id) ORDER BY r.created_at DESC LIMIT 100").bind(accountId).all(),
-  db.prepare("SELECT r.stripe_refund_id,s.payment_intent_id AS payment_reference,'hosted_storage' AS payment_source,s.stripe_invoice_id AS payment_source_id,r.amount_cents,r.currency,r.status,NULL AS failure_reason,r.refund_created_at AS created_at,r.status_updated_at AS updated_at,NULL AS provider_succeeded_at FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id WHERE s.account_id=? AND NOT EXISTS (SELECT 1 FROM admin_refund_records a WHERE a.stripe_refund_id=r.stripe_refund_id) ORDER BY r.refund_created_at DESC LIMIT 100").bind(accountId).all()
+  db.prepare("SELECT id,stripe_refund_id,account_email_snapshot,payment_reference,payment_source,payment_source_id,original_amount_cents,amount_cents,currency,reason,reason_details,admin_actor,status,failure_reason,created_at,updated_at,provider_succeeded_at FROM admin_refund_records WHERE account_id=? ORDER BY created_at DESC").bind(accountId).all(),
+  db.prepare("SELECT r.stripe_refund_id,r.payment_reference,r.payment_stage AS payment_source,r.broadcast_id AS payment_source_id,r.amount_cents,r.currency,r.status,r.failure_reason,r.created_at,r.updated_at,r.provider_succeeded_at FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id WHERE b.account_id=? AND NOT EXISTS (SELECT 1 FROM admin_refund_records a WHERE a.stripe_refund_id=r.stripe_refund_id) ORDER BY r.created_at DESC").bind(accountId).all(),
+  db.prepare("SELECT r.stripe_refund_id,s.payment_intent_id AS payment_reference,'hosted_storage' AS payment_source,s.stripe_invoice_id AS payment_source_id,r.amount_cents,r.currency,r.status,NULL AS failure_reason,r.refund_created_at AS created_at,r.status_updated_at AS updated_at,NULL AS provider_succeeded_at FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id WHERE s.account_id=? AND NOT EXISTS (SELECT 1 FROM admin_refund_records a WHERE a.stripe_refund_id=r.stripe_refund_id) ORDER BY r.refund_created_at DESC").bind(accountId).all()
  ]);
- return [...(admin.results||[]),...(live.results||[]),...(storage.results||[])].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,200);
+ return [...(admin.results||[]),...(live.results||[]),...(storage.results||[])].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
 }
 
 async function getAccountPayments(db,accountId){
@@ -128,7 +128,7 @@ async function getAccountPayments(db,accountId){
   "SELECT s.account_id,s.stripe_invoice_id AS payment_source_id,'hosted_storage' AS payment_source,s.payment_intent_id AS payment_reference,"+
   "s.amount_paid_cents AS original_amount_cents,'succeeded' AS payment_status,s.paid_at,'Hosted storage subscription' AS description "+
   "FROM media_storage_receipts s WHERE s.account_id=? AND s.payment_intent_id IS NOT NULL"+
-  ") ORDER BY paid_at DESC LIMIT 100"
+  ") ORDER BY paid_at DESC"
  ).bind(accountId,accountId,accountId).all();
  const payments=[];
  for(const p of rows.results||[]){
@@ -175,7 +175,7 @@ async function handleAdminRefundRoutes({request,env,json,body}){
    "UNION ALL SELECT account_id,stripe_refund_id,id AS record_id,amount_cents,status FROM admin_refund_records"+
    ") GROUP BY account_id,COALESCE(stripe_refund_id,'pending:'||record_id)) WHERE succeeded=1 "+
    "GROUP BY account_id HAVING SUM(amount_cents)>2000"+
-   ") totals ON totals.account_id=a.id ORDER BY a.email_normalized LIMIT 100"
+   ") totals ON totals.account_id=a.id ORDER BY a.email_normalized"
   ).all();
   const accounts=[];
   for(const account of found.results||[])accounts.push(await getRefundAccount(db,account));
