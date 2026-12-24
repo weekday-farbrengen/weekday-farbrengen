@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-24 (after PR #101 merge; Production deployment of the new main commit is not yet confirmed)  
+**Last reconciled:** 2026-12-24 (after PR #103 merge; Production deployment and migrations confirmed)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
 
@@ -49,19 +49,24 @@ Earlier merged changes:
 
 ## 3. Stripe hosted-storage configuration
 
-The hosted-storage implementation uses its own D1 billing tables, consent records, event-idempotency records, and webhook route. It does not reuse livestream billing records.
+The hosted-storage implementation uses its own D1 billing tables, consent records, event-idempotency records, and dedicated webhook route. It does not reuse livestream billing records.
 
 | Configuration | State |
 |---|---|
-| Existing `STRIPE_SECRET_KEY` | Used by the existing Stripe integration; secret value intentionally omitted |
-| `STRIPE_HOSTED_STORAGE_PRICE_ID` | Not configured; code now requires an active USD monthly Price of exactly $0.76 per 2 GB block |
-| `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET` | Not configured in this work |
-| `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID` | Not configured; dedicated restricted Billing Portal configuration required |
-| Hosted-storage checkout / recurring charges | Not enabled or tested; code price rule is $0.76 per 2 GB block/month |
+| Sandbox Stripe account | “Farbrengen sandbox”; account `acct_1UpeBpRAnVyS3bqx`; `livemode:false` |
+| Hosted-storage product | Created: `prod_VrnAhfyoG9Pqzs` |
+| Monthly recurring Price | Created: `price_1Uq3aKRAnVyS3bqxTcyTiKC0`; USD $0.76/month per decimal 2 GB block |
+| Dedicated Sandbox webhook | Created and enabled as a v2 thin-event destination; URL `https://weekday-farbrengen-staging.farbrengen.workers.dev/api/webhooks/stripe/hosted-storage`; exactly 14 required event types selected |
+| Staging webhook signing secret | Saved in GitHub Staging environment as `STAGING_STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`; value intentionally omitted |
+| Staging Price ID | Saved as `STAGING_STRIPE_HOSTED_STORAGE_PRICE_ID` |
+| Restricted Billing Portal | Created: `bpc_1Uq3peRAnVyS3bqxG1sKFBd8`; active, Sandbox-only, default in that Sandbox account; portal configuration ID saved as `STAGING_STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID` |
+| Thin-event code support | PR #103 merged; signature-verified `v2.core.event` notifications retrieve the canonical Event v2 record and related resource, validate IDs/API paths, and normalize data for the existing processor |
+| Production hosted-storage Price/webhook/portal | Not configured or activated; do not assume Sandbox identifiers exist in Live mode |
+| Hosted-storage checkout / recurring charges | Not live-tested; Production billing remains gated |
 | Customer card data | Remains with Stripe; never stored in D1 |
 
-Approved customer price rule: $0.76 per 2 GB block per month, including the first 2 GB once subscribed. One Stripe subscription line item uses quantity equal to the total approved 2 GB blocks, producing one combined monthly invoice/payment. Code enforces exactly 76 cents per unit and a $0.47 minimum guard using the $0.10 Cloudflare planning allocation plus the $0.30 fixed Stripe fee and 3.6% variable Stripe fees for a 10% gross margin. The Stripe Price object/ID is not created/configured; hosted-storage checkout and Production billing remain disabled.
-
+Approved customer price rule: $0.76 per 2 GB block per month, including the first 2 GB once subscribed. One Stripe subscription line item uses quantity equal to the total approved 2 GB blocks, producing one combined monthly invoice/payment. The non-paying account retains its included 2 GB allowance. These identifiers are Sandbox-only; do not copy them into Production configuration. No Stripe test events or payment transactions have been sent, and no webhook delivery/acceptance test has been run.
+ 
 ## 4. R2 and media storage
 
 | Environment | Bucket | Binding |
@@ -76,10 +81,10 @@ Approved customer price rule: $0.76 per 2 GB block per month, including the firs
 
 ## 5. D1 migrations and feature state
 
-- Production D1 migrations through `0044_admin_refund_review_records.sql` were applied by deployment workflow `51498843272` (PR #100). PR #101 adds migration `0045_media_account_issues.sql` to main; its Production application is pending confirmation from the post-merge deployment workflow.
+- Production D1 migrations, including `0045_media_account_issues.sql`, were applied successfully by deployment workflow `51582477660` after PR #103 merged. The workflow's remote migration and Worker/assets deployment steps both succeeded.
 - Staging D1 migration state is not verified; no Staging migration or live feature test was performed as part of this change.
 - Hosted uploads remain disabled in Production.
-- Stripe hosted-storage billing is not configured or active.
+- Stripe hosted-storage Sandbox product, recurring Price, dedicated thin-event webhook, and restricted Billing Portal are configured; webhook delivery and payment acceptance remain untested. Production hosted-storage billing is not configured or active.
 - The 90-day archive code is deployed but has not been exercised against real R2 objects.
 - YouTube publishing remains separately configured/disabled pending Google OAuth and channel setup.
 
@@ -90,17 +95,17 @@ Only configuration names and status may be recorded here; never values.
 - `RESEND_API_KEY`: previously confirmed configured for Preview and Production; values omitted.
 - Admin token: deployment workflow includes the secret-setting step; value omitted.
 - Cloudflare API token/account ID: supplied to deployment workflow through GitHub secrets; values omitted.
-- No new hosted-storage Stripe Price ID, webhook secret, or portal configuration was created in this work.
+- Hosted-storage Sandbox IDs and dedicated webhook secret are configured in the GitHub Staging environment; secret values are omitted. Production equivalents are not configured.
 
 ## 7. Pre-launch account and integration setup checklist
 
 | # | Acceptance item | Current status |
 |---:|---|---|
-| 1 | Reconcile current code, migrations, CI and release documentation | PR #101 is merged into main at `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`; confirm post-merge deployment and migration `0045` workflow result |
+| 1 | Reconcile current code, migrations, CI and release documentation | PR #103 merged at `05e9d12f250d59ef32a81c985e5f40d09eed97c6`; Production workflow `51582477660` succeeded, including remote D1 migrations and Worker/assets deployment |
 | 2 | Configure isolated Staging Worker/D1/R2 and GitHub `staging` environment secrets | Configuration/workflow exists; owner-side secret readiness and remote Staging migration state remain unverified |
 | 3 | Prepare backups, restore capability, monitoring and rollback for Staging/Production | Readiness requires owner-side confirmation; live restore/rollback drills remain post-soft-launch |
 | 4 | Configure Stripe livestream test/live credentials, products/prices, webhook endpoints/secrets and event subscriptions | Code is present; intended account configuration and credentials are not verified; live event/payment tests remain post-soft-launch |
-| 5 | Create hosted-storage recurring Price at exactly $0.76 USD/month per decimal 2 GB block, dedicated webhook and restricted Billing Portal | Price ID, dedicated webhook secret and portal configuration are not configured/verified |
+| 5 | Create hosted-storage recurring Price at exactly $0.76 USD/month per decimal 2 GB block, dedicated webhook and restricted Billing Portal | Completed for Sandbox: Price, v2 thin-event destination with 14 events, signing secret, and restricted Billing Portal are configured; identifiers/secrets are in the Staging environment. Production equivalents remain gated |
 | 6 | Configure Mux project, API credentials, signing keys and webhook secret | Account/resource readiness not verified; live interoperability remains post-soft-launch |
 | 7 | Configure RealtimeKit app, API credentials, host preset and external RTMP settings | Account/resource readiness not verified; keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until post-launch live verification |
 | 8 | Configure private Staging/Production R2 buckets, bindings and exact-origin CORS | Bucket names/bindings are in source; remote bucket/CORS readiness and backup/restore readiness are not verified |
@@ -116,8 +121,8 @@ Only configuration names and status may be recorded here; never values.
 Not yet completed (post-soft-launch live tests):
 
 1. Staging migration and end-to-end verification.
-2. Stripe test checkout, recurring invoice, payment failure, cancellation, and webhook retry tests.
-3. Dedicated Stripe Billing Portal configuration.
+2. Stripe Sandbox checkout, recurring invoice, payment failure, cancellation, and webhook retry tests.
+3. Verify the configured restricted Stripe Billing Portal and thin-event webhook delivery.
 4. R2 multipart, archive copy, checksum, restore, and deletion drills using real test objects.
 5. RealtimeKit/Mux interoperability and recording import tests.
 6. Android, iPhone/iOS Safari, and desktop browser testing.
@@ -141,7 +146,7 @@ Not yet completed (post-soft-launch live tests):
 
 - Intended soft-launch scope remains the entire Weekday Farbrengen product, including community/circles, calendar, Hachlotos/Sources/Resources, Blog, Nigunim, Duch, Contact, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing. See `docs/full-scope-launch-map.md`.
 - Production Worker URL: `https://weekday-farbrengen.farbrengen.workers.dev`.
-- Current main commit: `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`, containing PR #101 (squash merge). The last confirmed Production deployment is run `51498843272` at the prior main commit `98799e77fe61c0af7d31f264a404684149a8ff80`, with migrations through `0044_admin_refund_review_records.sql`. PR #101 adds `0045_media_account_issues.sql`; post-merge deployment and remote migration status must be confirmed separately.
+- Current main commit: `05e9d12f250d59ef32a81c985e5f40d09eed97c6`, containing PR #103. The last confirmed Production deployment is run `51498843272` at the prior main commit `98799e77fe61c0af7d31f264a404684149a8ff80`, with migrations through `0044_admin_refund_review_records.sql`. PR #101 adds `0045_media_account_issues.sql`; post-merge deployment and remote migration status must be confirmed separately.
 - PR #94 reconciles successful admin-issued refunds into monthly actuals and deduplicates them against native Stripe refund records by Stripe refund ID.
 - PR #97 records partial livestream refunds, keeps a payment in `succeeded` until confirmed successful partial refunds cumulatively cover the original payment, and preserves per-refund audit/notification behavior.
 - PR #99 handles `refund.canceled` for hosted-storage refunds and reconciles the admin audit record to a terminal failed state.
@@ -151,7 +156,7 @@ Not yet completed (post-soft-launch live tests):
 - PR #101 adds authenticated hosted-media account issue submissions/history and an admin queue. It was squash-merged into main as `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`; migration `0045_media_account_issues.sql` is now in main. Its Production application is not confirmed until the post-merge deployment workflow succeeds.
 - No live provider, payment, upload, email-delivery, browser/device, or end-to-end acceptance tests were performed as part of these code changes. Provider account setup and code/configuration integration remain pre-launch tasks; live acceptance remains post-launch only.
 - Staging D1 migration state, remote Staging secrets, backup/restore readiness, and end-to-end browser/provider verification remain unverified. Do not label them complete based on CI or Production deployment success.
-- Production hosted uploads remain disabled. Stripe hosted-storage Price ID, dedicated webhook secret, and Billing Portal configuration remain unconfigured/unverified. YouTube publishing remains gated pending Google OAuth and channel setup.
+- Production hosted uploads remain disabled. Stripe hosted-storage Sandbox Price, dedicated thin-event webhook, signing secret, and restricted Billing Portal are configured; no webhook delivery or payment acceptance test has been run. Production Stripe billing remains unconfigured/inactive. YouTube publishing remains gated pending Google OAuth and channel setup.
 - Mux/RealtimeKit interoperability, real recording import/playback, Stripe payment/webhook scenarios, mobile device compatibility, R2 archive/restore/delete drills, YouTube publishing, and final archive-retention policy remain unverified or gated.
 - The actuals-only Admin Financial Cost Guard and admin refund/account-review features through migration 0044 are deployed. Missing actual provider/invoice costs remain flagged rather than estimated.
 - Full-scope launch workstreams and readiness definition: see [`docs/full-scope-launch-map.md`](full-scope-launch-map.md).
@@ -161,5 +166,5 @@ Not yet completed (post-soft-launch live tests):
 
 - README correctly describes the entire product as the full-scope soft-launch target; hosted media, storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube are not deferred product phases.
 - PR #60's fail-closed livestream checkout readiness safeguard and PR #61's Nigunim content correction remain included in main.
-- PRs #94, #97, #99 and #100 add refund reconciliation, partial livestream refund accounting, hosted-storage refund cancellation handling, and explicit canceled-refund audit explanations. PR #101 adds hosted-media account issue requests and migration `0045`. Their automated tests passed in CI; live Stripe/provider acceptance remains outstanding.
+- PRs #94, #97, #99 and #100 add refund reconciliation, partial livestream refund accounting, hosted-storage refund cancellation handling, and explicit canceled-refund audit explanations. PR #101 adds hosted-media account issue requests and migration `0045`. PR #103 adds Stripe v2 thin-event support to the hosted-storage webhook. PR #103's Security checks, Livestream feature checks, and CodeQL checks passed; Production deployment and remote migration workflow succeeded. Live Stripe/provider acceptance remains outstanding.
 - The livestream and hosted-storage release checklists must follow the PR #65 timing rule: provider account setup and code/configuration integration before soft launch; all live staging/provider/payment/device acceptance tests after soft launch.
