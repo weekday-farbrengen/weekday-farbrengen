@@ -1,7 +1,7 @@
 -- Actual recurring hosted-storage receipts and refunds, kept separate from modeled costs.
 CREATE TABLE media_storage_receipts (
   stripe_invoice_id TEXT PRIMARY KEY NOT NULL,
-  account_id TEXT NOT NULL REFERENCES media_accounts(id) ON DELETE CASCADE,
+  account_id TEXT REFERENCES media_accounts(id) ON DELETE SET NULL,
   payment_intent_id TEXT UNIQUE,
   amount_paid_cents INTEGER NOT NULL CHECK (amount_paid_cents > 0),
   currency TEXT NOT NULL CHECK (currency = 'usd'),
