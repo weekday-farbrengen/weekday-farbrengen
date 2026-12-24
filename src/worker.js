@@ -373,7 +373,7 @@ export default {async scheduled(event,env,ctx){
  const stripeWebhookResponse=await handleStripeWebhookRoute({request:req,env,json,notifyCustomer:sendEmail});if(stripeWebhookResponse)return stripeWebhookResponse;
  const muxWebhookResponse=await handleMuxWebhookRoute({request:req,env,json});if(muxWebhookResponse)return muxWebhookResponse;
  const livestreamResponse=await handleLivestreamRoute({request:req,env,json});if(livestreamResponse)return livestreamResponse;
- const turnstileProtected=req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications'].includes(u.pathname);
+ const turnstileProtected=req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications','/api/content-suggestions'].includes(u.pathname);
  if(turnstileProtected){const rejected=await verifyTurnstile(req,env,u.hostname);if(rejected)return rejected;}
 
 if(u.pathname==='/api/calendar-export'&&req.method==='GET'){

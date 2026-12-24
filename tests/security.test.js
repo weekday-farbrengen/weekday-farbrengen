@@ -277,6 +277,33 @@ test('Cloudflare Worker rate limiter failures fall back to existing application 
 });
 
 
+
+test('content suggestions fail closed when Turnstile is not configured',async()=>{
+ const env=envWithRateCount();delete env.TURNSTILE_SECRET;
+ const response=await worker.fetch(new Request('https://example.test/api/content-suggestions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({page:'resources',request_type:'suggest_resource',title:'A resource',description:'A useful resource description.'})}),env);
+ assert.equal(response.status,503);
+});
+
+test('content suggestions require Turnstile and are accepted after successful verification',async()=>{
+ const writes=[];
+ const env=envWithRateCount();
+ env.DB={prepare(sql){return{args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return{count:1};return null},async run(){writes.push({sql,args:this.args});return{meta:{changes:1}}}}}};
+ const response=await worker.fetch(new Request('https://example.test/api/content-suggestions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({page:'resources',request_type:'suggest_resource',title:'A useful resource',description:'A useful resource description.',turnstileToken:'valid-test-token'})}),env);
+ assert.equal(response.status,201);
+ assert.equal(writes.length,1);
+ assert.match(writes[0].sql,/INSERT INTO content_suggestions/);
+ assert.ok(writes[0].sql.includes("'pending'"));
+});
+
+test('content suggestion pages load the shared Turnstile protection script',()=>{
+ for(const path of ['../public/hachlotos.html','../public/resources.html']){
+  const page=readFileSync(new URL(path,import.meta.url),'utf8');
+  assert.ok(page.includes('<script src="/turnstile.js" defer></script>'));
+ }
+ const script=readFileSync(new URL('../public/turnstile.js',import.meta.url),'utf8');
+ assert.ok(script.includes("'/api/content-suggestions'"));
+});
+
 test('public submissions fail closed when the Turnstile secret is missing',async()=>{
   const env=envWithRateCount();delete env.TURNSTILE_SECRET;
   const response=await worker.fetch(new Request('https://example.test/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({turnstileToken:'test-token'})}),env);
