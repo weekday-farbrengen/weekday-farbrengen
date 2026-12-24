@@ -32,21 +32,23 @@ The following are part of this full-scope launch. Their accounts, provider resou
 
 A visible page may be used for non-destructive review. Before launch, finish account/provider provisioning and code/configuration integration, but do not perform live acceptance tests. After launch, execute the live acceptance matrix with controlled test accounts/data. Do not expose unverified customer-impacting operations to general users before the corresponding checks pass.
 
-## 3. Pre-invitation checks
+## 3. Pre-launch preparation (no live acceptance testing)
 
-Complete these before sending the soft-launch link:
+Complete these before announcing the soft launch. These are configuration and code-readiness checks only; do not probe the live Production site, submit real forms, test provider endpoints, use test devices against the live service, run payment/upload/broadcast flows, or perform live signed-in security tests before the soft launch.
 
-- [ ] Open the homepage and each main public page on the Production URL.
-- [ ] Confirm navigation works on a phone-sized screen.
-- [ ] Confirm the public directory and map load without exposing private addresses or unpublished submissions.
-- [ ] Confirm the Create a Circle form explains that submissions require review.
-- [ ] Confirm the admin can access the admin portal through the approved private route and that the API remains protected.
-- [ ] Confirm the Hachlotos, Sources, and Resources libraries contain the expected seeded content.
-- [ ] Confirm suggestions for Hachlotos, Sources, and Resources remain pending for admin review; they must not publish automatically.
-- [ ] Confirm Blog submissions remain pending for admin review.
-- [ ] Confirm Contact/Feedback submissions are received in the admin workflow.
-- [ ] Confirm the public site does not imply that hosted uploads, paid storage, paid livestreams, or YouTube publishing are ready if their external setup/tests remain incomplete.
-- [ ] Confirm a rollback path is available: revert the last release or disable the affected public entry point; do not delete user submissions or media as a rollback shortcut.
+- [ ] Confirm all 12 workstreams are implemented in the release candidate and automated CI/unit/static checks pass.
+- [ ] Create and configure every required external account: Stripe, Mux, RealtimeKit, Resend, Google/YouTube, and Cloudflare resources.
+- [ ] Create the hosted-storage Stripe recurring Price at exactly $0.76 USD/month per decimal 2 GB block; configure the separate hosted-storage webhook secret and restricted Billing Portal configuration.
+- [ ] Configure livestream Stripe products/prices, test-mode credentials, webhook endpoint/secrets/events, and refund settings.
+- [ ] Configure Mux project credentials, webhook secret, signing keys, and playback settings.
+- [ ] Configure RealtimeKit app/API credentials and host preset; record the external RTMP configuration as unverified until its post-launch live check.
+- [ ] Provision private Production and Staging R2 buckets/bindings, CORS configuration, and archive paths.
+- [ ] Configure Resend sender/domain and API credentials.
+- [ ] Configure Google OAuth app/client, authorize the official YouTube channel, and prepare playlist permissions.
+- [ ] Confirm required Worker secrets/configuration names are present without exposing values; verify Production and Staging resource separation.
+- [ ] Confirm D1 migration files are included, backup/restore procedures are documented, rollback controls are prepared, and feature-release controls are in place.
+- [ ] Confirm no known critical security, privacy, billing-logic, or irreversible-data-loss defect remains based on code review and automated checks.
+- [ ] Do not mark any live behavior as verified. Record unresolved setup blockers in `docs/mandatory-post-soft-launch-issues.md` and continue with other workstreams.
 
 ## 4. Post-soft-launch live test matrix
 
