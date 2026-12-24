@@ -54,6 +54,6 @@ CI green or a successful Worker deployment alone is not READY. When a required s
 ## Current snapshot — 2026-12-24
 
 - PR #63 is merged at `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97`. It adds Turnstile protection to Hachlota/Source/Resource suggestions; branch Security, CodeQL and Livestream checks passed.
-- Latest verified Production deployment: run `51489831193` completed successfully after PR #80. PR #79 applied `0043_livestream_provider_financial_timestamps.sql`; Production and Staging migration targets are now through `0043`.
+- Latest verified Production deployment: run `51489831193` completed successfully after PR #80. PR #79 applied `0043_livestream_provider_financial_timestamps.sql`; Production is migrated through `0043`. Staging still requires its pre-launch migration, backup, and restore verification.
 - Production hosted uploads/billing remain disabled; YouTube publishing remains disabled. These are incomplete launch dependencies, not intentionally deferred product phases.
 - Live provider, device, signed-in security and integrated acceptance tests must be marked complete only with actual evidence in the operations inventory and soft-launch runbook.
