@@ -32,6 +32,7 @@ db.executescript((root / "migrations/0028_livestream_scheduling.sql").read_text(
 db.executescript((root / "migrations/0042_hosted_storage_financial_receipts.sql").read_text())
 db.executescript((root / "migrations/0043_livestream_provider_financial_timestamps.sql").read_text())
 db.executescript((root / "migrations/0044_admin_refund_review_records.sql").read_text())
+db.executescript((root / "migrations/0045_media_account_issues.sql").read_text())
 
 now = "2026-12-21T12:00:00.000Z"
 for account_id, email in (("acct-a", "a@example.com"), ("acct-b", "b@example.com")):
@@ -320,3 +321,26 @@ db.execute("DELETE FROM media_accounts WHERE id='acct-b'")
 assert db.execute(
     "SELECT account_email_snapshot,reason,amount_cents FROM admin_refund_records WHERE id='refund-a'"
 ).fetchone() == ("b@example.com", "unqualified_dispute", 2500)
+
+
+# Every account issue category is constrained to the supported default list,
+# notes are mandatory, and issue requests are associated with their account.
+issue_columns = {row[1] for row in db.execute("PRAGMA table_info(media_account_issues)")}
+assert {"account_id", "account_email_snapshot", "category", "notes", "status", "created_at", "updated_at"} <= issue_columns
+db.execute(
+    """INSERT INTO media_account_issues
+       (id,account_id,account_email_snapshot,category,notes,status,created_at,updated_at)
+       VALUES('issue-a','acct-a','a@example.com','other','I cannot complete an action in my account portal.','open',?,?)""",
+    (now, now),
+)
+assert db.execute("SELECT status,category FROM media_account_issues WHERE id='issue-a'").fetchone() == ("open", "other")
+try:
+    db.execute(
+        """INSERT INTO media_account_issues
+           (id,account_id,account_email_snapshot,category,notes,status,created_at,updated_at)
+           VALUES('issue-invalid','acct-a','a@example.com','not-a-category','I cannot complete an action.','open',?,?)""",
+        (now, now),
+    )
+    raise AssertionError("unsupported account issue category unexpectedly accepted")
+except sqlite3.IntegrityError:
+    pass
