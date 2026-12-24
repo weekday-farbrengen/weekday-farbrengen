@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [home, homeHtml, allHtml, allJs, map] = await Promise.all([
+const [home, homeHtml, allHtml, allJs, map, createHtml, manageHtml] = await Promise.all([
   readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
   readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
   readFile(new URL('../public/all-farbrengens.html', import.meta.url), 'utf8'),
   readFile(new URL('../public/all-farbrengens.js', import.meta.url), 'utf8'),
-  readFile(new URL('../public/map.js', import.meta.url), 'utf8')
+  readFile(new URL('../public/map.js', import.meta.url), 'utf8'),
+  readFile(new URL('../public/create-circle.html', import.meta.url), 'utf8'),
+  readFile(new URL('../public/manage-circle.html', import.meta.url), 'utf8')
 ]);
 
 test('homepage directory filters react to dropdown and location changes', () => {
@@ -21,8 +23,13 @@ test('homepage cadence filter includes one-off circles', () => {
   assert.ok(homeHtml.includes('<option>One-off</option>'));
 });
 
-test('All Farbrengens exposes the Mixed format filter', () => {
-  assert.ok(allHtml.includes('<option>Mixed</option>'));
+test('all circle forms and filters expose exactly the seven approved formats', () => {
+  const approved = ['Giving', 'Fire', 'Learning', 'Accountability', 'Gratitude', 'Mission', 'Gentle'];
+  for (const html of [homeHtml, createHtml, manageHtml, allHtml]) {
+    for (const format of approved) assert.ok(html.includes('<option>' + format + '</option>'));
+    assert.equal((html.match(/<option>(Giving|Fire|Learning|Accountability|Gratitude|Mission|Gentle|Mixed)<\\/option>/g) || []).length, 7);
+    assert.ok(!html.includes('<option>Mixed</option>'));
+  }
 });
 
 test('All Farbrengens filters update immediately as users change them', () => {
