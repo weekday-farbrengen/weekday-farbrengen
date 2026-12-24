@@ -50,7 +50,7 @@ export async function handleMediaAccountIssueRoute({request,env,json,notifyAdmin
   if(request.method==="GET"){
     const rows=await env.DB.prepare(
       "SELECT id,category,notes,status,created_at,updated_at,resolved_at FROM media_account_issues "+
-      "WHERE account_id=? ORDER BY created_at DESC LIMIT 50"
+      "WHERE account_id=? ORDER BY created_at DESC"
     ).bind(account.id).all();
     return json({issues:rows.results||[],categories:Object.entries(CATEGORY_LABELS).map(([value,label])=>({value,label}))});
   }
@@ -81,7 +81,7 @@ export async function handleAdminMediaAccountIssueRoute({request,env,json,body,s
   if(url.pathname==="/api/admin/media/issues"&&request.method==="GET"){
     const rows=await env.DB.prepare(
       "SELECT id,account_id,account_email_snapshot,category,notes,status,created_at,updated_at,resolved_at "+
-      "FROM media_account_issues ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,created_at DESC LIMIT 200"
+      "FROM media_account_issues ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,created_at DESC"
     ).all();
     return json({issues:rows.results||[]});
   }
