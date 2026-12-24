@@ -64,12 +64,12 @@ The map uses Leaflet/OpenStreetMap tiles. Listings without coordinates remain vi
 
 ## Livestream and hosted media — implementation present, launch verification outstanding
 
-The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete. These features are part of the full-scope launch target and must be configured and verified before public activation.
+The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete. These features are part of the full-scope launch target. Create/configure every required provider account and complete code/configuration integration before soft launch; perform all live provider/device acceptance only after soft launch.
 
-- Paid livestream checkout and provider start fail closed until required Stripe/Mux/RealtimeKit configuration is present and the RealtimeKit-to-Mux external RTMP behavior has been verified. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
+- Paid livestream checkout and provider start remain fail-closed until required Stripe/Mux/RealtimeKit configuration is present. Complete account setup and code integration before soft launch; set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` only after the post-launch live interoperability test passes. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
 - Hosted recording uploads and hosted-storage billing remain **disabled in Production**. Do not enable `MEDIA_UPLOADS_ENABLED` or configure live hosted-storage billing without the separate release gates and explicit approval.
 - Hosted-storage pricing is $0.76 per decimal 2 GB block per month; once subscribed, the full approved allocation including the first 2 GB is billed. One subscription line item uses the total block count.
-- YouTube publishing remains disabled until Google OAuth and the official channel/playlist setup are complete and tested.
+- Complete Google OAuth and official channel/playlist setup before soft launch; keep publishing behind a release control until post-launch live publishing/privacy/unpublish/retry checks pass.
 - Real Stripe test-mode flows, Mux/RealtimeKit interoperability, R2 upload/import/playback/archive drills, and Android/iOS/desktop media acceptance remain outstanding.
 
 ## Current release status

@@ -147,7 +147,7 @@ Not yet completed (post-soft-launch live tests):
 - PR #63 merged at `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97`; Production deployment run `51479943203` completed successfully. It adds Turnstile protection to Hachlota/Source/Resource suggestions and applies no new D1 migration.
 - Live unauthenticated request to `GET /api/admin/overview` returned HTTP 401 with `Admin authorization required.`; no admin data was exposed.
 - PR #64 merged and its documentation-only Production deployment run `51480852741` completed successfully.
-- PR #65 proposes the required timing policy: no live acceptance testing before soft launch; all provider accounts/configuration/integration must be ready before launch; unresolved blockers go into `docs/mandatory-post-soft-launch-issues.md`. PR #65 is open pending checks/merge.
+- PR #65 merged at `812a0ac287a2e6dc2f9643d29169aa7a242f4dc` after Security, Livestream feature checks, and CodeQL passed. It establishes: all provider accounts/configuration/integration are prepared before soft launch; all live provider/browser/device/payment/media/security/acceptance testing happens only after soft launch; unresolved blockers go into `docs/mandatory-post-soft-launch-issues.md`.
 - Mandatory post-soft-launch archive-retention decision: after launch, decide retention duration, retrieval and deletion process, and user-facing disclosure. Until then, preserve verified archive copies. Automated regression tests also verify an ordinary hosted-media session cookie and the same value presented as a Bearer token both receive HTTP 401. A live signed-in regular-account browser test is deliberately deferred until after implementation, per owner decision.
 - Staging D1 migration state and end-to-end browser/provider verification remain unverified. Do not label these as complete based on CI or Production deployment success.
 - Production hosted uploads and hosted-storage billing remain disabled. Stripe hosted-storage Price ID, webhook secret, and dedicated Billing Portal configuration remain unconfigured. These are full-scope launch dependencies; do not enable them until their test-mode, archive, backup, and explicit-approval gates pass.
@@ -157,9 +157,9 @@ Not yet completed (post-soft-launch live tests):
 - Integrated acceptance tests and pause/rollback criteria: see [`docs/soft-launch-runbook.md`](soft-launch-runbook.md).
 
 
-## 11. Documentation reconciliation — December 23, 2026
+## 11. Documentation reconciliation — December 24, 2026
 
-- README describes the limited community soft-launch scope and clearly separates it from gated livestream, hosted recording/storage billing, and YouTube features.
-- PR #60's fail-closed livestream checkout readiness safeguard and PR #61's Nigunim content correction are merged and deployed to Production.
+- README correctly describes the entire product as the full-scope soft-launch target; hosted media, storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube are not deferred product phases.
+- PR #60's fail-closed livestream checkout readiness safeguard and PR #61's Nigunim content correction are merged into main.
 - Historical livestream implementation notes are chronological; older TODOs about storage reservation, payment-gated provisioning, and recording import are superseded by later implementation sections/current source. Live provider/browser acceptance remains outstanding.
-- The livestream release checklist now reflects the merged implementation and current Staging/provider acceptance gates rather than obsolete PR #35/#36 merge steps or migration-only range 0025–0028.
+- The livestream release checklist must follow the PR #65 timing rule: provider account setup and code/configuration integration before soft launch; all live staging/provider/payment/device acceptance tests after soft launch.
