@@ -157,7 +157,7 @@ async function getRefundAccount(db,account){
  const [total,history,payments]=await Promise.all([
   refundAccountTotal(db,account.id),refundHistoryForAccount(db,account.id),getAccountPayments(db,account.id)
  ]);
- return {...account,successful_refunds_cents:total,review_threshold_cents:REFUND_REVIEW_THRESHOLD_CENTS,requires_review:total>REFUND_REVIEW_THRESHOLD_CENTS,account_functioning_normally:true,refund_history:history,payments};
+ return {...account,successful_refunds_cents:total,review_threshold_cents:REFUND_REVIEW_THRESHOLD_CENTS,requires_review:total>REFUND_REVIEW_THRESHOLD_CENTS,account_functioning_normally:account.status==='active',refund_history:history,payments};
 }
 
 async function issueOrRetryAdminRefund({db,env,record,now}){
@@ -180,7 +180,8 @@ async function handleAdminRefundRoutes({request,env,json,body}){
  const url=new URL(request.url),path=url.pathname,db=env.DB;
  if(path==='/api/admin/refunds/review'&&request.method==='GET'){
   const found=await db.prepare(
-   "SELECT a.id,a.email_normalized,a.status FROM media_accounts a JOIN ("+
+   "SELECT totals.account_id AS id,COALESCE(a.email_normalized,MAX(ar.account_email_snapshot)) AS email_normalized,COALESCE(a.status,'deleted') AS status FROM ("+
+   "SELECT account_id FROM ("+
    "SELECT account_id FROM ("+
    "SELECT account_id,COALESCE(stripe_refund_id,'pending:'||record_id) AS refund_key,MAX(amount_cents) AS amount_cents,"+
    "MAX(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded FROM ("+
@@ -189,7 +190,8 @@ async function handleAdminRefundRoutes({request,env,json,body}){
    "UNION ALL SELECT account_id,stripe_refund_id,id AS record_id,amount_cents,status FROM admin_refund_records"+
    ") GROUP BY account_id,COALESCE(stripe_refund_id,'pending:'||record_id)) WHERE succeeded=1 "+
    "GROUP BY account_id HAVING SUM(amount_cents)>2000"+
-   ") totals ON totals.account_id=a.id ORDER BY a.email_normalized LIMIT 100"
+   ") totals LEFT JOIN media_accounts a ON a.id=totals.account_id LEFT JOIN admin_refund_records ar ON ar.account_id=totals.account_id "+
+   "GROUP BY totals.account_id,a.email_normalized,a.status ORDER BY email_normalized LIMIT 100"
   ).all();
   const accounts=[];
   for(const account of found.results||[])accounts.push(await getRefundAccount(db,account));
@@ -198,7 +200,13 @@ async function handleAdminRefundRoutes({request,env,json,body}){
  if(path==='/api/admin/refunds/accounts'&&request.method==='GET'){
   const q=String(url.searchParams.get('q')||'').trim().toLowerCase();
   if(q.length<2||q.length>254)return json({error:'Enter at least two characters of an account email or account ID.'},400);
-  const found=await db.prepare("SELECT id,email_normalized,status FROM media_accounts WHERE email_normalized LIKE ? OR id=? ORDER BY email_normalized LIMIT 20").bind('%'+q+'%',q).all();
+  const found=await db.prepare(
+   "SELECT id,email_normalized,status FROM media_accounts WHERE email_normalized LIKE ? OR id=? "+
+   "UNION ALL SELECT DISTINCT r.account_id AS id,r.account_email_snapshot AS email_normalized,'deleted' AS status "+
+   "FROM admin_refund_records r WHERE (r.account_email_snapshot LIKE ? OR r.account_id=?) "+
+   "AND NOT EXISTS (SELECT 1 FROM media_accounts a WHERE a.id=r.account_id) "+
+   "ORDER BY email_normalized LIMIT 20"
+  ).bind('%'+q+'%',q,'%'+q+'%',q).all();
   const accounts=[];
   for(const account of found.results||[])accounts.push(await getRefundAccount(db,account));
   return json({accounts});
