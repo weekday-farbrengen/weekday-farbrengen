@@ -555,7 +555,7 @@ test('creator change requests do not reject Mixed as an invalid format',async()=
 test('admin circle deletion removes dependent join and change requests before deleting the circle',async()=>{
   const statements=[];
   const db={
-    prepare(sql){return{args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return{count:1};if(sql==='SELECT id FROM circles WHERE id=?')return this.args[0]==='circle-1'?{id:'circle-1'}:null;return null}}},
+    prepare(sql){return{sql,args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return{count:1};if(sql==='SELECT id FROM circles WHERE id=?')return this.args[0]==='circle-1'?{id:'circle-1'}:null;return null}}},
     async batch(items){statements.push(...items.map(item=>({sql:item.sql,args:item.args})));return[]}
   };
   const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},ADMIN_TOKEN:'test-admin'};
