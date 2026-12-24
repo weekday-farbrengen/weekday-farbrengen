@@ -66,6 +66,31 @@
   </section>
   <div id="media-library-list" aria-live="polite"></div>
 </div>
+<section id="media-issue-panel" class="record-result">
+  <h3>Report an issue</h3>
+  <p>Send a request directly to the Weekday Farbrengen administrators. Choose the closest category and explain what happened. You can check the status of your requests here.</p>
+  <form id="media-issue-form">
+    <label for="media-issue-category">What is the issue about?</label>
+    <select id="media-issue-category" name="category" required>
+      <option value="">Choose an issue type</option>
+      <option value="account_access">Account access or sign-in</option>
+      <option value="billing_payment">Billing or payment</option>
+      <option value="refund">Refund</option>
+      <option value="uploads_storage">Uploads or storage</option>
+      <option value="livestream_recording">Livestream or recording</option>
+      <option value="playback_download">Playback or download</option>
+      <option value="privacy_security">Privacy or security</option>
+      <option value="technical_problem">Technical problem</option>
+      <option value="other">Other</option>
+    </select>
+    <label for="media-issue-notes">Notes — explain the issue</label>
+    <textarea id="media-issue-notes" name="notes" rows="5" minlength="10" maxlength="4000" required placeholder="Please describe what happened, what you were trying to do, and any error message you saw."></textarea>
+    <button id="media-issue-submit" class="btn" type="submit">Submit issue request</button>
+  </form>
+  <p id="media-issue-status" role="status" aria-live="polite"></p>
+  <h4>Your issue requests</h4>
+  <div id="media-issue-history" aria-live="polite"><p>Sign in to view your requests.</p></div>
+</section>
 <section id="media-billing-panel" class="record-result">
   <h3>Hosted storage subscription</h3>
   <p id="media-billing-current">Checking your hosted-storage subscription…</p>
