@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs } from "../src/media/subscription-archive.js";
+import { activeUploadsRemain, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs } from "../src/media/subscription-archive.js";
 
 const row = { size_bytes: 8_000_000, archive_etag: "verified-etag-123" };
 
@@ -83,6 +83,49 @@ test("resubscription restores the source pointer when its superseded archive obj
   assert.match(completedJob.sql, /completed_at=COALESCE\(completed_at,\?\)/);
 });
 
+
+test("archive work waits for active livestream reservations and unfinished media items", async () => {
+  const queries = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                queries.push({ sql, args });
+                return { count: 1 };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const active = await activeUploadsRemain(env, "account-a", "2026-12-24T03:00:00.000Z");
+  assert.equal(active, true);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0].sql, /FROM live_broadcast_storage_reservations WHERE account_id=\? AND status='active'/);
+  assert.match(queries[0].sql, /FROM media_items WHERE account_id=\? AND status='uploading'/);
+  assert.deepEqual(queries[0].args, [
+    "account-a", "2026-12-24T03:00:00.000Z", "account-a", "account-a"
+  ]);
+});
+
+test("archive work proceeds when no upload or livestream import remains active", async () => {
+  const env = {
+    DB: {
+      prepare() {
+        return {
+          bind() {
+            return { async first() { return { count: 0 }; } };
+          }
+        };
+      }
+    }
+  };
+  assert.equal(await activeUploadsRemain(env, "account-a", "2026-12-24T03:00:00.000Z"), false);
+});
 
 test("completed superseded archive jobs are not selected for repeated cleanup", async () => {
   const queries = [];
