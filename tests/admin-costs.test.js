@@ -51,6 +51,7 @@ test('monthly report includes only recorded actual receipts, refunds and ledger 
  assert.equal(report.activity.successful_hosted_storage_receipts,1);
  assert.ok(DB.queries.some(sql=>sql.includes('provider_occurred_at')));
  assert.ok(DB.queries.some(sql=>sql.includes('provider_succeeded_at')));
+ assert.ok(DB.queries.some(sql=>sql.includes('admin_refund_records')));
  assert.ok(DB.queries.some(sql=>sql.includes("event_type='payment_intent.succeeded' AND status='succeeded'")));
  assert.ok(DB.queries.some(sql=>sql.includes("provider_occurred_at")));
  assert.ok(DB.queries.every(sql=>!sql.includes("status IN ('succeeded','refunded')")));
@@ -71,4 +72,20 @@ test('invalid reporting month is rejected',async()=>{
 test('ledger entry validation rejects invalid categories and future months',async()=>{
  const response=await handleAdminCostRoute({request:new Request('https://example.test/api/admin/costs/entries',{method:'POST'}),env:{DB:database()},json:(data,status)=>Response.json(data,{status}),body:async()=>({period_month:'2099-01',category:'unknown',vendor:'Provider',description:'Invoice',amount_cents:100,entry_kind:'expense'})});
  assert.equal(response.status,400);
+});
+
+
+test('admin refund requires a documented unqualified-dispute reason before any provider action',async()=>{
+ let databaseTouched=false;
+ const DB={prepare(){databaseTouched=true;throw new Error('Database should not be touched for invalid input')}};
+ const response=await handleAdminCostRoute({
+  request:new Request('https://example.test/api/admin/refunds',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}),
+  env:{DB},json:(data,status=200)=>Response.json(data,{status}),body:async()=>({
+   account_id:'account-12345678',payment_reference:'pi_123456789',amount_cents:250,
+   reason:'unqualified_dispute',reason_details:'Too short',idempotency_key:'admin_refund:12345678-1234-1234-1234-123456789012'
+  })
+ });
+ assert.equal(response.status,400);
+ assert.match((await response.json()).error,/at least 20 characters/);
+ assert.equal(databaseTouched,false);
 });
