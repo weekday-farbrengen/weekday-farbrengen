@@ -159,6 +159,7 @@ async function issueOrRetryAdminRefund({db,env,record,now}){
  return {refund_id:refund.refundId,status,amount_cents:refund.amountCents};
 }
 
+
 async function handleAdminRefundRoutes({request,env,json,body}){
  const url=new URL(request.url),path=url.pathname,db=env.DB;
  if(path==='/api/admin/refunds/accounts'&&request.method==='GET'){
@@ -172,9 +173,10 @@ async function handleAdminRefundRoutes({request,env,json,body}){
  if(path==='/api/admin/refunds'&&request.method==='POST'){
   const d=await body(request),accountId=String(d.account_id||''),paymentReference=String(d.payment_reference||'');
   const amount=Number(d.amount_cents),reason=String(d.reason||''),details=String(d.reason_details||'').trim();
-  if(!/^[A-Za-z0-9_-]{8,128}$/.test(accountId)||!/^pi_[A-Za-z0-9_]{8,128}$/.test(paymentReference)||
-     !Number.isSafeInteger(amount)||amount<1||amount>99_999_999||!REFUND_REASONS.has(reason)||
-     details.length<1||details.length>2000){
+  const validAccount=/^[A-Za-z0-9_-]{8,128}$/.test(accountId);
+  const validPayment=/^pi_[A-Za-z0-9_]{8,128}$/.test(paymentReference);
+  if(!validAccount||!validPayment||!Number.isSafeInteger(amount)||amount<1||amount>99_999_999||
+     !REFUND_REASONS.has(reason)||details.length<1||details.length>2000){
    return json({error:'Choose a valid account, payment, refund amount, reason, and supporting notes.'},400);
   }
   if(reason==='unqualified_dispute'&&details.length<20){
@@ -195,46 +197,22 @@ async function handleAdminRefundRoutes({request,env,json,body}){
   if(!payment||payment.payment_status!=='succeeded')return json({error:'This account does not have a successfully paid, refundable payment matching that reference.'},409);
   const alreadyRefunded=await paymentRefundedAmount(db,accountId,paymentReference);
   const remaining=Number(payment.original_amount_cents)-alreadyRefunded;
-  if(amount>remaining||remaining<1)return json({error:'Refund exceeds the remaining refundable balance. Remaining amount: 
- const url=new URL(request.url),path=url.pathname,db=env.DB;
- const refundResponse=await handleAdminRefundRoutes({request,env,json,body});if(refundResponse)return refundResponse;
- if(path==='/api/admin/costs/report'&&request.method==='GET'){
-  try{return json(await getReport(db,url.searchParams.get('month')||currentMonth()))}catch(error){return json({error:error.message||'Could not build cost report.'},400)}
- }
- if(path==='/api/admin/costs/entries'&&request.method==='POST'){
-  const d=await body(request),month=String(d.period_month||''),category=String(d.category||''),vendor=String(d.vendor||'').trim(),description=String(d.description||'').trim(),kind=String(d.entry_kind||'expense'),amount=Number(d.amount_cents);
-  if(!validMonth(month)||month>currentMonth()||!CATEGORIES.has(category)||!['expense','revenue','adjustment'].includes(kind)||!vendor||vendor.length>100||!description||description.length>500||!Number.isSafeInteger(amount)||amount<0||amount>100000000)return json({error:'Check the month, category, vendor, description, and amount. Future months cannot be entered in actuals reporting.'},400);
-  const id=crypto.randomUUID(),created=new Date().toISOString(),evidence=String(d.evidence_ref||'').trim().slice(0,300)||null;
-  await db.prepare('INSERT INTO admin_cost_entries(id,period_month,category,vendor,description,amount_cents,entry_kind,evidence_ref,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,month,category,vendor,description,amount,kind,evidence,created).run();
-  return json({ok:true,id},201);
- }
- if(path.startsWith('/api/admin/costs/entries/')&&request.method==='DELETE'){
-  const id=path.split('/').pop();const result=await db.prepare('DELETE FROM admin_cost_entries WHERE id=?').bind(id).run();if(!result.meta?.changes)return json({error:'Cost entry not found.'},404);return json({ok:true});
- }
- if(path==='/api/admin/costs/confirm'&&request.method==='POST'){
-  const d=await body(request),month=String(d.period_month||''),notes=String(d.notes||'').trim().slice(0,1000),confirmed=d.external_costs_confirmed===true;
-  if(!validMonth(month)||month>currentMonth())return json({error:'Choose a current or past reporting month.'},400);
-  await db.prepare('INSERT INTO admin_cost_month_status(period_month,external_costs_confirmed,confirmed_by,confirmed_at,notes,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(period_month) DO UPDATE SET external_costs_confirmed=excluded.external_costs_confirmed,confirmed_by=excluded.confirmed_by,confirmed_at=excluded.confirmed_at,notes=excluded.notes,updated_at=excluded.updated_at').bind(month,confirmed?1:0,confirmed?'admin':null,confirmed?new Date().toISOString():null,notes,new Date().toISOString()).run();
-  return json({ok:true});
- }
- return null;
-}
-+(Math.max(0,remaining)/100).toFixed(2)+'.'},409);
-  const id=crypto.randomUUID(),now=new Date().toISOString();
+  if(amount>remaining||remaining<1)return json({error:'Refund exceeds the remaining refundable balance.'},409);
+  const id=crypto.randomUUID(),now=new Date().toISOString(),idempotencyKey='admin_refund:'+id;
   await db.prepare(
    "INSERT INTO admin_refund_records(id,stripe_refund_id,idempotency_key,account_id,account_email_snapshot,payment_reference,payment_source,payment_source_id,original_amount_cents,amount_cents,currency,reason,reason_details,admin_actor,status,failure_reason,created_at,updated_at,provider_succeeded_at) "+
    "VALUES(?,NULL,?,?,?,?,?,?,?,?, 'usd',?,?, 'admin','pending',NULL,?,?,NULL)"
-  ).bind(id,'admin_refund:'+id,account.id,account.email_normalized,paymentReference,payment.payment_source,payment.payment_source_id,
+  ).bind(id,idempotencyKey,account.id,account.email_normalized,paymentReference,payment.payment_source,payment.payment_source_id,
     Number(payment.original_amount_cents),amount,reason,details,now,now).run();
   try{
-   const result=await issueOrRetryAdminRefund({db,env,record:{id,idempotency_key:'admin_refund:'+id,payment_reference:paymentReference,amount_cents:amount},now:new Date().toISOString()});
+   const result=await issueOrRetryAdminRefund({db,env,record:{id,idempotency_key:idempotencyKey,payment_reference:paymentReference,amount_cents:amount},now:new Date().toISOString()});
    const updated=await getRefundAccount(db,account);
    return json({ok:true,...result,account:updated},201);
   }catch(error){
-   const status=Number.isInteger(error?.status)&&error.status>=400?'failed':'pending';
+   const requestStatus=Number.isInteger(error?.status)&&error.status>=400?'failed':'pending';
    await db.prepare("UPDATE admin_refund_records SET status=?,failure_reason=?,updated_at=? WHERE id=? AND status='pending'")
-    .bind(status,String(error?.message||'Stripe refund request could not be confirmed.').slice(0,240),new Date().toISOString(),id).run();
-   return json({error:status==='pending'?'Refund result is not yet confirmed. The request is safely recorded and can be retried without creating a duplicate.':'Stripe did not accept the refund request: '+String(error?.message||'Request failed.'),refund_record_id:id,refund_status:status},status==='pending'?202:502);
+    .bind(requestStatus,String(error?.message||'Stripe refund request could not be confirmed.').slice(0,240),new Date().toISOString(),id).run();
+   return json({error:requestStatus==='pending'?'Refund result is not yet confirmed. The request is safely recorded and can be retried without creating a duplicate.':'Stripe did not accept the refund request.',refund_record_id:id,refund_status:requestStatus},requestStatus==='pending'?202:502);
   }
  }
  if(path.startsWith('/api/admin/refunds/')&&path.endsWith('/retry')&&request.method==='POST'){
@@ -257,6 +235,7 @@ async function handleAdminRefundRoutes({request,env,json,body}){
 
 export async function handleAdminCostRoute({request,env,json,body}){
  const url=new URL(request.url),path=url.pathname,db=env.DB;
+ const refundResponse=await handleAdminRefundRoutes({request,env,json,body});if(refundResponse)return refundResponse;
  if(path==='/api/admin/costs/report'&&request.method==='GET'){
   try{return json(await getReport(db,url.searchParams.get('month')||currentMonth()))}catch(error){return json({error:error.message||'Could not build cost report.'},400)}
  }
