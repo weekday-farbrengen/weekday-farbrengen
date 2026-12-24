@@ -31,7 +31,7 @@ function normalizedThinEventType(value) {
   return typeof value === "string" ? value.replace(/^v1\\./, "") : "";
 }
 
-async function retrieveThinStripeEvent({ env, notification, fetchImpl = fetch }) {
+export async function retrieveThinStripeEvent({ env, notification, fetchImpl = fetch }) {
   const apiKey = String(env.STRIPE_SECRET_KEY || "").trim();
   if (!/^sk_(test|live)_[A-Za-z0-9]+$/.test(apiKey)) {
     throw new Error("Stripe API credentials are not configured for thin webhook events.");
@@ -350,7 +350,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
   return { ignored: true };
 }
 
-export async function handleHostedStorageStripeWebhookRoute({ request, env, json, sendEmail, nowMs = Date.now() }) {
+export async function handleHostedStorageStripeWebhookRoute({ request, env, json, sendEmail, fetchImpl = fetch, nowMs = Date.now() }) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/webhooks/stripe/hosted-storage" || request.method !== "POST") return null;
   let secret;
@@ -377,7 +377,7 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
       return json({ error: "Invalid Stripe thin event notification." }, 400);
     }
     try {
-      event = await retrieveThinStripeEvent({ env, notification: event });
+      event = await retrieveThinStripeEvent({ env, notification: event, fetchImpl });
     } catch (error) {
       console.error("Hosted-storage thin event lookup failed", String(error?.code || "stripe_lookup_failed").slice(0, 80));
       return json({ error: "Hosted-storage Stripe event could not yet be retrieved. Stripe should retry." }, 503, { "retry-after": "30" });
