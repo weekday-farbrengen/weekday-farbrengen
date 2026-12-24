@@ -15,7 +15,7 @@ const price = {
 function setup({ activeSubscription = null, graceSubscription = null } = {}) {
   const queries = [];
   const env = {
-    STRIPE_SECRET_KEY: "sk_test_hosted_storage",
+    STRIPE_SECRET_KEY: "sk_test_hostedstorage",
     STRIPE_HOSTED_STORAGE_PRICE_ID: price.id,
     DB: {
       prepare(sql) {
