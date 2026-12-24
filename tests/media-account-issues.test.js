@@ -43,7 +43,7 @@ test("authenticated account can submit an issue with a supported category and re
   let adminNotice="",userEmail="";
   const response=await handleMediaAccountIssueRoute({
     request:new Request("https://example.test/api/media/issues",{method:"POST",headers:{
-      "content-type":"application/json","cookie":"wf_media_session="+"a".repeat(64)
+      "content-type":"application/json","cookie":"__Host-wf_media_session="+"a".repeat(64)
     },body:JSON.stringify({category:"other",notes:"I cannot find the recording I uploaded yesterday."})}),
     env:{DB},json,
     notifyAdmin:async(_env,_type,_title,details)=>{adminNotice=details},
@@ -69,7 +69,7 @@ test("authenticated issue history is scoped to the session account",async()=>{
   }}};
   const response=await handleMediaAccountIssueRoute({
     request:new Request("https://example.test/api/media/issues",{method:"GET",headers:{
-      "cookie":"wf_media_session="+"b".repeat(64)
+      "cookie":"__Host-wf_media_session="+"b".repeat(64)
     }}),
     env:{DB},json
   });
