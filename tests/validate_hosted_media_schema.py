@@ -35,6 +35,36 @@ db.execute(
     ("legacy_request", "acct_b", 2147483648, "Legacy 2 GiB request", "approved", now, now, "admin"),
 )
 db.executescript((root / "migrations/0037_decimal_storage_gigabytes.sql").read_text())
+db.executescript((root / "migrations/0038_hosted_storage_subscriptions.sql").read_text())
+db.executescript((root / "migrations/0039_admin_financial_cost_guard.sql").read_text())
+db.executescript((root / "migrations/0040_admin_cost_entry_audit.sql").read_text())
+db.executescript((root / "migrations/0041_hosted_storage_invoice_event_order.sql").read_text())
+
+# Hosted-storage invoice payment state only advances by Stripe event creation time.
+db.execute(
+    """INSERT INTO media_storage_subscriptions
+       (id,account_id,stripe_price_id,storage_blocks,allocated_bytes,unit_amount_cents,status,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?)""",
+    ("storage_sub_a", "acct_a", "price_test", 1, 2000000000, 76, "active", now, now),
+)
+assert db.execute(
+    "SELECT last_payment_event_created FROM media_storage_subscriptions WHERE id='storage_sub_a'"
+).fetchone()[0] is None
+advanced = db.execute(
+    """UPDATE media_storage_subscriptions SET last_payment_event_created=?
+       WHERE id=? AND (last_payment_event_created IS NULL OR last_payment_event_created<=?)""",
+    (1800000100, "storage_sub_a", 1800000100),
+)
+assert advanced.rowcount == 1
+stale = db.execute(
+    """UPDATE media_storage_subscriptions SET last_payment_event_created=?
+       WHERE id=? AND (last_payment_event_created IS NULL OR last_payment_event_created<=?)""",
+    (1800000099, "storage_sub_a", 1800000099),
+)
+assert stale.rowcount == 0
+assert db.execute(
+    "SELECT last_payment_event_created FROM media_storage_subscriptions WHERE id='storage_sub_a'"
+).fetchone()[0] == 1800000100
 assert db.execute("SELECT bytes FROM media_storage_grants WHERE id='legacy_grant'").fetchone()[0] == 2000000000
 assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='legacy_request'").fetchone()[0] == 2000000000
 
