@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanSupersededArchive, matchesVerifiedArchiveObject } from "../src/media/subscription-archive.js";
+import { cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs } from "../src/media/subscription-archive.js";
 
 const row = { size_bytes: 8_000_000, archive_etag: "verified-etag-123" };
 
@@ -78,9 +78,42 @@ test("resubscription restores the source pointer when its superseded archive obj
     sourceKey, "2026-12-24T03:00:00.000Z", mediaItemId, "account-a"
   ]);
   assert.ok(calls.some(call => call.sql.includes("UPDATE media_archive_objects SET archive_upload_id=NULL")));
-  assert.ok(calls.some(call => call.sql.includes("UPDATE media_archive_jobs SET status='superseded'")));
+  const completedJob = calls.find(call => call.sql.includes("UPDATE media_archive_jobs SET status='superseded'"));
+  assert.ok(completedJob);
+  assert.match(completedJob.sql, /completed_at=COALESCE\(completed_at,\?\)/);
 });
 
+
+test("completed superseded archive jobs are not selected for repeated cleanup", async () => {
+  const queries = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                queries.push({ sql, args, method: "run" });
+                return { meta: { changes: 1 } };
+              },
+              async all() {
+                queries.push({ sql, args, method: "all" });
+                return { results: [] };
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {}
+  };
+  const processed = await processHostedStorageArchiveJobs(env, { nowMs: Date.parse("2026-12-24T03:00:00.000Z") });
+  assert.equal(processed, 0);
+  const selection = queries.find(query => query.method === "all" && query.sql.includes("FROM media_archive_jobs"));
+  assert.ok(selection);
+  assert.match(selection.sql, /status='superseded' AND completed_at IS NULL/);
+  assert.match(selection.sql, /status<>'superseded'/);
+});
 
 test("resubscription cleanup never points to an archive that no longer matches its verified ETag", async () => {
   const sourceKey = "accounts/account-a/items/item-a";
