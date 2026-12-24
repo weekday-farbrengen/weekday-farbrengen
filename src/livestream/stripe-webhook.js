@@ -7,6 +7,13 @@ function safeId(value) {
   return typeof value === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(value);
 }
 
+function stripeEventTimestamp(event, fallback) {
+  const created = Number(event?.created);
+  return Number.isSafeInteger(created) && created > 0
+    ? new Date(created * 1000).toISOString()
+    : fallback;
+}
+
 async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer }) {
   const intent = event?.data?.object;
   const broadcastId = intent?.metadata?.broadcast_id;
@@ -52,11 +59,11 @@ async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer })
   const statements = [
     env.DB.prepare(
       "INSERT OR IGNORE INTO live_broadcast_payment_events " +
-      "(id,broadcast_id,provider,provider_event_id,event_type,payment_reference,amount_cents,status,created_at,processed_at) " +
-      "VALUES (?,?,?,?,?,?,?,?,?,?)"
+      "(id,broadcast_id,provider,provider_event_id,event_type,payment_reference,amount_cents,status,created_at,processed_at,provider_occurred_at) " +
+      "VALUES (?,?,?,?,?,?,?,?,?,?,?)"
     ).bind(
       crypto.randomUUID(), broadcastId, "stripe", event.id, event.type,
-      intent.id, intent.amount, nextStatus, nowIso, nowIso
+      intent.id, intent.amount, nextStatus, nowIso, nowIso, stripeEventTimestamp(event, nowIso)
     ),
     stage === "initial"
       ? env.DB.prepare(
@@ -172,11 +179,11 @@ async function processChargeRefundedEvent({ env, event, nowIso, notifyCustomer, 
   const statements = [
     env.DB.prepare(
       "INSERT OR IGNORE INTO live_broadcast_payment_events " +
-      "(id,broadcast_id,provider,provider_event_id,event_type,payment_reference,amount_cents,status,created_at,processed_at) " +
-      "VALUES (?,?,?,?,?,?,?,?,?,?)"
+      "(id,broadcast_id,provider,provider_event_id,event_type,payment_reference,amount_cents,status,created_at,processed_at,provider_occurred_at) " +
+      "VALUES (?,?,?,?,?,?,?,?,?,?,?)"
     ).bind(
       crypto.randomUUID(), broadcast.id, "stripe", event.id, event.type,
-      paymentIntentId, expectedAmount, "refunded", nowIso, nowIso
+      paymentIntentId, expectedAmount, "refunded", nowIso, nowIso, stripeEventTimestamp(event, nowIso)
     ),
     stage === "initial"
       ? env.DB.prepare(
@@ -245,15 +252,18 @@ async function processRefundLifecycleEvent({ env, event, nowIso }) {
   await env.DB.batch([
     env.DB.prepare(
       "INSERT INTO live_broadcast_refunds " +
-      "(stripe_refund_id,broadcast_id,payment_reference,payment_stage,amount_cents,currency,status,failure_reason,created_at,updated_at) " +
-      "VALUES (?,?,?,?,?,'usd',?,?,?,?) ON CONFLICT(stripe_refund_id) DO UPDATE SET " +
+      "(stripe_refund_id,broadcast_id,payment_reference,payment_stage,amount_cents,currency,status,failure_reason,created_at,updated_at,provider_succeeded_at) " +
+      "VALUES (?,?,?,?,?,'usd',?,?,?,?,?) ON CONFLICT(stripe_refund_id) DO UPDATE SET " +
       "status=CASE WHEN live_broadcast_refunds.status='succeeded' THEN 'succeeded' " +
       "WHEN excluded.status='succeeded' THEN 'succeeded' WHEN excluded.status='failed' THEN 'failed' " +
       "ELSE live_broadcast_refunds.status END," +
       "failure_reason=CASE WHEN excluded.status='failed' AND live_broadcast_refunds.status<>'succeeded' " +
-      "THEN excluded.failure_reason ELSE live_broadcast_refunds.failure_reason END,updated_at=excluded.updated_at"
+      "THEN excluded.failure_reason ELSE live_broadcast_refunds.failure_reason END," +
+      "provider_succeeded_at=CASE WHEN excluded.status='succeeded' THEN COALESCE(live_broadcast_refunds.provider_succeeded_at,excluded.provider_succeeded_at) " +
+      "ELSE live_broadcast_refunds.provider_succeeded_at END,updated_at=excluded.updated_at"
     ).bind(refund.id, broadcast.id, paymentIntentId, stage, expectedAmount, status,
-      String(refund.failure_reason || refund.failure_code || "").slice(0, 240) || null, nowIso, nowIso),
+      String(refund.failure_reason || refund.failure_code || "").slice(0, 240) || null, nowIso, nowIso,
+      status === "succeeded" ? stripeEventTimestamp(event, nowIso) : null),
     ...(status === "succeeded" ? [stage === "initial"
       ? env.DB.prepare(
           "UPDATE live_broadcasts SET initial_payment_status='refunded',updated_at=? " +
