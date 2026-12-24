@@ -123,5 +123,24 @@ test("admin refund records account, reason, payment and confirmed Stripe refund 
   assert.equal(stripeParams.get("metadata[admin_refund_record_id]"),insert.args[0]);
   assert.equal(stripeParams.get("metadata[admin_refund_reason]"),"unqualified_dispute");
   assert.ok(db.calls.some(x=>x.sql.includes("UPDATE admin_refund_records SET stripe_refund_id")));
+  assert.ok(!db.calls.some(x=>x.sql.includes("UPDATE live_broadcasts SET initial_payment_status='refunded'")),
+    "a partial refund must not mark the original livestream payment fully refunded");
+ }finally{globalThis.fetch=originalFetch}
+});
+
+test("a fully refunded livestream payment is marked refunded only after Stripe confirms the full cumulative amount",async()=>{
+ const db=makeDb({totalRefunds:2500});
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(JSON.stringify({
+  id:"re_full_123456789",payment_intent:"pi_1234567890",amount:2500,currency:"usd",status:"succeeded"
+ }),{status:200,headers:{"content-type":"application/json"}});
+ try{
+  const response=await invoke({method:"POST",path:"/api/admin/refunds",db,data:{
+   account_id:account.id,payment_reference:"pi_1234567890",amount_cents:2500,
+   idempotency_key:"admin_refund:123e4567-e89b-42d3-a456-426614174002",
+   reason:"service_issue",reason_details:"The livestream could not be delivered as scheduled; the full charge is being refunded."
+  },env:{STRIPE_SECRET_KEY:"sk_test_123456789"}});
+  assert.equal(response.status,201);
+  assert.ok(db.calls.some(x=>x.sql.includes("UPDATE live_broadcasts SET initial_payment_status='refunded'")));
  }finally{globalThis.fetch=originalFetch}
 });

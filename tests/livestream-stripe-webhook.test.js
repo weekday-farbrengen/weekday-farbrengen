@@ -45,8 +45,15 @@ function setupDb(rowOverrides = {}, batchHook = null) {
         return {
           async first() {
             if (sql.includes("SELECT status FROM live_broadcast_refunds WHERE stripe_refund_id=?")) {
-              const status = refundRows.get(args[0]);
-              return status ? { status } : null;
+              const refund = refundRows.get(args[0]);
+              return refund ? { status: refund.status } : null;
+            }
+            if (sql.includes("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM live_broadcast_refunds")) {
+              const [paymentReference,paymentStage] = args;
+              const refunded = [...refundRows.values()].filter(refund =>
+                refund.paymentReference===paymentReference && refund.paymentStage===paymentStage && refund.status==="succeeded"
+              ).reduce((sum,refund)=>sum+refund.amount,0);
+              return { refunded_cents: refunded };
             }
             if (sql.includes("WHERE b.initial_payment_ref=? OR b.final_payment_ref=?")) {
               return row.initial_payment_ref === args[0] || row.final_payment_ref === args[1] ? row : null;
@@ -55,7 +62,12 @@ function setupDb(rowOverrides = {}, batchHook = null) {
                 sql.includes("SELECT initial_payment_status,final_payment_status FROM live_broadcasts")) return row;
             return null;
           },
-          async run() { runs.push({ sql, args }); return { meta: { changes: 1 } }; },
+          async run() {
+            runs.push({ sql, args });
+            if (sql.includes("SET initial_payment_status='refunded'")) row.initial_payment_status="refunded";
+            if (sql.includes("SET final_payment_status='refunded'")) row.final_payment_status="refunded";
+            return { meta: { changes: 1 } };
+          },
           sql, args
         };
       }};
@@ -63,11 +75,12 @@ function setupDb(rowOverrides = {}, batchHook = null) {
     async batch(statements) {
       batches.push(statements);
       if (statements[0]?.sql?.includes("INSERT INTO live_broadcast_refunds")) {
-        const [refundId,,,,,incomingStatus] = statements[0].args;
+        const [refundId,,paymentReference,paymentStage,amount,incomingStatus] = statements[0].args;
         const prior = refundRows.get(refundId);
-        refundRows.set(refundId, prior === "succeeded" ? "succeeded" :
+        const nextStatus = prior?.status === "succeeded" ? "succeeded" :
           incomingStatus === "succeeded" || incomingStatus === "failed" ? incomingStatus :
-          prior || incomingStatus);
+          prior?.status || incomingStatus;
+        refundRows.set(refundId,{status:nextStatus,amount,paymentReference,paymentStage});
       }
       const update = statements[1];
       if (update?.sql?.includes("SET initial_payment_status='refunded'")) {
@@ -255,21 +268,21 @@ test("late pending and failed refund events cannot downgrade a confirmed refund"
   };
   const succeeded = await send("evt_refund_success_123456", "refund.updated", "succeeded");
   assert.equal((await succeeded.json()).status, "succeeded");
-  assert.equal(refundRows.get(refundId), "succeeded");
+  assert.equal(refundRows.get(refundId).status, "succeeded");
   const queuedBeforeLateEvents = runs.filter(run => run.sql.includes("live_broadcast_email_outbox")).length;
 
   const pending = await send("evt_refund_pending_late_123456", "refund.created", "pending");
   assert.equal((await pending.json()).status, "succeeded");
   const failed = await send("evt_refund_failed_late_123456", "refund.failed", "failed");
   assert.equal((await failed.json()).status, "succeeded");
-  assert.equal(refundRows.get(refundId), "succeeded");
+  assert.equal(refundRows.get(refundId).status, "succeeded");
 
   const laterNotices = runs.filter(run => run.sql.includes("live_broadcast_email_outbox")).slice(queuedBeforeLateEvents);
   assert.ok(laterNotices.every(run => !/refund is in progress|refund needs attention/i.test(run.args[4])));
 });
 
-test("Stripe refund lifecycle ignores partial or unrelated refunds", async () => {
-  const { DB, batches, runs } = setupDb({ initial_payment_status: "succeeded" });
+test("Stripe refund lifecycle records partial refunds without marking the original payment fully refunded", async () => {
+  const { DB, batches, runs, row, refundRows } = setupDb({ initial_payment_status: "succeeded" });
   const payload = {
     id: "evt_partial_refund_123456",
     type: "refund.created",
@@ -281,9 +294,45 @@ test("Stripe refund lifecycle ignores partial or unrelated refunds", async () =>
   const response = await handleStripeWebhookRoute({
     request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
   });
-  assert.equal((await response.json()).ignored, true);
-  assert.equal(batches.length, 0);
-  assert.equal(runs.length, 0);
+  const result = await response.json();
+  assert.equal(result.processed, true);
+  assert.equal(result.amountCents, 100);
+  assert.equal(result.fullyRefunded, false);
+  assert.equal(batches.length, 1);
+  assert.match(batches[0][0].sql, /INSERT INTO live_broadcast_refunds/);
+  assert.equal(batches[0][0].args[4], 100);
+  assert.equal(refundRows.get("re_partial_123456789").status, "pending");
+  assert.equal(row.initial_payment_status, "succeeded");
+  assert.ok(runs.some(run=>run.sql.includes("live_broadcast_email_outbox")&&run.args[5].includes("$1.00")));
+});
+
+test("Stripe refund lifecycle ignores a refund larger than the original payment", async () => {
+  const { DB, batches } = setupDb({ initial_payment_status: "succeeded" });
+  const payload={id:"evt_over_refund_123456",type:"refund.created",data:{object:{
+    id:"re_over_refund_123456",payment_intent:intentId,amount:300,currency:"usd",status:"succeeded"
+  }}};
+  const response=await handleStripeWebhookRoute({request:request(payload),env:{DB,STRIPE_WEBHOOK_SECRET:secret},json,nowMs});
+  assert.equal((await response.json()).ignored,true);
+  assert.equal(batches.length,0);
+});
+
+test("multiple partial Stripe refunds mark the payment refunded only when their successful total reaches the original amount", async () => {
+  const { DB, row, refundRows } = setupDb({ initial_payment_status: "succeeded" });
+  const send = async (id,amount) => {
+    const payload={id:"evt_"+id,type:"refund.updated",data:{object:{
+      id,payment_intent:intentId,amount,currency:"usd",status:"succeeded"
+    }}};
+    return handleStripeWebhookRoute({request:request(payload),env:{DB,STRIPE_WEBHOOK_SECRET:secret},json,nowMs});
+  };
+  const first=await send("re_partial_first_123",100);
+  assert.equal((await first.json()).fullyRefunded,false);
+  assert.equal(row.initial_payment_status,"succeeded");
+  const second=await send("re_partial_second_123",150);
+  const result=await second.json();
+  assert.equal(result.fullyRefunded,true);
+  assert.equal(row.initial_payment_status,"refunded");
+  assert.equal(refundRows.get("re_partial_first_123").status,"succeeded");
+  assert.equal(refundRows.get("re_partial_second_123").status,"succeeded");
 });
 
 test("Stripe charge.refunded webhook marks the original initial payment refunded", async () => {
