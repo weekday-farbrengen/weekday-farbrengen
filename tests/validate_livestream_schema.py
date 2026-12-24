@@ -29,6 +29,7 @@ db.executescript((root / "migrations/0025_livestream_email_outbox.sql").read_tex
 db.executescript((root / "migrations/0026_livestream_refund_lifecycle.sql").read_text())
 db.executescript((root / "migrations/0027_livestream_email_admin_alerts.sql").read_text())
 db.executescript((root / "migrations/0028_livestream_scheduling.sql").read_text())
+db.executescript((root / "migrations/0042_hosted_storage_financial_receipts.sql").read_text())
 db.executescript((root / "migrations/0043_livestream_provider_financial_timestamps.sql").read_text())
 db.executescript((root / "migrations/0044_admin_refund_review_records.sql").read_text())
 
