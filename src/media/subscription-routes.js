@@ -99,21 +99,33 @@ async function loadMonthlyPrice(env, fetchImpl) {
   return { priceId, unitAmountCents: price.unit_amount };
 }
 
-async function quote(env, accountId, nowIso, fetchImpl) {
-  const [current, price, existing] = await Promise.all([
+export async function quote(env, accountId, nowIso, fetchImpl) {
+  const [current, price, existing, graceSubscription] = await Promise.all([
     currentAllocation(env, accountId, nowIso),
     loadMonthlyPrice(env, fetchImpl),
     env.DB.prepare(
       "SELECT id,status,stripe_subscription_id,storage_blocks,allocated_bytes,unit_amount_cents,current_period_end,grace_until," +
       "pending_storage_blocks,pending_allocated_bytes,pending_unit_amount_cents " +
       "FROM media_storage_subscriptions WHERE account_id=? AND status IN " +
-      "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused','cancel_pending') LIMIT 1"
-    ).bind(accountId).first()
+      "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused','cancel_pending') " +
+      "ORDER BY created_at DESC LIMIT 1"
+    ).bind(accountId).first(),
+    env.DB.prepare(
+      "SELECT storage_blocks,allocated_bytes,grace_until FROM media_storage_subscriptions " +
+      "WHERE account_id=? AND status='canceled' AND grace_until>? ORDER BY created_at DESC LIMIT 1"
+    ).bind(accountId, nowIso).first()
   ]);
-  const allocation = existing && ["active","trialing","past_due","unpaid","paused","cancel_pending"].includes(existing.status) &&
+  const activeAllocation = existing && ["active","trialing","past_due","unpaid","paused","cancel_pending"].includes(existing.status) &&
     Number(existing.allocated_bytes) > current.allocatedBytes
     ? { storageBlocks: Number(existing.storage_blocks), allocatedBytes: Number(existing.allocated_bytes) }
     : current;
+  // A canceled paid plan remains within its 90-day grace period. If the
+  // customer resubscribes before archive deletion, preserve the previous
+  // approved allocation so the replacement plan can retain existing media.
+  const allocation = !existing && graceSubscription &&
+    Number(graceSubscription.allocated_bytes) > activeAllocation.allocatedBytes
+    ? { storageBlocks: Number(graceSubscription.storage_blocks), allocatedBytes: Number(graceSubscription.allocated_bytes) }
+    : activeAllocation;
   const amount = calculateHostedStorageAmount({ unitAmountCents: price.unitAmountCents, storageBlocks: allocation.storageBlocks });
   return { ...allocation, ...amount, priceId: price.priceId, consentVersion: HOSTED_STORAGE_CONSENT_VERSION, existingSubscription: existing || null };
 }
