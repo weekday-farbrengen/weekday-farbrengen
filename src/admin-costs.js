@@ -100,6 +100,24 @@ async function refundAccountTotal(db,accountId){
  return Number(row?.total_cents||0);
 }
 
+async function paymentSuccessfullyRefundedAmount(db,accountId,paymentReference){
+ const row=await db.prepare(
+  "SELECT COALESCE(SUM(amount_cents),0) AS total_cents FROM ("+
+  "SELECT COALESCE(stripe_refund_id,'pending:'||record_id) AS refund_key,MAX(amount_cents) AS amount_cents,"+
+  "MAX(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded FROM ("+
+  "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,r.payment_reference,b.account_id "+
+  "FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id "+
+  "UNION ALL "+
+  "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,s.payment_intent_id AS payment_reference,s.account_id "+
+  "FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id "+
+  "UNION ALL "+
+  "SELECT stripe_refund_id,id AS record_id,amount_cents,status,payment_reference,account_id FROM admin_refund_records"+
+  ") WHERE account_id=? AND payment_reference=? GROUP BY COALESCE(stripe_refund_id,'pending:'||record_id)"+
+  ") WHERE succeeded=1"
+ ).bind(accountId,paymentReference).first();
+ return Number(row?.total_cents||0);
+}
+
 async function paymentRefundedAmount(db,accountId,paymentReference){
  const row=await db.prepare(
   "SELECT COALESCE(SUM(amount_cents),0) AS total_cents FROM ("+
@@ -170,6 +188,18 @@ async function issueOrRetryAdminRefund({db,env,record,now}){
  await db.prepare(
   "UPDATE admin_refund_records SET stripe_refund_id=COALESCE(stripe_refund_id,?),status=?,failure_reason=?,updated_at=?,provider_succeeded_at=COALESCE(provider_succeeded_at,?) WHERE id=?"
  ).bind(refund.refundId,status,refund.failureReason,now,succeededAt,record.id).run();
+ if(status==='succeeded'&&record.payment_source!=='hosted_storage'){
+  const total=await paymentSuccessfullyRefundedAmount(db,record.account_id,record.payment_reference);
+  if(total>=Number(record.original_amount_cents)){
+   if(record.payment_source==='livestream_initial'){
+    await db.prepare("UPDATE live_broadcasts SET initial_payment_status='refunded',updated_at=? WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status<>'refunded'")
+     .bind(now,record.payment_source_id,record.account_id,record.payment_reference).run();
+   }else if(record.payment_source==='livestream_final'){
+    await db.prepare("UPDATE live_broadcasts SET final_payment_status='refunded',final_payment_requires_action=0,updated_at=? WHERE id=? AND account_id=? AND final_payment_ref=? AND final_payment_status<>'refunded'")
+     .bind(now,record.payment_source_id,record.account_id,record.payment_reference).run();
+   }
+  }
+ }
  return {refund_id:refund.refundId,status,amount_cents:refund.amountCents};
 }
 
@@ -267,7 +297,7 @@ async function handleAdminRefundRoutes({request,env,json,body}){
    throw error;
   }
   try{
-   const result=await issueOrRetryAdminRefund({db,env,record:{id,idempotency_key:idempotencyKey,payment_reference:paymentReference,amount_cents:amount,reason},now:new Date().toISOString()});
+   const result=await issueOrRetryAdminRefund({db,env,record:{id,idempotency_key:idempotencyKey,payment_reference:paymentReference,amount_cents:amount,reason,account_id:account.id,payment_source:payment.payment_source,payment_source_id:payment.payment_source_id,original_amount_cents:Number(payment.original_amount_cents)},now:new Date().toISOString()});
    const updated=await getRefundAccount(db,account);
    return json({ok:true,...result,account:updated},201);
   }catch(error){
