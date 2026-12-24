@@ -62,11 +62,14 @@ async function recordFailure(env, job, object, code, notifyAdmin) {
   }
 }
 
-async function activeUploadsRemain(env, accountId, nowIso) {
+export async function activeUploadsRemain(env, accountId, nowIso) {
   const row = await env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM media_upload_reservations WHERE account_id=? AND status='active' " +
-    "AND (expires_at>? OR cancel_requested_at IS NOT NULL)"
-  ).bind(accountId, nowIso).first();
+    "SELECT " +
+    "(SELECT COUNT(*) FROM media_upload_reservations WHERE account_id=? AND status='active' " +
+    "AND (expires_at>? OR cancel_requested_at IS NOT NULL)) + " +
+    "(SELECT COUNT(*) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active') + " +
+    "(SELECT COUNT(*) FROM media_items WHERE account_id=? AND status='uploading') AS count"
+  ).bind(accountId, nowIso, accountId, accountId).first();
   return Number(row?.count || 0) > 0;
 }
 
