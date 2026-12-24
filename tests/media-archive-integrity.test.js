@@ -29,6 +29,8 @@ test("resubscription restores the source pointer when its superseded archive obj
     source_object_key: sourceKey,
     archive_object_key: archiveKey,
     archive_upload_id: null,
+    size_bytes: 8000000,
+    source_etag: "source-etag",
     status: "verified",
     current_object_key: archiveKey
   };
