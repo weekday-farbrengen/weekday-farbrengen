@@ -29,6 +29,7 @@ db.executescript((root / "migrations/0025_livestream_email_outbox.sql").read_tex
 db.executescript((root / "migrations/0026_livestream_refund_lifecycle.sql").read_text())
 db.executescript((root / "migrations/0027_livestream_email_admin_alerts.sql").read_text())
 db.executescript((root / "migrations/0028_livestream_scheduling.sql").read_text())
+db.executescript((root / "migrations/0043_livestream_provider_financial_timestamps.sql").read_text())
 
 now = "2026-12-21T12:00:00.000Z"
 for account_id, email in (("acct-a", "a@example.com"), ("acct-b", "b@example.com")):
@@ -236,6 +237,10 @@ outbox_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcast
 assert "admin_alerted_at" in outbox_columns
 scheduled_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcasts)")}
 assert "scheduled_start_at" in scheduled_columns
+payment_event_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcast_payment_events)")}
+refund_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcast_refunds)")}
+assert "provider_occurred_at" in payment_event_columns
+assert "provider_succeeded_at" in refund_columns
 assert db.execute("SELECT scheduled_start_at FROM live_broadcasts WHERE id='broadcast-a'").fetchone() == (None,)
 
 db.execute(
@@ -256,8 +261,8 @@ except sqlite3.IntegrityError:
     pass
 db.execute(
     """INSERT INTO live_broadcast_refunds
-       (stripe_refund_id,broadcast_id,payment_reference,payment_stage,amount_cents,currency,status,created_at,updated_at)
-       VALUES('re_test_123','broadcast-a','pi_test_123','initial',250,'usd','pending',?,?)""",
+       (stripe_refund_id,broadcast_id,payment_reference,payment_stage,amount_cents,currency,status,created_at,updated_at,provider_succeeded_at)
+       VALUES('re_test_123','broadcast-a','pi_test_123','initial',250,'usd','pending',?,?,NULL)""",
     (now, now),
 )
 
