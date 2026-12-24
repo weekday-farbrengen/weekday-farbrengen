@@ -490,7 +490,7 @@ issueForm?.addEventListener("submit",async event=>{
       category:document.getElementById("media-issue-category").value,
       notes:document.getElementById("media-issue-notes").value
     })});
-    issueStatus.textContent="Your issue request was received. The administrators have been notified.";
+    issueStatus.textContent="Your issue request was received and saved. You can check its status here.";
     issueForm.reset();
     await loadAccountIssues();
   }catch(error){
