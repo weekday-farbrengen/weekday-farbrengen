@@ -14,6 +14,77 @@ function webhookSecret(env) {
   return secret;
 }
 
+function stripeEventTimestamp(value) {
+  if (Number.isSafeInteger(value) && value > 0) return value;
+  if (typeof value === "string") {
+    if (/^\\d+$/.test(value)) {
+      const numeric = Number(value);
+      return Number.isSafeInteger(numeric) && numeric > 0 ? numeric : null;
+    }
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed / 1000) : null;
+  }
+  return null;
+}
+
+function normalizedThinEventType(value) {
+  return typeof value === "string" ? value.replace(/^v1\\./, "") : "";
+}
+
+async function retrieveThinStripeEvent({ env, notification, fetchImpl = fetch }) {
+  const apiKey = String(env.STRIPE_SECRET_KEY || "").trim();
+  if (!/^sk_(test|live)_[A-Za-z0-9]+$/.test(apiKey)) {
+    throw new Error("Stripe API credentials are not configured for thin webhook events.");
+  }
+  const stripeGet = async path => {
+    if (typeof path !== "string" || !/^\\/v[12]\\/[A-Za-z0-9_./-]+$/.test(path) || path.includes("..")) {
+      throw new Error("Stripe returned an invalid thin-event resource path.");
+    }
+    const response = await fetchImpl("https://api.stripe.com" + path, {
+      method: "GET",
+      headers: { authorization: "Bearer " + apiKey, accept: "application/json" }
+    });
+    let payload = {};
+    try { payload = await response.json(); } catch {}
+    if (!response.ok) {
+      const code = String(payload?.error?.code || "stripe_event_lookup_failed").slice(0, 64);
+      const error = new Error("Stripe thin-event lookup failed (" + code + ").");
+      error.code = code;
+      error.status = response.status;
+      throw error;
+    }
+    return payload;
+  };
+
+  const eventId = notification.id;
+  const fullEvent = await stripeGet("/v2/core/events/" + encodeURIComponent(eventId));
+  if (fullEvent?.id !== eventId || fullEvent?.object !== "v2.core.event") {
+    throw new Error("Stripe returned a mismatched thin event.");
+  }
+  const type = normalizedThinEventType(fullEvent.type || notification.type);
+  if (!type || type !== normalizedThinEventType(notification.type)) {
+    throw new Error("Stripe returned a mismatched thin-event type.");
+  }
+  const related = fullEvent.related_object || notification.related_object;
+  if (!related || typeof related.id !== "string" || typeof related.url !== "string" ||
+      !/^([A-Za-z0-9_]+)$/.test(related.type || "")) {
+    throw new Error("Stripe thin event is missing its related resource reference.");
+  }
+  const object = await stripeGet(related.url);
+  if (object?.id !== related.id) {
+    throw new Error("Stripe returned a mismatched thin-event resource.");
+  }
+  const created = stripeEventTimestamp(fullEvent.created || notification.created);
+  if (!created) throw new Error("Stripe thin event has an invalid creation timestamp.");
+  return {
+    id: eventId,
+    type,
+    created,
+    livemode: fullEvent.livemode === true,
+    data: { object }
+  };
+}
+
 async function findSubscription(env, stripeSubscriptionId, metadata = {}) {
   const localId = metadata?.hosted_storage_record_id;
   if (typeof localId === "string" && SAFE_ID.test(localId)) {
@@ -297,8 +368,21 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
   if (!valid) return json({ error: "Invalid hosted-storage webhook signature." }, 401);
   let event;
   try { event = JSON.parse(rawBody); } catch { return json({ error: "Invalid webhook JSON." }, 400); }
-  if (typeof event?.id !== "string" || !/^evt_[A-Za-z0-9]+$/.test(event.id) ||
-      typeof event?.type !== "string" || !event?.data?.object) {
+  if (typeof event?.id !== "string" || !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
+      typeof event?.type !== "string") {
+    return json({ error: "Invalid hosted-storage Stripe event." }, 400);
+  }
+  if (event.object === "v2.core.event") {
+    if (!event.related_object || !event.data || typeof event.data !== "object") {
+      return json({ error: "Invalid Stripe thin event notification." }, 400);
+    }
+    try {
+      event = await retrieveThinStripeEvent({ env, notification: event });
+    } catch (error) {
+      console.error("Hosted-storage thin event lookup failed", String(error?.code || "stripe_lookup_failed").slice(0, 80));
+      return json({ error: "Hosted-storage Stripe event could not yet be retrieved. Stripe should retry." }, 503, { "retry-after": "30" });
+    }
+  } else if (!event?.data?.object) {
     return json({ error: "Invalid hosted-storage Stripe event." }, 400);
   }
 
