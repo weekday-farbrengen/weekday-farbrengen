@@ -24,7 +24,7 @@
 
 ## Known external dependencies / owner actions
 
-- **Staging:** use the manual Staging workflow with a dedicated `STAGING_CLOUDFLARE_API_TOKEN`; apply all migrations through 0044 and verify Worker/D1/R2 bindings and exact-origin CORS. Backup/restore drills and live acceptance remain post-soft-launch.
+- **Staging:** prepare the dedicated GitHub `staging` environment secrets, Worker/D1/R2 bindings and exact-origin CORS configuration. Apply migrations through 0044 only through the manual Staging workflow and only with owner authorization. Confirm configuration statically before launch; live feature, upload, backup/restore and browser acceptance checks remain post-soft-launch.
 - **Stripe hosted storage:** create active USD monthly Price exactly $0.76 per 2 GB block; configure `STRIPE_HOSTED_STORAGE_PRICE_ID`, separate `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`, and restricted `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`; subscribe the dedicated webhook to invoice payment, refund lifecycle, customer subscription lifecycle, and checkout completion/expiration events listed in `docs/hosted-storage-subscriptions.md`.
 - **Stripe livestream:** verify intended test account, test-mode credentials, webhook endpoint/signing secret and event subscriptions; test checkout, payment authentication, failures, refunds, duplicate/out-of-order events and retries.
 - **Mux:** project credentials, webhook secret, signing keys and playback.
