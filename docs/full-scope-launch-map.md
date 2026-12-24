@@ -53,12 +53,12 @@ CI green or a successful Worker deployment alone is not READY. When a required s
 
 ## Current snapshot — 2026-12-24
 
-- Current main commit: `98799e77fe61c0af7d31f264a404684149a8ff80` (PR #100). Production deployment run `51498843272` completed successfully; the remote D1 migration step and Worker/assets deployment both succeeded. Main migration files now extend through `0044_admin_refund_review_records.sql`.
+- Current main commit: `51224327488cc6b6d7dd7ec3d6733fc9ef33942f` (PR #101 squash merge). The last confirmed Production deployment is run `51498843272` at prior main commit `98799e77fe61c0af7d31f264a404684149a8ff80`; its remote D1 migration and Worker/assets deployment succeeded through `0044_admin_refund_review_records.sql`. PR #101 adds migration `0045_media_account_issues.sql` to main; post-merge Production deployment and migration status require workflow confirmation.
 - PR #94: successful admin-issued refunds are included in monthly actuals and deduplicated against native webhook refund rows by Stripe refund ID.
 - PR #97: partial livestream refunds are recorded individually; the original payment remains succeeded until successful refunds cumulatively cover the original charge.
 - PR #99: hosted-storage `refund.canceled` events are processed and reconcile the admin refund audit record.
 - PR #100: Stripe-canceled refund outcomes retain an explicit cancellation explanation in the admin audit record.
-- PR #101 is open and ready for review. Its Security, Livestream feature checks, and CodeQL workflows passed. It adds authenticated hosted-media account issue submissions/history, an admin issue queue, and migration `0045_media_account_issues.sql`; it has not been merged or deployed.
+- PR #101 has been squash-merged into main as `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`. It adds authenticated hosted-media account issue submissions/history, an admin issue queue, and migration `0045_media_account_issues.sql`. The feature is in main; its Production deployment/migration remains unconfirmed until the post-merge workflow result is checked.
 - Production hosted uploads remain disabled; hosted-storage billing and YouTube publishing remain gated pending owner/provider setup and release approval.
 - Staging remote migration state and backup/restore readiness remain unverified. The manual Staging workflow exists and is explicitly Staging-scoped; do not run it or apply remote migrations without authorization.
 - No live provider, payment, media, browser/device, email-delivery, or integrated acceptance tests have been performed. All such acceptance testing remains post-soft-launch only.
