@@ -9,6 +9,13 @@ const MAX_VERIFY_FULL_CHUNKS_PER_RUN = 1;
 const VERIFY_CHUNK_BYTES = 32 * 1024 * 1024;
 const ARCHIVE_PREFIX = "archives/hosted-media";
 
+export function matchesVerifiedArchiveObject(row, archiveHead) {
+  return !!archiveHead && Number.isSafeInteger(Number(row?.size_bytes)) &&
+    archiveHead.size === Number(row.size_bytes) &&
+    typeof row?.archive_etag === "string" && row.archive_etag.length > 0 &&
+    archiveHead.etag === row.archive_etag;
+}
+
 function sha256Hex(bytes) {
   return crypto.subtle.digest("SHA-256", bytes).then(digest =>
     Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("")
@@ -435,6 +442,17 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
       ).bind(row.media_item_id, job.account_id).first();
       if (!item) {
         await recordFailure(env, job, row, "media_item_missing_before_active_delete", notifyAdmin);
+        return false;
+      }
+      const verifiedArchive = await env.MEDIA_BUCKET.head(row.archive_object_key);
+      if (!matchesVerifiedArchiveObject(row, verifiedArchive)) {
+        const sourceStillExists = await env.MEDIA_BUCKET.head(row.source_object_key);
+        if (sourceStillExists && item.object_key === row.archive_object_key) {
+          await env.DB.prepare(
+            "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
+          ).bind(row.source_object_key, nowIso, row.media_item_id, job.account_id, row.archive_object_key).run();
+        }
+        await recordFailure(env, job, row, "archive_changed_after_verification", notifyAdmin);
         return false;
       }
       if (item.object_key === row.source_object_key) {
