@@ -537,12 +537,15 @@ test('new circle submissions accept the Mixed format',async()=>{
   const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return {count:1};return null},async run(){return {meta:{changes:1}}}}}};
   const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},TURNSTILE_SECRET:'test-secret'};
   const payload={turnstileToken:'test-token',name:'Test Circle',host_name:'Test Host',email:'host@example.com',neighborhood:'Brooklyn, NY',place_type:'Home',format:'Mixed',public_location:'Church Avenue & Flatbush Avenue',latitude:40.65,longitude:-73.95,timezone:'America/New_York',first_date:'2026-12-21',day:'Monday',time:'19:00',event_type:'series',cadence:'Weekly',audience:'Men'};
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async(url)=>String(url).includes('/turnstile/v0/siteverify')?new Response(JSON.stringify({success:true,hostname:'example.test',action:'public_submit'}),{status:200,headers:{'content-type':'application/json'}}):new Response('{}',{status:200});
   const response=await worker.fetch(new Request('https://example.test/api/circles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),env);
-  assert.equal(response.status,200);
+  globalThis.fetch=originalFetch;
+  assert.equal(response.status,201);
 });
 
 test('creator change requests accept the Mixed format',async()=>{
   const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',first_date:'2026-12-21',day:'Monday',time:'19:00',end_time:null,event_type:'series',end_date:null,cadence:'Weekly',format:'Learning',neighborhood:'Brooklyn',place_type:'Home',address:'',public_location:'Main St & First Ave',latitude:40.65,longitude:-73.95,timezone:'America/New_York',description:'',language:'English'};
   const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer private-test-token'},body:JSON.stringify({changes:{format:'Mixed'}})}),creatorEnv(circle,'private-test-token'));
-  assert.equal(response.status,200);
+  assert.equal(response.status,201);
 });
