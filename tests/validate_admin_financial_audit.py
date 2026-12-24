@@ -47,21 +47,23 @@ refund_db.executescript("""
 CREATE TABLE live_broadcasts(id TEXT PRIMARY KEY, account_id TEXT NOT NULL);
 CREATE TABLE live_broadcast_refunds(
   stripe_refund_id TEXT PRIMARY KEY, broadcast_id TEXT NOT NULL,
-  amount_cents INTEGER NOT NULL, status TEXT NOT NULL, payment_reference TEXT NOT NULL
+  amount_cents INTEGER NOT NULL, status TEXT NOT NULL, payment_reference TEXT NOT NULL,
+  provider_succeeded_at TEXT, updated_at TEXT NOT NULL
 );
 CREATE TABLE media_storage_receipts(
   stripe_invoice_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, payment_intent_id TEXT
 );
 CREATE TABLE media_storage_refunds(
   stripe_refund_id TEXT PRIMARY KEY, stripe_invoice_id TEXT NOT NULL,
-  amount_cents INTEGER NOT NULL, status TEXT NOT NULL
+  amount_cents INTEGER NOT NULL, status TEXT NOT NULL, currency TEXT NOT NULL,
+  status_updated_at TEXT NOT NULL
 );
 """)
 refund_db.executescript(Path("migrations/0044_admin_refund_review_records.sql").read_text(encoding="utf-8"))
 refund_db.execute("INSERT INTO live_broadcasts(id,account_id) VALUES(?,?)", ("broadcast_1","acct_1"))
 refund_db.execute(
-    "INSERT INTO live_broadcast_refunds(stripe_refund_id,broadcast_id,amount_cents,status,payment_reference) VALUES(?,?,?,?,?)",
-    ("re_same","broadcast_1",500,"succeeded","pi_payment_123")
+    "INSERT INTO live_broadcast_refunds(stripe_refund_id,broadcast_id,amount_cents,status,payment_reference,provider_succeeded_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+    ("re_same","broadcast_1",500,"succeeded","pi_payment_123","2026-12-23T12:00:00Z","2026-12-23T12:00:00Z")
 )
 def insert_admin_refund(record_id, refund_id, amount, status):
     refund_db.execute(
