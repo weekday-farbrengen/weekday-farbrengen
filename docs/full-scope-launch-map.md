@@ -47,7 +47,7 @@
 
 ## Definition of READY
 
-Full-scope soft launch is READY only when all 12 workstreams have implementation and acceptance evidence; Staging migrations/backups/provider/device tests pass; Stripe test-mode payment/webhook/refund/retry behavior is proven; Mux and RealtimeKit work together; R2 upload/import/playback/archive recovery is proven; YouTube OAuth/publishing is tested; Resend delivery, Turnstile, admin permissions, privacy, account isolation and calendar correctness pass; Production backup/rollback/monitoring are ready; and no known critical security, privacy, financial, or irreversible-data-loss defect remains.
+Pre-launch setup is READY only when all 12 workstreams are implemented; every required external account is created and configured; provider resources, credentials/secrets, webhooks, OAuth, and code/configuration integrations are in place; Staging and Production infrastructure, migrations, backups, rollback, and monitoring are prepared; automated CI/unit/static checks pass; release controls prevent unverified customer-impacting actions; and no known critical security, privacy, financial, or irreversible-data-loss defect remains. All live provider, browser/device, payment, media, signed-in security, and integrated acceptance testing is mandatory after the soft launch and is tracked in `docs/mandatory-post-soft-launch-issues.md`.
 
 CI green or a successful Worker deployment alone is not READY. When a required step needs owner login, authorization, or a business decision, identify the exact action at that point.
 
