@@ -23,6 +23,23 @@ db.execute(
     ("acct_b", "b@example.com", now, now),
 )
 
+# Upgrade legacy 2 GiB capacity records to the intended decimal 2 GB.
+db.execute(
+    "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at) VALUES(?,?,?,?,?,?)",
+    ("legacy_grant", "acct_b", 2147483648, "Legacy 2 GiB grant", "admin", now),
+)
+db.execute(
+    """INSERT INTO media_storage_requests
+       (id,account_id,requested_bytes,reason,status,created_at,reviewed_at,reviewed_by)
+       VALUES(?,?,?,?,?,?,?,?)""",
+    ("legacy_request", "acct_b", 2147483648, "Legacy 2 GiB request", "approved", now, now, "admin"),
+)
+db.executescript((root / "migrations/0037_decimal_storage_gigabytes.sql").read_text())
+db.executescript((root / "migrations/0038_hosted_storage_subscriptions.sql").read_text())
+db.executescript((root / "migrations/0039_admin_financial_cost_guard.sql").read_text())
+db.executescript((root / "migrations/0040_admin_cost_entry_audit.sql").read_text())
+db.executescript((root / "migrations/0041_hosted_storage_invoice_event_order.sql").read_text())
+
 # Hosted-storage invoice payment state only advances by Stripe event creation time.
 db.execute(
     """INSERT INTO media_storage_subscriptions
@@ -48,23 +65,6 @@ assert stale.rowcount == 0
 assert db.execute(
     "SELECT last_payment_event_created FROM media_storage_subscriptions WHERE id='storage_sub_a'"
 ).fetchone()[0] == 1800000100
-
-# Upgrade legacy 2 GiB capacity records to the intended decimal 2 GB.
-db.execute(
-    "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at) VALUES(?,?,?,?,?,?)",
-    ("legacy_grant", "acct_b", 2147483648, "Legacy 2 GiB grant", "admin", now),
-)
-db.execute(
-    """INSERT INTO media_storage_requests
-       (id,account_id,requested_bytes,reason,status,created_at,reviewed_at,reviewed_by)
-       VALUES(?,?,?,?,?,?,?,?)""",
-    ("legacy_request", "acct_b", 2147483648, "Legacy 2 GiB request", "approved", now, now, "admin"),
-)
-db.executescript((root / "migrations/0037_decimal_storage_gigabytes.sql").read_text())
-db.executescript((root / "migrations/0038_hosted_storage_subscriptions.sql").read_text())
-db.executescript((root / "migrations/0039_admin_financial_cost_guard.sql").read_text())
-db.executescript((root / "migrations/0040_admin_cost_entry_audit.sql").read_text())
-db.executescript((root / "migrations/0041_hosted_storage_invoice_event_order.sql").read_text())
 assert db.execute("SELECT bytes FROM media_storage_grants WHERE id='legacy_grant'").fetchone()[0] == 2000000000
 assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='legacy_request'").fetchone()[0] == 2000000000
 
