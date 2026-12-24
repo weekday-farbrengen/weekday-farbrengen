@@ -103,9 +103,10 @@ async function createUploadIntent({ request, env, json }) {
     "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>?),0)) " +
-    "AND NOT EXISTS(SELECT 1 FROM media_upload_reservations WHERE account_id=? AND idempotency_key=?)"
+    "AND NOT EXISTS(SELECT 1 FROM media_upload_reservations WHERE account_id=? AND idempotency_key=?) " +
+    "AND NOT EXISTS(SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND status IN ('past_due','unpaid','paused','cancel_pending','canceled'))"
   ).bind(itemId, account.id, objectKey, input.displayName, input.contentType, input.sha256, nowIso, nowIso,
-    input.sizeBytes, account.id, account.id, nowIso, account.id, account.id, nowIso, account.id, nowIso, account.id, input.idempotencyKey);
+    input.sizeBytes, account.id, account.id, nowIso, account.id, account.id, nowIso, account.id, nowIso, account.id, input.idempotencyKey, account.id);
   const insertReservation = env.DB.prepare(
     "INSERT INTO media_upload_reservations(id,account_id,media_item_id,idempotency_key,reserved_bytes,status,expires_at,created_at,updated_at) " +
     "SELECT ?,?,?,?,?,'active',?,?,? WHERE changes()=1"
@@ -197,8 +198,9 @@ async function uploadMediaPart({ request, env, json }) {
     const saved = await env.DB.prepare(
       "INSERT INTO media_upload_parts(id,reservation_id,media_item_id,account_id,part_number,size_bytes,sha256,etag,created_at,updated_at) " +
       "SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NULL AND expires_at>?) " +
+      "AND NOT EXISTS(SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND status IN ('past_due','unpaid','paused','cancel_pending','canceled')) " +
       "ON CONFLICT(reservation_id,part_number) DO UPDATE SET size_bytes=excluded.size_bytes,sha256=excluded.sha256,etag=excluded.etag,updated_at=excluded.updated_at"
-    ).bind(crypto.randomUUID(), row.reservation_id, mediaItemId, account.id, partNumber, expectedBytes, digest, uploaded.etag, nowIso, nowIso, row.reservation_id, account.id, nowIso).run();
+    ).bind(crypto.randomUUID(), row.reservation_id, mediaItemId, account.id, partNumber, expectedBytes, digest, uploaded.etag, nowIso, nowIso, row.reservation_id, account.id, nowIso, account.id).run();
     if (!saved?.meta?.changes) return json({ error: "The upload reservation expired before this part could be recorded. Start a new upload." }, 410);
     return json({ ok: true, part: { partNumber, etag: uploaded.etag, sha256: digest }, sizeBytes: expectedBytes });
   } catch (error) {
@@ -265,7 +267,7 @@ async function completeUpload({ request, env, json }) {
     return json({ error: "The uploaded file did not pass verification. It was rejected." }, 422);
   }
   const results = await env.DB.batch([
-    env.DB.prepare("UPDATE media_items SET size_bytes=?,sha256=?,checksum_type='sha256-part-manifest-v1',status='ready',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NULL AND expires_at>?)").bind(object.size, actualChecksum, nowIso, nowIso, mediaItemId, account.id, row.reservation_id, account.id, nowIso),
+    env.DB.prepare("UPDATE media_items SET size_bytes=?,sha256=?,checksum_type='sha256-part-manifest-v1',status='ready',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='uploading' AND EXISTS(SELECT 1 FROM media_upload_reservations WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NULL AND expires_at>?) AND NOT EXISTS(SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND status IN ('past_due','unpaid','paused','cancel_pending','canceled'))").bind(object.size, actualChecksum, nowIso, nowIso, mediaItemId, account.id, row.reservation_id, account.id, nowIso, account.id),
     env.DB.prepare("UPDATE media_upload_reservations SET status='completed',completed_at=?,updated_at=? WHERE id=? AND account_id=? AND status='active' AND cancel_requested_at IS NULL AND expires_at>? AND changes()=1").bind(nowIso, nowIso, row.reservation_id, account.id, nowIso),
     auditStatement(env, { accountId: account.id, actorId: account.id, action: "upload.completed", targetId: mediaItemId, outcome: "success", requestId: request.headers.get("cf-ray") || "", metadata: { bytes: object.size, checksumType: "sha256-part-manifest-v1", sha256: actualChecksum } })
   ]);
