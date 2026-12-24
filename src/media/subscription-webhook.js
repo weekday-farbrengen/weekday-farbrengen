@@ -67,7 +67,7 @@ export async function retrieveThinStripeEvent({ env, notification, fetchImpl = f
   }
   const related = fullEvent.related_object || notification.related_object;
   if (!related || typeof related.id !== "string" || typeof related.url !== "string" ||
-      !/^([A-Za-z0-9_]+)$/.test(related.type || "")) {
+      !/^([A-Za-z0-9_.]+)$/.test(related.type || "")) {
     throw new Error("Stripe thin event is missing its related resource reference.");
   }
   const object = await stripeGet(related.url);
