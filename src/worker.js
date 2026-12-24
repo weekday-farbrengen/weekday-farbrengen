@@ -178,6 +178,16 @@ function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
  const represented=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);
  return new Date(guess+(guess-represented));
 }
+export function isValidLocalDateTime(dateStr,timeStr,tzid='America/New_York'){
+ if(typeof dateStr!=='string'||typeof timeStr!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(timeStr))return false;
+ if(!isValidLocalDateTime(dateStr,time,tzid))return false;
+ try{
+  const instant=localTimeAsDate(dateStr,timeStr,tzid);
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:tzid,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(instant);
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+  return p.year+'-'+p.month+'-'+p.day===dateStr&&p.hour+':'+p.minute===timeStr;
+ }catch{return false}
+}
 async function validDate(dateStr,env,day,time,latitude,longitude,tzid='America/New_York'){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)||!/^\d{2}:\d{2}$/.test(time||''))return false;
  const [y,m,d]=dateStr.split('-').map(Number),date=new Date(Date.UTC(y,m-1,d,12));
