@@ -5,6 +5,17 @@ from pathlib import Path
 db = sqlite3.connect(":memory:")
 db.executescript(Path("migrations/0039_admin_financial_cost_guard.sql").read_text(encoding="utf-8"))
 db.executescript(Path("migrations/0040_admin_cost_entry_audit.sql").read_text(encoding="utf-8"))
+assert db.execute("SELECT COUNT(*) FROM admin_cost_guard_settings").fetchone()[0] == 10
+
+try:
+    db.execute(
+        "INSERT INTO admin_cost_entries(id,period_month,category,vendor,description,amount_cents,entry_kind,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        ("bad-entry", "2026-12", "unknown", "Vendor", "Invalid category", 500, "expense", "2026-12-23T00:00:00.000Z")
+    )
+    raise AssertionError("Invalid financial categories must be rejected")
+except sqlite3.IntegrityError:
+    pass
 
 db.execute(
     "INSERT INTO admin_cost_entries(id,period_month,category,vendor,description,amount_cents,entry_kind,evidence_ref,created_at) "
