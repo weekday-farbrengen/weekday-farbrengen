@@ -38,9 +38,21 @@ async function getReport(db,month){
  const [entriesResult,paymentsResult,refundsResult,storageReceiptsResult,storageRefundsResult,broadcastResult,status]=await Promise.all([
   db.prepare('SELECT id,period_month,category,vendor,description,amount_cents,entry_kind,evidence_ref,created_at FROM admin_cost_entries WHERE period_month=? ORDER BY created_at DESC').bind(month).all(),
   db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS gross_cents,COUNT(DISTINCT payment_reference) AS successful_charges FROM live_broadcast_payment_events WHERE event_type='payment_intent.succeeded' AND status='succeeded' AND COALESCE(provider_occurred_at,processed_at,created_at)>=? AND COALESCE(provider_occurred_at,processed_at,created_at)<?").bind(start,end).first(),
-  db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM live_broadcast_refunds WHERE status='succeeded' AND COALESCE(provider_succeeded_at,updated_at)>=? AND COALESCE(provider_succeeded_at,updated_at)<?").bind(start,end).first(),
+  db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM ("+
+   "SELECT stripe_refund_id,MAX(amount_cents) AS amount_cents,MAX(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded,"+
+   "COALESCE(MAX(CASE WHEN is_native=1 THEN refunded_at END),MAX(refunded_at)) AS refunded_at FROM ("+
+   "SELECT r.stripe_refund_id,r.amount_cents,r.status,COALESCE(r.provider_succeeded_at,r.updated_at) AS refunded_at,1 AS is_native FROM live_broadcast_refunds r "+
+   "UNION ALL SELECT a.stripe_refund_id,a.amount_cents,a.status,COALESCE(a.provider_succeeded_at,a.updated_at) AS refunded_at,0 AS is_native FROM admin_refund_records a WHERE a.payment_source IN ('livestream_initial','livestream_final')"+
+   ") WHERE stripe_refund_id IS NOT NULL GROUP BY stripe_refund_id"+
+   ") WHERE succeeded=1 AND refunded_at>=? AND refunded_at<?").bind(start,end).first(),
   db.prepare("SELECT COALESCE(SUM(amount_paid_cents),0) AS gross_cents,COUNT(*) AS successful_receipts FROM media_storage_receipts WHERE currency='usd' AND paid_at>=? AND paid_at<?").bind(start,end).first(),
-  db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM media_storage_refunds WHERE currency='usd' AND status='succeeded' AND status_updated_at>=? AND status_updated_at<?").bind(start,end).first(),
+  db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM ("+
+   "SELECT stripe_refund_id,MAX(amount_cents) AS amount_cents,MAX(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded,"+
+   "COALESCE(MAX(CASE WHEN is_native=1 THEN refunded_at END),MAX(refunded_at)) AS refunded_at FROM ("+
+   "SELECT r.stripe_refund_id,r.amount_cents,r.status,r.status_updated_at AS refunded_at,1 AS is_native FROM media_storage_refunds r WHERE r.currency='usd' "+
+   "UNION ALL SELECT a.stripe_refund_id,a.amount_cents,a.status,COALESCE(a.provider_succeeded_at,a.updated_at) AS refunded_at,0 AS is_native FROM admin_refund_records a WHERE a.payment_source='hosted_storage' AND a.currency='usd'"+
+   ") WHERE stripe_refund_id IS NOT NULL GROUP BY stripe_refund_id"+
+   ") WHERE succeeded=1 AND refunded_at>=? AND refunded_at<?").bind(start,end).first(),
   db.prepare("SELECT COALESCE(SUM(CASE WHEN started_at IS NOT NULL AND ended_at IS NOT NULL THEN MAX(0,(julianday(ended_at)-julianday(started_at))*1440) ELSE 0 END),0) AS live_minutes,COUNT(*) AS broadcasts,COALESCE(SUM(CASE WHEN recording_choice IN ('private','public') AND recording_import_status='ready' THEN 1 ELSE 0 END),0) AS saved_recordings FROM live_broadcasts WHERE COALESCE(ended_at,created_at)>=? AND COALESCE(ended_at,created_at)<?").bind(start,end).first(),
   db.prepare('SELECT external_costs_confirmed,confirmed_by,confirmed_at,notes FROM admin_cost_month_status WHERE period_month=?').bind(month).first()
  ]);
