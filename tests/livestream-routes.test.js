@@ -180,7 +180,7 @@ function enableCheckout(env) {
   return env;
 }
 
-function setup(overrides = {})
+function setup(overrides = {}) {
   return {
     visibility: "public",
     circleId: "circle-1",
