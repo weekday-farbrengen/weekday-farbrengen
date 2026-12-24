@@ -547,6 +547,7 @@ test('new circle submissions accept the Mixed format',async()=>{
 test('creator change requests do not reject Mixed as an invalid format',async()=>{
   const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',first_date:'2026-12-21',day:'Monday',time:'19:00',end_time:null,event_type:'series',end_date:null,cadence:'Weekly',format:'Learning',neighborhood:'Brooklyn',place_type:'Home',address:'',public_location:'Main St & First Ave',latitude:40.65,longitude:-73.95,timezone:'America/New_York',description:'',language:'English'};
   const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer private-test-token'},body:JSON.stringify({changes:{format:'Mixed'}})}),creatorEnv(circle,'private-test-token'));
+  assert.equal(response.status,201);
   const result=await response.json();
-  assert.ok(!/valid farbrengen format|format and place type/i.test(String(result.error||'')));
+  assert.ok(result.request_id);
 });
