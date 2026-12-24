@@ -1,8 +1,8 @@
 # Weekday Farbrengen — Soft Launch Runbook
 
 **Target:** Thursday night, December 24, 2026 (America/New_York)  
-**Purpose:** Invite a limited first group to use the public community experience and collect real feedback.  
-**Release type:** Controlled soft launch. This is not approval to activate every integrated payment, recording, or streaming feature.
+**Purpose:** Invite a limited first group to use the complete Weekday Farbrengen product and collect real feedback across every workstream.  
+**Release type:** Full-scope controlled soft launch. Community, content, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing are all part of this launch target. No major product area is intentionally deferred. Provider credentials, customer charges, media retention, and irreversible operations still require their safety checks before activation.
 
 ## 1. What the soft launch is for
 
