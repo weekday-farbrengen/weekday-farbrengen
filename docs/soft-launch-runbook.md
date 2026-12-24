@@ -125,7 +125,9 @@ These tests are mandatory immediately after the full-scope soft launch. They are
 7. Verify Day 88 archive copy, Day 89 checksum, Day 90 pointer switch/deletion, restore, and failure alerts using test objects.
 8. Complete Android, iOS Safari, and desktop tests for recording and livestream workflows.
 9. Complete the separate live signed-in regular-account vs admin endpoint test.
-10. After launch, remind the owner to decide the long-term archive-retention policy. Until that decision is made, do not silently delete verified archive copies; preserve them and document the unresolved policy.
+10. Submit account issue requests from separate signed-in accounts, verify category/notes/account ownership, account history isolation, admin queue visibility, status transitions, email notices, and multiple requests per account.
+11. Verify admin-issued full/partial refunds against each supported payment source, unqualified-dispute notes, Stripe webhook reconciliation, duplicate webhook handling, cumulative refund totals (exactly $20 does not flag; more than $20 flags red), and confirm flagged accounts retain normal access.
+12. After launch, remind the owner to decide the long-term archive-retention policy. Until that decision is made, do not silently delete verified archive copies; preserve them and document the unresolved policy.
 
 ## 6. Pause / rollback triggers
 
