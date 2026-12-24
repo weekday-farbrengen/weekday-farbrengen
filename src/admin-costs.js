@@ -149,7 +149,8 @@ async function getRefundAccount(db,account){
 async function issueOrRetryAdminRefund({db,env,record,now}){
  const refund=await refundLivestreamPayment({
   env,paymentIntentId:record.payment_reference,amountCents:Number(record.amount_cents),
-  idempotencyKey:record.idempotency_key
+  idempotencyKey:record.idempotency_key,
+  metadata:{admin_refund_record_id:record.id,admin_refund_reason:record.reason||'admin_review'}
  });
  if(refund.amountCents!==Number(record.amount_cents)||refund.currency!=='usd')throw new Error('Stripe refund amount or currency did not match the recorded admin request.');
  const status=refund.status==='succeeded'?'succeeded':refund.status==='failed'||refund.status==='canceled'?'failed':'pending';
