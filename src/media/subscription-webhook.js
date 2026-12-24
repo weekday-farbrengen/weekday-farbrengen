@@ -146,19 +146,19 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       "SELECT stripe_invoice_id FROM media_storage_receipts WHERE payment_intent_id=?"
     ).bind(paymentIntentId).first();
     if (!receipt) return { retry: true, reason: "storage_receipt_not_found_for_refund" };
-      if (typeof refund.metadata?.admin_refund_record_id === "string") {
+      if (typeof refund.metadata?.admin_refund_record_id === "string" && /^[0-9a-f-]{36}$/i.test(refund.metadata.admin_refund_record_id)) {
       const adminRefundStatus = event.type === "refund.failed" || refund.status === "failed" || refund.status === "canceled"
           ? "failed" : refund.status === "succeeded" ? "succeeded" : "pending";
         await env.DB.prepare(
-          "UPDATE admin_refund_records SET " +
+          "UPDATE admin_refund_records SET stripe_refund_id=COALESCE(stripe_refund_id,?), " +
           "status=CASE WHEN status='succeeded' THEN 'succeeded' WHEN ?='succeeded' THEN 'succeeded' " +
           "WHEN ?='failed' THEN 'failed' ELSE status END," +
           "failure_reason=CASE WHEN ?='failed' AND status<>'succeeded' THEN ? ELSE failure_reason END," +
           "provider_succeeded_at=CASE WHEN ?='succeeded' THEN COALESCE(provider_succeeded_at,?) ELSE provider_succeeded_at END," +
-          "updated_at=? WHERE stripe_refund_id=?"
-        ).bind(adminRefundStatus,adminRefundStatus,adminRefundStatus,
+          "updated_at=? WHERE id=? AND (stripe_refund_id IS NULL OR stripe_refund_id=?)"
+        ).bind(refund.id,adminRefundStatus,adminRefundStatus,adminRefundStatus,
           String(refund.failure_reason || refund.failure_code || "").slice(0,240) || null,
-          adminRefundStatus,adminRefundStatus==="succeeded"?unixIso(eventCreated):null,nowIso,refund.id).run();
+          adminRefundStatus,adminRefundStatus==="succeeded"?unixIso(eventCreated):null,nowIso,refund.metadata.admin_refund_record_id,refund.id).run();
     }
     const status = event.type === "refund.failed" || refund.status === "failed"
       ? "failed"
