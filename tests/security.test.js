@@ -103,7 +103,7 @@ test('creator management token can be sent in Authorization header without URL q
 });
 
 test('creator change requests reject invalid meeting weekdays before queuing',async()=>{
-  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',first_date:'2026-12-21',day:'Monday',time:'19:00',end_time:null,event_type:'one_off',end_date:null,cadence:'Weekly',format:'Learning',neighborhood:'Brooklyn',place_type:'Home',address:'',public_location:'Main St & First Ave',latitude:40.65,longitude:-73.95,timezone:'America/New_York',description:'',language:'English'};
+  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',first_date:'2026-12-21',day:'Monday',time:'19:00',end_time:null,event_type:'series',end_date:null,cadence:'Weekly',format:'Learning',neighborhood:'Brooklyn',place_type:'Home',address:'',public_location:'Main St & First Ave',latitude:40.65,longitude:-73.95,timezone:'America/New_York',description:'',language:'English'};
   const response=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer private-test-token'},body:JSON.stringify({changes:{day:'Funday'}})}),creatorEnv(circle,'private-test-token'));
   assert.equal(response.status,400);
   assert.match((await response.json()).error,/permitted weekday/i);
