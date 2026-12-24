@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { handleAdminCostRoute } from '../src/admin-costs.js';
 
 function database(){
- return {
+ const queries=[];
+ return {queries,
   prepare(sql){
+   queries.push(sql);
    return {bind(...args){this.args=args;return this},async all(){return {results:[]}},async first(){
     if(sql.includes('live_broadcast_payment_events'))return {gross_cents:250,successful_charges:1};
     if(sql.includes('live_broadcast_refunds'))return {refunded_cents:50};
@@ -19,7 +21,8 @@ function database(){
  };
 }
 test('monthly report includes only recorded actual receipts, refunds and ledger costs',async()=>{
- const response=await handleAdminCostRoute({request:new Request('https://example.test/api/admin/costs/report?month=2026-12'),env:{DB:database()},json:data=>Response.json(data),body:async()=>({})});
+ const DB=database();
+ const response=await handleAdminCostRoute({request:new Request('https://example.test/api/admin/costs/report?month=2026-12'),env:{DB},json:data=>Response.json(data),body:async()=>({})});
  const report=await response.json();
  assert.equal(report.report_basis,'actuals_only');
  assert.equal(report.revenue.livestream_cents,200);
@@ -32,6 +35,11 @@ test('monthly report includes only recorded actual receipts, refunds and ledger 
  assert.equal(report.activity.gross_hosted_storage_receipts_cents,76);
  assert.equal(report.activity.hosted_storage_refunds_cents,20);
  assert.equal(report.activity.successful_hosted_storage_receipts,1);
+ assert.ok(DB.queries.some(sql=>sql.includes('provider_occurred_at')));
+ assert.ok(DB.queries.some(sql=>sql.includes('provider_succeeded_at')));
+ assert.ok(DB.queries.some(sql=>sql.includes("event_type='payment_intent.succeeded' AND status='succeeded'")));
+ assert.ok(DB.queries.some(sql=>sql.includes("provider_occurred_at")));
+ assert.ok(DB.queries.every(sql=>!sql.includes("status IN ('succeeded','refunded')")));
  assert.equal('provider_estimate_cents' in report.costs,false);
  assert.equal('stripe_estimate_cents' in report.costs,false);
  assert.equal('livestream_unit_economics' in report,false);

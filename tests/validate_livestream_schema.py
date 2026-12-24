@@ -29,6 +29,7 @@ db.executescript((root / "migrations/0025_livestream_email_outbox.sql").read_tex
 db.executescript((root / "migrations/0026_livestream_refund_lifecycle.sql").read_text())
 db.executescript((root / "migrations/0027_livestream_email_admin_alerts.sql").read_text())
 db.executescript((root / "migrations/0028_livestream_scheduling.sql").read_text())
+db.executescript((root / "migrations/0043_livestream_provider_financial_timestamps.sql").read_text())
 
 now = "2026-12-21T12:00:00.000Z"
 for account_id, email in (("acct-a", "a@example.com"), ("acct-b", "b@example.com")):
@@ -206,9 +207,9 @@ except sqlite3.IntegrityError:
 # Payment event identifiers are idempotent/unique per provider event.
 db.execute(
     """INSERT INTO live_broadcast_payment_events
-       (id,broadcast_id,provider,provider_event_id,event_type,amount_cents,status,created_at)
-       VALUES('event-a','broadcast-a','provider-x','evt-1','payment.succeeded',250,'succeeded',?)""",
-    (now,),
+       (id,broadcast_id,provider,provider_event_id,event_type,amount_cents,status,created_at,provider_occurred_at)
+       VALUES('event-a','broadcast-a','provider-x','evt-1','payment.succeeded',250,'succeeded',?,?)""",
+    (now, "2026-12-20T11:59:00.000Z"),
 )
 try:
     db.execute(
@@ -220,6 +221,9 @@ try:
     raise AssertionError("duplicate provider event unexpectedly accepted")
 except sqlite3.IntegrityError:
     pass
+assert db.execute(
+    "SELECT provider_occurred_at FROM live_broadcast_payment_events WHERE id='event-a'"
+).fetchone()[0] == "2026-12-20T11:59:00.000Z"
 
 # Provider event identifiers may repeat across different providers.
 db.execute(
@@ -236,6 +240,10 @@ outbox_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcast
 assert "admin_alerted_at" in outbox_columns
 scheduled_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcasts)")}
 assert "scheduled_start_at" in scheduled_columns
+payment_event_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcast_payment_events)")}
+refund_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcast_refunds)")}
+assert "provider_occurred_at" in payment_event_columns
+assert "provider_succeeded_at" in refund_columns
 assert db.execute("SELECT scheduled_start_at FROM live_broadcasts WHERE id='broadcast-a'").fetchone() == (None,)
 
 db.execute(
@@ -256,9 +264,18 @@ except sqlite3.IntegrityError:
     pass
 db.execute(
     """INSERT INTO live_broadcast_refunds
-       (stripe_refund_id,broadcast_id,payment_reference,payment_stage,amount_cents,currency,status,created_at,updated_at)
-       VALUES('re_test_123','broadcast-a','pi_test_123','initial',250,'usd','pending',?,?)""",
+       (stripe_refund_id,broadcast_id,payment_reference,payment_stage,amount_cents,currency,status,created_at,updated_at,provider_succeeded_at)
+       VALUES('re_test_123','broadcast-a','pi_test_123','initial',250,'usd','pending',?,?,NULL)""",
     (now, now),
 )
+db.execute(
+    """INSERT INTO live_broadcast_refunds
+       (stripe_refund_id,broadcast_id,payment_reference,payment_stage,amount_cents,currency,status,created_at,updated_at,provider_succeeded_at)
+       VALUES('re_test_124','broadcast-a','pi_test_123','initial',250,'usd','succeeded',?,?,?)""",
+    (now, now, "2026-12-20T11:58:00.000Z"),
+)
+assert db.execute(
+    "SELECT provider_succeeded_at FROM live_broadcast_refunds WHERE stripe_refund_id='re_test_124'"
+).fetchone()[0] == "2026-12-20T11:58:00.000Z"
 
 print("Livestream migration SQLite checks passed.")
