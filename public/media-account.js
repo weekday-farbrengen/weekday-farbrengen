@@ -24,6 +24,7 @@ function showSignedIn(email){
   emailLabel.textContent="Signed in as "+email+".";
   loadLibrary();
   loadBilling();
+  loadAccountIssues();
 }
 async function checkSession(){
   try{
@@ -443,4 +444,56 @@ billingPortal?.addEventListener("click",async()=>{
     location.assign(result.portalUrl);
   }catch(error){billingMessage.textContent=error.message}
   finally{billingPortal.disabled=false}
+});
+
+
+const issueForm=document.getElementById("media-issue-form");
+const issueSubmit=document.getElementById("media-issue-submit");
+const issueStatus=document.getElementById("media-issue-status");
+const issueHistory=document.getElementById("media-issue-history");
+const issueCategoryLabels={
+  account_access:"Account access or sign-in",billing_payment:"Billing or payment",refund:"Refund",
+  uploads_storage:"Uploads or storage",livestream_recording:"Livestream or recording",
+  playback_download:"Playback or download",privacy_security:"Privacy or security",
+  technical_problem:"Technical problem",other:"Other"
+};
+function renderAccountIssues(issues){
+  issueHistory.replaceChildren();
+  if(!issues.length){const empty=document.createElement("p");empty.textContent="You have not submitted an issue request yet.";issueHistory.append(empty);return}
+  for(const issue of issues){
+    const card=document.createElement("article");card.className="record-result";
+    const heading=document.createElement("h4");heading.textContent=issueCategoryLabels[issue.category]||issue.category;card.append(heading);
+    const state=document.createElement("p");state.textContent="Status: "+issue.status.replace("_"," ")+" · Submitted: "+new Date(issue.created_at).toLocaleString();card.append(state);
+    const notes=document.createElement("p");notes.textContent=issue.notes;card.append(notes);
+    const ref=document.createElement("small");ref.textContent="Request ID: "+issue.id;card.append(ref);
+    issueHistory.append(card);
+  }
+}
+async function loadAccountIssues(){
+  if(!issueHistory)return;
+  issueHistory.textContent="Loading your issue requests…";
+  try{
+    const result=await mediaApi("/api/media/issues",{method:"GET",headers:{}});
+    renderAccountIssues(result.issues||[]);
+    const hasPending=(result.issues||[]).some(issue=>["open","in_progress"].includes(issue.status));
+    issueStatus.textContent=hasPending?"You have issue requests awaiting review. You can still submit another request if needed.":"";
+  }catch(error){issueHistory.textContent="Could not load issue requests: "+error.message}
+}
+issueForm?.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!issueForm.reportValidity())return;
+  issueSubmit.disabled=true;
+  issueStatus.textContent="Submitting your issue request…";
+  try{
+    const result=await mediaApi("/api/media/issues",{method:"POST",body:JSON.stringify({
+      category:document.getElementById("media-issue-category").value,
+      notes:document.getElementById("media-issue-notes").value
+    })});
+    issueStatus.textContent="Your issue request was received. The administrators have been notified.";
+    issueForm.reset();
+    await loadAccountIssues();
+  }catch(error){
+    issueStatus.textContent=error.message;
+    await loadAccountIssues();
+  }
 });
