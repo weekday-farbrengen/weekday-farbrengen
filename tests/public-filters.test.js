@@ -23,12 +23,11 @@ test('homepage cadence filter includes one-off circles', () => {
   assert.ok(homeHtml.includes('<option>One-off</option>'));
 });
 
-test('all circle forms and filters expose exactly the seven approved formats', () => {
-  const approved = ['Giving', 'Fire', 'Learning', 'Accountability', 'Gratitude', 'Mission', 'Gentle'];
+test('all circle forms and filters expose the eight available formats including Mixed', () => {
+  const approved = ['Giving', 'Fire', 'Learning', 'Accountability', 'Gratitude', 'Mission', 'Gentle', 'Mixed'];
   for (const html of [homeHtml, createHtml, manageHtml, allHtml]) {
     for (const format of approved) assert.ok(html.includes('<option>' + format + '</option>'));
-    assert.equal((html.match(/<option>(Giving|Fire|Learning|Accountability|Gratitude|Mission|Gentle|Mixed)<\/option>/g) || []).length, 7);
-    assert.ok(!html.includes('<option>Mixed</option>'));
+    assert.equal((html.match(/<option>(Giving|Fire|Learning|Accountability|Gratitude|Mission|Gentle|Mixed)<\/option>/g) || []).length, 8);
   }
 });
 
