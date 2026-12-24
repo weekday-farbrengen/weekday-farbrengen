@@ -336,5 +336,7 @@ except sqlite3.IntegrityError:
 db.execute("DELETE FROM media_accounts WHERE id='acct_a'")
 for table in ("media_items", "media_upload_reservations", "media_upload_parts", "media_public_views", "youtube_user_playlists", "youtube_publications"):
     assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM media_storage_receipts WHERE stripe_invoice_id='in_storage_1' AND account_id IS NULL").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM media_storage_refunds WHERE stripe_refund_id='re_storage_1'").fetchone()[0] == 1
 
 print("Hosted media upload schema checks passed.")
