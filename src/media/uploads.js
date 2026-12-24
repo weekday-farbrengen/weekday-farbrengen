@@ -62,13 +62,29 @@ function auditStatement(env, { accountId, actorId, action, targetId, outcome, re
     .bind(crypto.randomUUID(), accountId, actorId, action, targetId, outcome, requestId, JSON.stringify(metadata).slice(0, 2000), new Date().toISOString());
 }
 
+async function hostedStorageUploadsBlocked(env, accountId) {
+  const billingState = await env.DB.prepare(
+    "SELECT status FROM media_storage_subscriptions WHERE account_id=? ORDER BY created_at DESC LIMIT 1"
+  ).bind(accountId).first();
+  return !!billingState && ["past_due","unpaid","paused","cancel_pending","canceled"].includes(billingState.status);
+}
+
+async function stopUploadForBilling(env, row, nowIso) {
+  const marked = await env.DB.prepare(
+    "UPDATE media_upload_reservations SET cancel_requested_at=COALESCE(cancel_requested_at,?),updated_at=? " +
+    "WHERE id=? AND account_id=? AND status='active'"
+  ).bind(nowIso, nowIso, row.reservation_id, row.account_id).run();
+  if (Number(marked.meta?.changes || 0) === 1) {
+    await cleanupCancelingUpload(env, { ...row, cancel_requested_at: row.cancel_requested_at || nowIso }, nowIso);
+  }
+}
+
 async function createUploadIntent({ request, env, json }) {
   const now = new Date(), nowIso = now.toISOString();
   const account = await authenticatedAccount(request, env, nowIso);
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet. Your account and browser-only recording remain available." }, 503);
-  const billingState = await env.DB.prepare("SELECT status FROM media_storage_subscriptions WHERE account_id=? ORDER BY created_at DESC LIMIT 1").bind(account.id).first();
-  if (billingState && ["past_due","unpaid","paused","cancel_pending","canceled"].includes(billingState.status)) {
+  if (await hostedStorageUploadsBlocked(env, account.id)) {
     return json({ error: "New uploads are paused because hosted-storage billing is not active. Existing recordings remain available to download during the grace period." }, 402);
   }
   const parsed = await readJson(request);
@@ -155,12 +171,16 @@ async function uploadMediaPart({ request, env, json }) {
   const mediaItemId = pathParts[4], partNumber = Number(pathParts[6]);
   if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000) return json({ error: "Invalid upload part number." }, 400);
   const row = await env.DB.prepare(
-    "SELECT i.object_key,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.cancel_requested_at,r.multipart_upload_id " +
+    "SELECT i.id AS media_item_id,i.object_key,r.id AS reservation_id,r.account_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.cancel_requested_at,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
     "WHERE i.id=? AND i.account_id=? AND i.status='uploading'"
   ).bind(mediaItemId, account.id).first();
   if (!row) return json({ error: "Upload not found." }, 404);
   if (row.reservation_status !== "active" || row.cancel_requested_at || row.expires_at <= nowIso || !row.multipart_upload_id) return json({ error: "Upload reservation expired or cancellation has started. Start a new upload only after cleanup is complete." }, 410);
+  if (await hostedStorageUploadsBlocked(env, account.id)) {
+    await stopUploadForBilling(env, row, nowIso);
+    return json({ error: "This upload was stopped because hosted-storage billing is not active. Existing recordings remain available during the grace period." }, 402);
+  }
   const partCount = Math.ceil(row.reserved_bytes / MULTIPART_PART_BYTES);
   if (partNumber > partCount) return json({ error: "Upload part number is outside this file." }, 400);
   const expectedBytes = Math.min(MULTIPART_PART_BYTES, row.reserved_bytes - (partNumber - 1) * MULTIPART_PART_BYTES);
@@ -197,13 +217,17 @@ async function completeUpload({ request, env, json }) {
   const mediaItemId = typeof parsed.data?.mediaItemId === "string" ? parsed.data.mediaItemId : "";
   if (!/^[0-9a-f-]{36}$/i.test(mediaItemId)) return json({ error: "Invalid upload completion request." }, 400);
   const row = await env.DB.prepare(
-    "SELECT i.id,i.object_key,i.content_type,i.sha256,i.size_bytes,i.status AS item_status,r.id AS reservation_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.cancel_requested_at,r.multipart_upload_id " +
+    "SELECT i.id,i.object_key,i.content_type,i.sha256,i.size_bytes,i.status AS item_status,r.id AS reservation_id,r.account_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.cancel_requested_at,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id WHERE i.id=? AND i.account_id=?"
   ).bind(mediaItemId, account.id).first();
   if (!row) return json({ error: "Upload not found." }, 404);
   if (row.item_status === "ready" && row.reservation_status === "completed") return json({ ok: true, mediaItemId, sizeBytes: row.size_bytes, status: "ready", alreadyCompleted: true }, 200);
   if (row.item_status !== "uploading") return json({ error: "This upload cannot be completed in its current state." }, 409);
   if (row.reservation_status !== "active" || row.cancel_requested_at || row.expires_at <= nowIso || !row.multipart_upload_id) return json({ error: "Upload reservation expired or cancellation has started." }, 410);
+  if (await hostedStorageUploadsBlocked(env, account.id)) {
+    await stopUploadForBilling(env, row, nowIso);
+    return json({ error: "This upload was stopped because hosted-storage billing is not active. Existing recordings remain available during the grace period." }, 402);
+  }
   const expectedParts = Math.ceil(row.reserved_bytes / MULTIPART_PART_BYTES);
   const partResult = await env.DB.prepare(
     "SELECT part_number,size_bytes,sha256,etag FROM media_upload_parts WHERE reservation_id=? AND media_item_id=? AND account_id=? ORDER BY part_number ASC"
