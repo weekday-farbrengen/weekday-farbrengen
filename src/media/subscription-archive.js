@@ -36,7 +36,7 @@ async function recordFailure(env, job, object, code, notifyAdmin) {
         if (object.archive_upload_id && !archive) {
           try { await env.MEDIA_BUCKET.resumeMultipartUpload(object.archive_object_key, object.archive_upload_id).abort(); } catch {}
         }
-      } else if (!source && archive && object.status === "verified") {
+      } else if (!source && matchesVerifiedArchiveObject(object, archive) && object.status === "verified") {
         await env.DB.prepare(
           "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
         ).bind(object.archive_object_key, new Date().toISOString(), object.media_item_id, job.account_id, object.source_object_key).run();
@@ -546,7 +546,7 @@ export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
           "UPDATE media_archive_objects SET archive_upload_id=NULL,copy_parts_json=NULL,status=CASE WHEN status='deleted' THEN status ELSE 'failed' END," +
           "last_error_code='superseded_before_active_delete' WHERE id=? AND job_id=?"
         ).bind(row.id, job.id).run();
-      } else if (archive && ["verified","deleted"].includes(row.status)) {
+      } else if (matchesVerifiedArchiveObject(row, archive) && ["verified","deleted"].includes(row.status)) {
         await env.DB.prepare(
           "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
         ).bind(row.archive_object_key, nowIso, row.media_item_id, job.account_id, row.source_object_key).run();
