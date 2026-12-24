@@ -207,16 +207,19 @@ test("public preflight requires an active circle owned by this account", async (
 
 test("payment intent fails closed with 503 before any Stripe call when broadcast providers are unverified", async () => {
   const { env, calls } = makeEnv();
+  let providerCalls = 0;
   const result = await handleLivestreamRoute({
     request: request("/api/livestream/drafts/11111111-1111-4111-8111-111111111111/payment-intent", {
       payload: {}
     }),
-    env, json: jsonResponse
+    env, json: jsonResponse,
+    fetchImpl: async () => { providerCalls++; throw new Error("Stripe must not be called"); }
   });
   const payload = await result.json();
   assert.equal(result.status, 503);
   assert.equal(payload.blockedBy, "broadcast_providers_not_integrated");
   assert.match(payload.error, /no payment will be taken/i);
+  assert.equal(providerCalls, 0);
   assert.equal(calls.some(call => call.sql.includes("INSERT INTO livestream_payment") || call.sql.includes("initial_payment_ref")), false);
 });
 
