@@ -154,10 +154,10 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       "WHEN ?='failed' THEN 'failed' ELSE status END," +
       "failure_reason=CASE WHEN ?='failed' AND status<>'succeeded' THEN ? ELSE failure_reason END," +
       "provider_succeeded_at=CASE WHEN ?='succeeded' THEN COALESCE(provider_succeeded_at,?) ELSE provider_succeeded_at END," +
-      "updated_at=? WHERE stripe_refund_id=?"
+      "updated_at=? WHERE stripe_refund_id=? AND payment_reference=? AND amount_cents=? AND currency='usd'"
     ).bind(adminRefundStatus,adminRefundStatus,adminRefundStatus,
       String(refund.failure_reason || refund.failure_code || "").slice(0,240) || null,
-      adminRefundStatus,adminRefundStatus==="succeeded"?unixIso(eventCreated):null,nowIso,refund.id).run();
+      adminRefundStatus,adminRefundStatus==="succeeded"?unixIso(eventCreated):null,nowIso,refund.id,paymentIntentId,refund.amount).run();
     const status = event.type === "refund.failed" || refund.status === "failed"
       ? "failed"
       : refund.status === "canceled" ? "canceled"
