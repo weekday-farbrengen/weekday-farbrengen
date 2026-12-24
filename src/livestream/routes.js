@@ -25,8 +25,7 @@ function paymentAvailability(env) {
   if (!broadcastProvidersReady(env)) {
     return {
       available: false,
-      blockedBy: paymentAvailability(env).blockedBy,
-      paymentAvailable: paymentAvailability(env).available,
+      blockedBy: "broadcast_providers_not_integrated",
       message: "Paid checkout is not available until the broadcast providers are configured and the RealtimeKit-to-Mux connection is verified. No payment will be taken."
     };
   }
