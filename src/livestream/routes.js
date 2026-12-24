@@ -363,12 +363,10 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       const outstandingBalance = await getOutstandingLivestreamBalance(env, account.id);
       if (outstandingBalance) return json(outstandingBalanceResponse(outstandingBalance), 402);
     }
-    if (!env.MUX_TOKEN_ID || !env.MUX_TOKEN_SECRET ||
-        !env.REALTIMEKIT_ACCOUNT_ID || !env.REALTIMEKIT_APP_ID || !env.REALTIMEKIT_API_TOKEN) {
-      return json({ error: "Livestream provider configuration is incomplete. Your payment is safe; no broadcast has started." }, 503);
-    }
-    if (env.REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED !== "true") {
-      return json({ error: "The RealtimeKit-to-Mux streaming connection has not yet been verified for this app. Your payment is safe; no broadcast has started." }, 503);
+    if (!broadcastProvidersReady(env)) {
+      return json({
+        error: "The RealtimeKit-to-Mux streaming connection has not yet been verified for this app. Your payment is safe; no broadcast has started."
+      }, 503);
     }
 
     if (["ready", "live"].includes(broadcast.status)) {
@@ -790,13 +788,9 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
     const outstandingBalance = await getOutstandingLivestreamBalance(env, account.id);
     if (outstandingBalance) return json(outstandingBalanceResponse(outstandingBalance), 402);
-    if (!/^pk_(test|live)_[A-Za-z0-9]+$/.test(String(env.STRIPE_PUBLISHABLE_KEY || ""))) {
-      return json({ error: "Card payments are not configured yet." }, 503);
-    }
-    if (!env.MUX_TOKEN_ID || !env.MUX_TOKEN_SECRET ||
-        !env.REALTIMEKIT_ACCOUNT_ID || !env.REALTIMEKIT_APP_ID || !env.REALTIMEKIT_API_TOKEN ||
-        env.REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED !== "true") {
-      return json({ error: "Paid checkout is temporarily unavailable because the live broadcast providers are not fully verified. No payment was taken." }, 503);
+    const availability = paymentAvailability(env);
+    if (!availability.available) {
+      return json({ error: availability.message, blockedBy: availability.blockedBy }, 503);
     }
     const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
     if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
