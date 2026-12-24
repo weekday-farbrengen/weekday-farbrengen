@@ -25,7 +25,7 @@
 ## Known external dependencies / owner actions
 
 - **Staging:** prepare the dedicated GitHub `staging` environment secrets, Worker/D1/R2 bindings and exact-origin CORS configuration. Apply migrations through 0044 only through the manual Staging workflow and only with owner authorization. Confirm configuration statically before launch; live feature, upload, backup/restore and browser acceptance checks remain post-soft-launch.
-- **Stripe hosted storage:** create active USD monthly Price exactly $0.76 per 2 GB block; configure `STRIPE_HOSTED_STORAGE_PRICE_ID`, separate `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`, and restricted `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`; subscribe the dedicated webhook to invoice payment, refund lifecycle, customer subscription lifecycle, and checkout completion/expiration events listed in `docs/hosted-storage-subscriptions.md`.
+- **Stripe hosted storage:** Sandbox product/Price, dedicated v2 thin-event destination with all 14 required events, signing secret, and restricted Billing Portal are configured; Staging environment secrets are set. PR #103 is merged/deployed and supports thin-event retrieval. Do not run webhook/payment acceptance before soft launch. Production Live Price/webhook/portal configuration remains a separate gated setup item; never assume Sandbox IDs exist in Live mode.
 - **Stripe livestream:** verify intended test account, test-mode credentials, webhook endpoint/signing secret and event subscriptions; test checkout, payment authentication, failures, refunds, duplicate/out-of-order events and retries.
 - **Mux:** project credentials, webhook secret, signing keys and playback.
 - **RealtimeKit:** app/API credentials and host preset; prove external RTMP reaches Mux before setting `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED`.
@@ -58,8 +58,8 @@ CI green or a successful Worker deployment alone is not READY. When a required s
 - PR #97: partial livestream refunds are recorded individually; the original payment remains succeeded until successful refunds cumulatively cover the original charge.
 - PR #99: hosted-storage `refund.canceled` events are processed and reconcile the admin refund audit record.
 - PR #100: Stripe-canceled refund outcomes retain an explicit cancellation explanation in the admin audit record.
-- PR #101 has been squash-merged into main as `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`. It adds authenticated hosted-media account issue submissions/history, an admin issue queue, and migration `0045_media_account_issues.sql`. The feature is in main; its Production deployment/migration remains unconfirmed until the post-merge workflow result is checked.
-- Production hosted uploads remain disabled; hosted-storage billing and YouTube publishing remain gated pending owner/provider setup and release approval.
+- PR #101 adds authenticated hosted-media account issue submissions/history, an admin issue queue, and migration `0045_media_account_issues.sql`; that migration was applied successfully by the PR #103 Production deployment workflow.
+- Production hosted uploads remain disabled; hosted-storage Sandbox setup is complete and thin-event code is deployed, but billing remains gated pending post-soft-launch acceptance and separate Production Live provider setup. YouTube publishing remains gated pending Google OAuth/channel setup.
 - Staging remote migration state and backup/restore readiness remain unverified. The manual Staging workflow exists and is explicitly Staging-scoped; do not run it or apply remote migrations without authorization.
 - No live provider, payment, media, browser/device, email-delivery, or integrated acceptance tests have been performed. All such acceptance testing remains post-soft-launch only.
 - Archive-retention duration, retrieval/deletion process, and user-facing disclosure remain a mandatory owner decision after launch. Preserve verified archive copies until that decision is made.
