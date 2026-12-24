@@ -88,3 +88,14 @@ test('admin Hachlota editor exposes all four factor scores',()=>{
  for(const field of ['emphasis_score','ripple_score','doability_score','reach_score'])assert.ok(admin.includes(field));
  assert.match(admin,/Not scored/);
 });
+
+
+test('Nigunim page excludes the Nichoach collection and unfinished lyrics placeholder',()=>{
+ const page=readFileSync(new URL('../public/nigunim.html',import.meta.url),'utf8');
+ const script=readFileSync(new URL('../public/nigunim.js',import.meta.url),'utf8');
+ assert.match(page,/Heichal Haneginah – Niggunei Chassidim/);
+ assert.match(page,/Background and sources/);
+ assert.doesNotMatch(page,/Nichoach|172 recordings|Lyrics collection coming soon/);
+ assert.doesNotMatch(script,/nichoachVolumes|Nichoach · Volume/);
+ assert.match(script,/Nigun Hisvaadus/);
+});
