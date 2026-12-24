@@ -38,9 +38,23 @@ async function getReport(db,month){
  const [entriesResult,paymentsResult,refundsResult,storageReceiptsResult,storageRefundsResult,broadcastResult,status]=await Promise.all([
   db.prepare('SELECT id,period_month,category,vendor,description,amount_cents,entry_kind,evidence_ref,created_at FROM admin_cost_entries WHERE period_month=? ORDER BY created_at DESC').bind(month).all(),
   db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS gross_cents,COUNT(DISTINCT payment_reference) AS successful_charges FROM live_broadcast_payment_events WHERE event_type='payment_intent.succeeded' AND status='succeeded' AND COALESCE(provider_occurred_at,processed_at,created_at)>=? AND COALESCE(provider_occurred_at,processed_at,created_at)<?").bind(start,end).first(),
-  db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM live_broadcast_refunds WHERE status='succeeded' AND COALESCE(provider_succeeded_at,updated_at)>=? AND COALESCE(provider_succeeded_at,updated_at)<?").bind(start,end).first(),
+  db.prepare(
+   "SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM ("+
+   "SELECT stripe_refund_id,amount_cents,COALESCE(provider_succeeded_at,updated_at) AS refunded_at FROM live_broadcast_refunds WHERE status='succeeded' "+
+   "UNION ALL SELECT a.stripe_refund_id,a.amount_cents,COALESCE(a.provider_succeeded_at,a.updated_at) AS refunded_at FROM admin_refund_records a "+
+   "WHERE a.status='succeeded' AND a.payment_source IN ('livestream_initial','livestream_final') AND a.stripe_refund_id IS NOT NULL "+
+   "AND NOT EXISTS (SELECT 1 FROM live_broadcast_refunds r WHERE r.stripe_refund_id=a.stripe_refund_id)"+
+   ") WHERE refunded_at>=? AND refunded_at<?"
+  ).bind(start,end).first(),
   db.prepare("SELECT COALESCE(SUM(amount_paid_cents),0) AS gross_cents,COUNT(*) AS successful_receipts FROM media_storage_receipts WHERE currency='usd' AND paid_at>=? AND paid_at<?").bind(start,end).first(),
-  db.prepare("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM media_storage_refunds WHERE currency='usd' AND status='succeeded' AND status_updated_at>=? AND status_updated_at<?").bind(start,end).first(),
+  db.prepare(
+   "SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM ("+
+   "SELECT stripe_refund_id,amount_cents,status_updated_at AS refunded_at FROM media_storage_refunds WHERE currency='usd' AND status='succeeded' "+
+   "UNION ALL SELECT a.stripe_refund_id,a.amount_cents,COALESCE(a.provider_succeeded_at,a.updated_at) AS refunded_at FROM admin_refund_records a "+
+   "WHERE a.status='succeeded' AND a.payment_source='hosted_storage' AND a.stripe_refund_id IS NOT NULL "+
+   "AND NOT EXISTS (SELECT 1 FROM media_storage_refunds r WHERE r.stripe_refund_id=a.stripe_refund_id)"+
+   ") WHERE refunded_at>=? AND refunded_at<?"
+  ).bind(start,end).first(),
   db.prepare("SELECT COALESCE(SUM(CASE WHEN started_at IS NOT NULL AND ended_at IS NOT NULL THEN MAX(0,(julianday(ended_at)-julianday(started_at))*1440) ELSE 0 END),0) AS live_minutes,COUNT(*) AS broadcasts,COALESCE(SUM(CASE WHEN recording_choice IN ('private','public') AND recording_import_status='ready' THEN 1 ELSE 0 END),0) AS saved_recordings FROM live_broadcasts WHERE COALESCE(ended_at,created_at)>=? AND COALESCE(ended_at,created_at)<?").bind(start,end).first(),
   db.prepare('SELECT external_costs_confirmed,confirmed_by,confirmed_at,notes FROM admin_cost_month_status WHERE period_month=?').bind(month).first()
  ]);
