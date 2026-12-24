@@ -2,9 +2,9 @@
 
 Mobile-first platform for organizing small, steady weekday and weeknight farbrengen circles.
 
-The project is preparing for a **controlled community soft launch on December 24, 2026**. The soft launch covers the public circle/community experience. Livestream payments, hosted recording uploads/storage subscriptions, and YouTube publishing remain separate gated features until their provider and browser acceptance tests are complete.
+The project is preparing for a **full-scope controlled soft launch**: circles and scheduling, public content libraries, blog and feedback, browser recording, hosted media and storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing are all part of the launch target. Provider configuration and end-to-end acceptance are required work toward this launch, not a later product phase.
 
-See [the soft-launch runbook](docs/soft-launch-runbook.md) and [the operations/environment inventory](docs/operations-environment-inventory.md).
+See the [full-scope launch map](docs/full-scope-launch-map.md), [soft-launch runbook](docs/soft-launch-runbook.md), and [operations/environment inventory](docs/operations-environment-inventory.md).
 
 ## Stack
 
@@ -62,9 +62,9 @@ Intersection geocoding tries Google first, then TomTom Orbis, HERE, and finally 
 
 The map uses Leaflet/OpenStreetMap tiles. Listings without coordinates remain visible in list views but do not receive a map pin.
 
-## Livestream and hosted media — gated
+## Livestream and hosted media — implementation present, launch verification outstanding
 
-The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete.
+The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete. These features are part of the full-scope launch target and must be configured and verified before public activation.
 
 - Paid livestream checkout and provider start fail closed until required Stripe/Mux/RealtimeKit configuration is present and the RealtimeKit-to-Mux external RTMP behavior has been verified. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
 - Hosted recording uploads and hosted-storage billing remain **disabled in Production**. Do not enable `MEDIA_UPLOADS_ENABLED` or configure live hosted-storage billing without the separate release gates and explicit approval.
@@ -74,4 +74,4 @@ The livestream and hosted-media code has substantial automated coverage, but ext
 
 ## Current release status
 
-A successful CI run or Worker deployment is not proof that live provider integrations, email delivery, browser behavior, or device compatibility have passed. The community soft launch is deliberately separate from full livestream/hosted-media production readiness. Keep the [soft-launch runbook](docs/soft-launch-runbook.md) and [operations inventory](docs/operations-environment-inventory.md) current after each verified change.
+A successful CI run or Worker deployment is not proof that live provider integrations, email delivery, browser behavior, or device compatibility have passed. The full-scope soft launch is not ready until every workstream in the [full-scope launch map](docs/full-scope-launch-map.md) has the required acceptance evidence. Keep the [soft-launch runbook](docs/soft-launch-runbook.md) and [operations inventory](docs/operations-environment-inventory.md) current after each verified change.

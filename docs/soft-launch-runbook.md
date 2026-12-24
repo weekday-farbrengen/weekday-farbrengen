@@ -1,12 +1,14 @@
 # Weekday Farbrengen — Soft Launch Runbook
 
 **Target:** Thursday night, December 24, 2026 (America/New_York)  
-**Purpose:** Invite a limited first group to use the public community experience and collect real feedback.  
-**Release type:** Controlled soft launch. This is not approval to activate every integrated payment, recording, or streaming feature.
+**Purpose:** Invite a limited first group to use the complete Weekday Farbrengen product and collect real feedback across every workstream.  
+**Release type:** Full-scope controlled soft launch. Community, content, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing are all part of this launch target. No major product area is intentionally deferred. Provider credentials, customer charges, media retention, and irreversible operations still require their safety checks before activation.
 
 ## 1. What the soft launch is for
 
-The first launch should validate the core community experience:
+The first launch should validate the complete product scope. Use the [full-scope launch map](full-scope-launch-map.md) as the master checklist. Browser recording, hosted recording/storage subscriptions, livestream scheduling/checkout/broadcast/playback, YouTube publishing, and actuals-only financial reporting are part of this same launch—not a later phase.
+
+The community experience includes:
 
 - Visitors can understand the purpose and find the relevant pages.
 - A circle host can submit a weekday/weeknight circle for admin review.
@@ -18,9 +20,9 @@ The first launch should validate the core community experience:
 
 Do not promise that every feature is fully tested merely because its page is visible.
 
-## 2. Features that stay gated during this soft launch
+## 2. Full-scope launch gates (not deferred features)
 
-The following remain unavailable for public reliance until their own release checks are completed:
+The following are part of this launch. They must be configured and verified before being enabled for users; until then, the launch is not full-scope ready:
 
 - **Hosted recording uploads and hosted-storage subscriptions:** keep Production `MEDIA_UPLOADS_ENABLED` off. Do not accept hosted-storage payments. The approved price remains $0.76 per decimal 2 GB block per month, but the Stripe Price ID, dedicated webhook secret, and restricted Billing Portal configuration are not set up.
 - **Paid livestreaming:** do not take real customer payments or promise a working broadcast until Stripe test-mode payment/webhook flows and Mux + RealtimeKit interoperability have passed in a non-production environment.
@@ -108,9 +110,9 @@ Use real but low-risk test submissions. Avoid entering anyone's exact home addre
 - [ ] Confirm private livestream links are never placed in public listings or referrers.
 - [ ] Report any unexpected access, data exposure, or cross-account visibility immediately and pause the affected feature.
 
-## 5. Livestream and hosted-media testing after the core soft launch
+## 5. Integrated media, payments, and provider acceptance
 
-These are separate test tracks, not implied by a successful community soft launch:
+These tests are required for the full-scope launch. They are not optional or post-launch tracks:
 
 1. Configure and verify Staging D1 migrations and backups.
 2. Configure Stripe test mode and test payment intents, authentication-required flows, duplicate/out-of-order webhooks, refunds, failures, and email notices.
@@ -150,10 +152,10 @@ Update this section after each test session:
 | Calendar/date/time-zone behavior | Not yet performed | |
 | Content suggestions and Blog review | Not yet performed | |
 | Map privacy | Not yet performed | |
-| Android / iOS / desktop | Not yet performed | |
+| Android / iOS / desktop (all launch features) | Not yet performed | |
 | Email delivery | Not yet verified | |
-| Livestream provider E2E | Gated / not verified | |
-| Hosted uploads and billing | Disabled / not verified | |
-| Live signed-in regular-user security test | Deferred until implementation is complete | |
+| Livestream provider E2E | Not yet verified; required for full-scope launch | |
+| Hosted uploads and billing | Disabled / not verified; required for full-scope launch | |
+| Live signed-in regular-user security test | Deferred until implementation is complete; required before full-scope launch | |
 
 **Important:** CI passing proves the automated checks passed. A successful Worker deployment proves the deployment workflow completed. Neither proves the live user experience or third-party providers have passed the tests above.

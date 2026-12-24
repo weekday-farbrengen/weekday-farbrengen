@@ -1,0 +1,59 @@
+# Weekday Farbrengen — Full-Scope Launch Map
+
+**Objective:** one coordinated full-scope controlled soft launch. Every major product area below is in scope; hosted media, subscriptions, livestreaming, financial tools, and YouTube are not being moved to a later phase.
+
+**Production:** https://weekday-farbrengen.farbrengen.workers.dev  
+**Repository:** weekday-farbrengen/weekday-farbrengen
+
+## Workstream map
+
+| # | Workstream | Product scope | What remains to prove |
+|---:|---|---|---|
+| 1 | Community & circles | Why/Structure/Find/Start/About pages; men-only circles, seven formats, Chabad.ai prompt-copy packet generator; public discovery/maps, circle submission/review, creator private management, edits, suspension/cancellation, join requests and host/admin notices | Full submission → approval → edit → join → cancellation lifecycle; privacy of private address and creator link |
+| 2 | Calendar & discovery | Weekly/monthly, one-off, series with optional end date, overnight end times, Motzaei Shabbos toggle, excluded dates, Hebrew calendar, local timezone, English/Hebrew dates, filters and calendar feeds | Live date matrix and timezone/device checks |
+| 3 | Hachlotos, Sources & Resources | Seeded public libraries, linked references, visitor suggestions, admin review and draft conversion | Suggestion → pending queue → draft → edit/publish; only approved content public; Turnstile protection |
+| 4 | Blog, Nigunim, Duch & Contact | Blog moderation; Chabad.org melodies excluding Nichoach; one combined Heichal Haneginah box with one main-site link; Igrot/Ohel duch; contact/feedback | Verify forms, admin queues, embeds and external links |
+| 5 | Browser-only recording | Local audio/video recording, required warning, automatic download, no server storage | Android/iOS Safari/desktop permissions, record/download and failure recovery |
+| 6 | Hosted media library | Accounts, private-by-default library, multipart/resumable uploads, cancellation, checksums, quota, public sharing/view counts, download/delete | Staging R2 CORS and credentials; upload/resume/cancel/download/delete/public view tests; 10 GB file and quota reconciliation |
+| 7 | Hosted storage subscriptions | $0.76/month per decimal 2 GB block; non-paying base 2 GB included; paid plan charges full approved allocation including first 2 GB; 10% gross-margin pricing rule; consent, payment failure/cancel, 90-day grace/archive | Exact Stripe Price, dedicated webhook secret, restricted Billing Portal; checkout/invoice/failure/cancel/retry tests; real R2 archive/checksum/restore/delete drills; archive-retention disclosure |
+| 8 | Livestreaming | Scheduling, Stripe checkout/payment/refunds, RealtimeKit host meeting, Mux ingest/playback, private/public viewing, notifications, scheduler, recording import | Stripe test-mode events; Mux + RealtimeKit real Staging broadcast/shutdown; RTMP confirmation; signed playback; emails; R2 recording import; device tests |
+| 9 | Admin & financial tools | Protected admin portal, durable inbox, moderation/content/circle/media/livestream controls, monthly actuals and reconciliation | Live ordinary-user vs admin access; permissions/queues; actual receipts/expenses; no estimates in actuals totals |
+| 10 | YouTube publishing | Publish eligible public media to official channel with user-specific playlists | Google OAuth, official channel authorization, playlist and permission setup; test publish/privacy/unpublish/retry |
+| 11 | Email, notifications & abuse protection | Resend delivery, durable inbox, host/requester notices, nearby signup/preferences/unsubscribe, Turnstile, rate limiting | Real sender/mailbox delivery, failure/retry/outbox, preferences/unsubscribe |
+| 12 | Operations, security & recovery | Production/Staging separation, D1 migrations/backups, private R2, scheduled jobs, monitoring, rollback, privacy, account isolation, accessibility | Staging restore/deploy, cron, backups, signed-in access boundaries, privacy scan, rollback rehearsal, supported devices |
+
+## Known external dependencies / owner actions
+
+- **Staging:** confirm backup and restore, apply all migrations through 0039, verify Worker/D1/R2 bindings and exact-origin CORS, deploy and test.
+- **Stripe hosted storage:** create active USD monthly Price exactly $0.76 per 2 GB block; configure `STRIPE_HOSTED_STORAGE_PRICE_ID`, separate `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`, and restricted `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`.
+- **Stripe livestream:** verify intended test account, test-mode credentials, webhook endpoint/signing secret and event subscriptions; test checkout, payment authentication, failures, refunds, duplicate/out-of-order events and retries.
+- **Mux:** project credentials, webhook secret, signing keys and playback.
+- **RealtimeKit:** app/API credentials and host preset; prove external RTMP reaches Mux before setting `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED`.
+- **R2:** private Staging bucket, exact-origin CORS, multipart upload and archive/verification/restore.
+- **Resend:** verified sender identity and real recipient delivery; a configured key is not proof of delivery.
+- **Google/YouTube:** OAuth app/client, official channel authorization, playlists, publishing permissions and test lifecycle.
+- **Archive policy:** decide and disclose retention duration and retrieval/deletion process for verified archive copies.
+- **Devices:** Android Chrome, iOS Safari, desktop Chrome/Edge/Safari for the complete product.
+
+## Execution order
+
+1. Close source-level implementation gaps; merge focused fixes with green CI.
+2. Make Staging a real acceptance environment: backup, restore proof, all migrations, isolated test credentials, R2 CORS, deploy.
+3. Run provider tracks in parallel where safe: Stripe hosted-storage and livestream test mode; Mux/RealtimeKit; R2; Resend; Google OAuth/YouTube.
+4. Run integrated end-to-end acceptance across all 12 workstreams and supported devices.
+5. Prepare Production: backup/rollback, exact Production provider configuration, final deploy/migrations, monitoring, and explicit owner approval for customer charges, uploads, broadcasts and YouTube publishing.
+6. Launch the full approved scope together; monitor closely and keep a pause switch for any failing or unsafe workstream.
+7. Fix ordinary usability defects after launch. Security/privacy leaks, incorrect charges, lost media, unsafe deletion/archive behavior, and paid-feature failures are stop-launch issues.
+
+## Definition of READY
+
+Full-scope soft launch is READY only when all 12 workstreams have implementation and acceptance evidence; Staging migrations/backups/provider/device tests pass; Stripe test-mode payment/webhook/refund/retry behavior is proven; Mux and RealtimeKit work together; R2 upload/import/playback/archive recovery is proven; YouTube OAuth/publishing is tested; Resend delivery, Turnstile, admin permissions, privacy, account isolation and calendar correctness pass; Production backup/rollback/monitoring are ready; and no known critical security, privacy, financial, or irreversible-data-loss defect remains.
+
+CI green or a successful Worker deployment alone is not READY. When a required step needs owner login, authorization, or a business decision, identify the exact action at that point.
+
+## Current snapshot — 2026-12-24
+
+- PR #63 is merged at `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97`. It adds Turnstile protection to Hachlota/Source/Resource suggestions; branch Security, CodeQL and Livestream checks passed.
+- Production deployment run `51479943203` completed successfully, including the Worker/assets deploy and configured admin/email secret steps. PR #63 adds no database migration; Production migrations remain through `0039_admin_financial_cost_guard.sql`.
+- Production hosted uploads/billing remain disabled; YouTube publishing remains disabled. These are incomplete launch dependencies, not intentionally deferred product phases.
+- Live provider, device, signed-in security and integrated acceptance tests must be marked complete only with actual evidence in the operations inventory and soft-launch runbook.
