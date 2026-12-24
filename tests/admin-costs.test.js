@@ -8,6 +8,8 @@ function database(){
    return {bind(...args){this.args=args;return this},async all(){return {results:[]}},async first(){
     if(sql.includes('live_broadcast_payment_events'))return {gross_cents:250,successful_charges:1};
     if(sql.includes('live_broadcast_refunds'))return {refunded_cents:50};
+    if(sql.includes('media_storage_receipts'))return {gross_cents:76,successful_receipts:1};
+    if(sql.includes('media_storage_refunds'))return {refunded_cents:20};
     if(sql.includes('FROM live_broadcasts'))return {live_minutes:30,broadcasts:1,saved_recordings:0};
     if(sql.includes('admin_cost_month_status'))return null;
     return null;
@@ -21,10 +23,15 @@ test('monthly report includes only recorded actual receipts, refunds and ledger 
  const report=await response.json();
  assert.equal(report.report_basis,'actuals_only');
  assert.equal(report.revenue.livestream_cents,200);
+ assert.equal(report.revenue.hosted_storage_cents,56);
+ assert.equal(report.revenue.total_cents,256);
  assert.equal(report.costs.actual_cents,0);
- assert.equal(report.net_cents,200);
+ assert.equal(report.net_cents,256);
  assert.equal(report.activity.gross_livestream_receipts_cents,250);
- assert.equal(report.activity.refunds_cents,50);
+ assert.equal(report.activity.refunds_cents,70);
+ assert.equal(report.activity.gross_hosted_storage_receipts_cents,76);
+ assert.equal(report.activity.hosted_storage_refunds_cents,20);
+ assert.equal(report.activity.successful_hosted_storage_receipts,1);
  assert.equal('provider_estimate_cents' in report.costs,false);
  assert.equal('stripe_estimate_cents' in report.costs,false);
  assert.equal('livestream_unit_economics' in report,false);

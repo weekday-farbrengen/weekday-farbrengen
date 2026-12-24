@@ -10,6 +10,7 @@ Hosted-storage billing uses its own D1 records and webhook route. It does not re
 - Hosted-storage subscription state and full allocated quota: `media_storage_subscriptions`.
 - Immutable, amount-specific recurring consent snapshots: `media_storage_billing_consents`.
 - Stripe event idempotency and recoverable processing claims: `media_storage_billing_events`.
+- Actual recurring invoice receipts and individual refund states: `media_storage_receipts` and `media_storage_refunds`; these feed the actuals-only admin financial report.
 - 90-day grace and archive state: `media_archive_jobs` and `media_archive_objects`.
 - Stripe webhook route: `POST /api/webhooks/stripe/hosted-storage`.
 - Account endpoints: `GET /api/media/billing/status`, `GET /api/media/billing/quote`, `POST /api/media/billing/checkout`, `POST /api/media/billing/upgrade`, `POST /api/media/billing/portal`, and `POST /api/media/billing/cancel`.
@@ -32,7 +33,8 @@ Checkout and upgrades are rejected unless `MEDIA_UPLOADS_ENABLED=true` in that e
 ## Webhook and lifecycle safety
 
 - The hosted-storage webhook has its own signing secret, signature verification, event table, unique Stripe event ID, processing claim, stale-claim recovery, and retry behavior.
-- Invoice-paid events activate the subscription and apply any pending storage increase. Failed or action-required invoices pause new uploads.
+- Invoice-paid events activate the subscription, apply any pending storage increase, and record the actual USD amount paid against the Stripe invoice. `refund.created`, `refund.updated`, and `refund.failed` events record individual refund status changes against that invoice; only succeeded refunds reduce actual revenue. Failed or action-required invoices pause new uploads.
+- Configure the dedicated hosted-storage Stripe webhook to send `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `refund.created`, `refund.updated`, `refund.failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `checkout.session.completed`, and `checkout.session.expired`. No live webhook delivery test is performed before soft launch.
 - A canceled subscription creates a 90-day archive job.
 - Day 88 copies hosted objects to the private archive prefix using resumable 32 MiB R2 multipart parts. Copy progress is persisted between scheduled invocations; work is bounded to avoid buffering whole recordings in Worker memory. If copying is still incomplete at Day 90, the job is blocked, the active files are retained, and an administrator is alerted.
 - Day 89 verifies archive copies against the original SHA-256 evidence. For multipart uploads, it re-hashes each archived part and recomputes the stored part-manifest digest. For full-file SHA-256 objects, the Worker uses resumable streaming SHA-256 in bounded 32 MiB chunks, persisting verification state between scheduled invocations.

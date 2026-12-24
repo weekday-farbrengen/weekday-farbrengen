@@ -82,11 +82,12 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
   return { processed: true, subscriptionId: id, status };
 }
 
-export function isStaleHostedStorageInvoiceEvent(lastEventCreated, incomingEventCreated) {
-  return Number(lastEventCreated || 0) > Number(incomingEventCreated || 0);
+export function isStaleHostedStorageInvoiceEvent(lastEventCreated, incomingEventCreated, lastPaymentStatus, incomingEventType) {
+  const previous = Number(lastEventCreated || 0), incoming = Number(incomingEventCreated || 0);
+  return previous > incoming || (previous === incoming && lastPaymentStatus === "paid" && incomingEventType !== "invoice.paid");
 }
 
-async function processEvent({ env, event, nowIso, sendEmail }) {
+export async function processHostedStorageStripeEvent({ env, event, nowIso, sendEmail }) {
   const object = event.data?.object || {};
   if (event.type === "checkout.session.completed") {
     const localId = object.metadata?.hosted_storage_record_id;
@@ -133,6 +134,33 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
     return applySubscriptionObject({ env, subscription: object, nowIso });
   }
 
+  if (["refund.created","refund.updated","refund.failed"].includes(event.type)) {
+    const refund = object;
+    const paymentIntentRef = refund.payment_intent;
+    const paymentIntentId = typeof paymentIntentRef === "string" ? paymentIntentRef : paymentIntentRef?.id;
+    const eventCreated = Number(event.created);
+    if (!/^re_[A-Za-z0-9]+$/.test(refund.id || "") || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId || "") ||
+        refund.currency !== "usd" || !Number.isSafeInteger(refund.amount) || refund.amount < 1 ||
+        !Number.isSafeInteger(eventCreated) || eventCreated <= 0) return { ignored: true };
+    const receipt = await env.DB.prepare(
+      "SELECT stripe_invoice_id FROM media_storage_receipts WHERE payment_intent_id=?"
+    ).bind(paymentIntentId).first();
+    if (!receipt) return { retry: true, reason: "storage_receipt_not_found_for_refund" };
+    const status = event.type === "refund.failed" || refund.status === "failed"
+      ? "failed"
+      : refund.status === "canceled" ? "canceled"
+      : refund.status === "requires_action" ? "requires_action"
+      : refund.status === "succeeded" ? "succeeded" : "pending";
+    const changed = await env.DB.prepare(
+      "INSERT INTO media_storage_refunds(stripe_refund_id,stripe_invoice_id,amount_cents,currency,status,refund_created_at,status_updated_at,last_event_created) " +
+      "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(stripe_refund_id) DO UPDATE SET " +
+      "amount_cents=excluded.amount_cents,status=excluded.status,status_updated_at=excluded.status_updated_at,last_event_created=excluded.last_event_created " +
+      "WHERE media_storage_refunds.last_event_created<excluded.last_event_created OR (media_storage_refunds.last_event_created=excluded.last_event_created AND (media_storage_refunds.status<>'succeeded' AND excluded.status='succeeded' OR media_storage_refunds.status IN ('pending','requires_action') AND excluded.status IN ('failed','canceled')))"
+    ).bind(refund.id, receipt.stripe_invoice_id, refund.amount, "usd", status,
+      unixIso(refund.created) || unixIso(eventCreated), unixIso(eventCreated), eventCreated).run();
+    return { processed: true, refundId: refund.id, status, changed: Number(changed.meta?.changes || 0) === 1 };
+  }
+
   if (event.type === "invoice.paid" || event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") {
     const subscriptionRef = object.subscription || object.parent?.subscription_details?.subscription;
     const subscriptionId = typeof subscriptionRef === "string" ? subscriptionRef : subscriptionRef?.id;
@@ -144,7 +172,7 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
     if (!Number.isSafeInteger(eventCreated) || eventCreated <= 0) {
       return { retry: true, reason: "invoice_event_timestamp_missing" };
     }
-    if (isStaleHostedStorageInvoiceEvent(row.last_payment_event_created, eventCreated)) {
+    if (isStaleHostedStorageInvoiceEvent(row.last_payment_event_created, eventCreated, row.last_payment_status, event.type)) {
       return { ignored: true, stale: true, reason: "older_invoice_event" };
     }
     const paid = event.type === "invoice.paid";
@@ -173,13 +201,25 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
       "pending_consent_id=CASE WHEN ?=1 THEN NULL ELSE pending_consent_id END," +
       "pending_effective_at=CASE WHEN ?=1 THEN NULL ELSE pending_effective_at END," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
-      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled' AND (last_payment_event_created IS NULL OR last_payment_event_created<=?)"
+      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled' AND (last_payment_event_created IS NULL OR last_payment_event_created<? OR (last_payment_event_created=? AND (last_payment_status<>'paid' OR ?='invoice.paid')))"
     ).bind(subscriptionId, row.status === "cancel_pending" ? "cancel_pending" : paid ? "active" : "past_due",
       object.id || null, eventCreated, paid ? "paid" : requiresAction ? "requires_action" : "failed",
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
-      periodStartIso, unixIso(period.end), nowIso, row.id, subscriptionId, eventCreated).run();
+      periodStartIso, unixIso(period.end), nowIso, row.id, subscriptionId, eventCreated, eventCreated, event.type).run();
+    if (paid && /^in_[A-Za-z0-9]+$/.test(object.id || "") &&
+        object.currency === "usd" && Number.isSafeInteger(object.amount_paid) && object.amount_paid > 0) {
+      const paymentIntentRef = object.payment_intent || object.payments?.data?.[0]?.payment?.payment_intent;
+      const paymentIntentId = typeof paymentIntentRef === "string" ? paymentIntentRef : paymentIntentRef?.id;
+      await env.DB.prepare(
+        "INSERT INTO media_storage_receipts(stripe_invoice_id,account_id,payment_intent_id,amount_paid_cents,currency,paid_at,created_at,updated_at) " +
+        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(stripe_invoice_id) DO UPDATE SET " +
+        "account_id=excluded.account_id,payment_intent_id=COALESCE(excluded.payment_intent_id,media_storage_receipts.payment_intent_id)," +
+        "amount_paid_cents=excluded.amount_paid_cents,currency=excluded.currency,paid_at=excluded.paid_at,updated_at=excluded.updated_at"
+      ).bind(object.id, row.account_id, /^pi_[A-Za-z0-9]+$/.test(paymentIntentId || "") ? paymentIntentId : null,
+        object.amount_paid, "usd", unixIso(object.status_transitions?.paid_at) || unixIso(eventCreated) || nowIso, nowIso, nowIso).run();
+    }
     if (paid) {
       await env.DB.prepare(
         "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
@@ -267,7 +307,7 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
   }
 
   try {
-    const result = await processEvent({ env, event, nowIso, sendEmail });
+    const result = await processHostedStorageStripeEvent({ env, event, nowIso, sendEmail });
     if (result.retry) {
       await env.DB.prepare(
         "UPDATE media_storage_billing_events SET processing_status='retry',processing_started_at=NULL,last_error_code=?,processed_at=NULL WHERE stripe_event_id=?"
