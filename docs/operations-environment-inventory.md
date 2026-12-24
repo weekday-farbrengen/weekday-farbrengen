@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-23  
+**Last reconciled:** 2026-12-23 (after PR #53 merge; deployment state verified from PR #52 workflow)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
 
@@ -8,7 +8,7 @@
 
 | Environment | Worker name | Worker URL / custom domain | D1 database | R2 bucket | Hosted uploads flag | Status |
 |---|---|---|---|---|---|---|
-| Production | `weekday-farbrengen` | Not verified in this reconciliation | `weekday-farbrengen-db` (`5202b441-2f62-4473-8cac-35f931192b41`) | `weekday-farbrengen-media` | Not enabled in production `wrangler.jsonc` vars | Worker deployment verified successful 2026-12-23 |
+| Production | `weekday-farbrengen` | `https://weekday-farbrengen.farbrengen.workers.dev` | `weekday-farbrengen-db` (`5202b441-2f62-4473-8cac-35f931192b41`) | `weekday-farbrengen-media` | Not enabled in production `wrangler.jsonc` vars | PR #52 deployment verified successful; PR #53 is test-only and does not require redeployment |
 | Staging | `weekday-farbrengen-staging` | `workers_dev: true`; exact URL not verified | `weekday-farbrengen-staging-db` (`3e27032b-f605-4318-be79-0272de54c19a`) | `weekday-farbrengen-media-test` | `MEDIA_UPLOADS_ENABLED=true` | Configuration verified; live feature tests not performed |
 | Preview | Per-PR preview Worker name/URL not recorded | Not verified | Uses staging D1 `weekday-farbrengen-staging-db` | Uses test bucket `weekday-farbrengen-media-test` | `MEDIA_UPLOADS_ENABLED=true` | Configuration verified; live feature tests not performed |
 
@@ -76,7 +76,7 @@ Approved customer price rule: $0.76 per 2 GB block per month, including the firs
 
 ## 5. D1 migrations and feature state
 
-- Production D1 migration `0038_hosted_storage_subscriptions.sql` was applied by the successful deployment workflow above.
+- Production D1 migrations through `0039_admin_financial_cost_guard.sql` were applied by the successful PR #52 deployment workflow above.
 - Staging D1 migration state is not verified; no Staging migration or live feature test was performed as part of this change.
 - Hosted uploads remain disabled in Production.
 - Stripe hosted-storage billing is not configured or active.
@@ -135,3 +135,17 @@ Not completed by this deployment:
 - Actual Stripe processing fees and Mux, RealtimeKit, R2, Workers, D1, email, taxes, refunds, support and other charges must be entered from actual statements/invoices until verified automatic feeds exist. Missing actual cost categories appear as reconciliation warnings and are excluded from recorded net rather than estimated.
 - Historical-data-based forecasting may be built later as a separate clearly labelled feature; forecast calculations must never feed actuals totals or actuals exports.
 - Month-end confirmation is an admin attestation, not an audit. Production billing and hosted uploads are unaffected and remain gated by existing release requirements.
+
+
+## 10. Soft-launch readiness — December 24, 2026
+
+- Intended soft-launch scope: the public Weekday Farbrengen community experience (circle discovery/submission, approved listings, public content/resources, and feedback). This is a limited soft launch, not certification that every integrated media/payment feature is production-ready.
+- Latest Production Worker URL is verified from deployment logs: `https://weekday-farbrengen.farbrengen.workers.dev`.
+- PR #52 is deployed successfully (workflow run `51468296587`); Production D1 migration `0039_admin_financial_cost_guard.sql` was applied in that deployment.
+- PR #53 is merged at `721c0c703e4d7574258d835964812c785870d9a8`; it adds tests only and was not deployed because it does not change Worker/frontend runtime code.
+- Live unauthenticated request to `GET /api/admin/overview` returned HTTP 401 with `Admin authorization required.`; no admin data was exposed. Automated regression tests also verify an ordinary hosted-media session cookie and the same value presented as a Bearer token both receive HTTP 401. A live signed-in regular-account browser test is deliberately deferred until after implementation, per owner decision.
+- Staging D1 migration state and end-to-end browser/provider verification remain unverified. Do not label these as complete based on CI or Production deployment success.
+- Production hosted uploads and hosted-storage billing remain disabled. Stripe hosted-storage Price ID, webhook secret, and dedicated Billing Portal configuration remain unconfigured. Do not enable either for the soft launch.
+- Mux/RealtimeKit interoperability, real recording import/playback, Stripe test-mode payment/webhook scenarios, mobile device compatibility, R2 archive/restore/delete drills, YouTube publishing, and final archive-retention policy remain unverified or gated. Do not market or depend on these as available until the relevant release gates pass.
+- The actuals-only Admin Financial Cost Guard is deployed; missing actual provider/invoice costs remain flagged rather than estimated.
+- Soft-launch test checklist and pause/rollback criteria: see [`docs/soft-launch-runbook.md`](soft-launch-runbook.md).

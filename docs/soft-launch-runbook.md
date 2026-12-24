@@ -1,0 +1,159 @@
+# Weekday Farbrengen — Soft Launch Runbook
+
+**Target:** Thursday night, December 24, 2026 (America/New_York)  
+**Purpose:** Invite a limited first group to use the public community experience and collect real feedback.  
+**Release type:** Controlled soft launch. This is not approval to activate every integrated payment, recording, or streaming feature.
+
+## 1. What the soft launch is for
+
+The first launch should validate the core community experience:
+
+- Visitors can understand the purpose and find the relevant pages.
+- A circle host can submit a weekday/weeknight circle for admin review.
+- Only approved, active circles appear in public listings and maps.
+- Public location details remain approximate; a private home address must never appear in public responses, cards, maps, calendar exports, or page source.
+- Circle information, date rules, Hebrew-date display, recurring/one-off schedules, filters, and calendar exports behave as intended.
+- Join/contact/notification flows give clear feedback and do not expose private information.
+- Hachlotos, Sources, Resources, Blog, Nigunim, Duch, and Contact pages load and their relevant submissions are routed to the intended review/admin workflow.
+
+Do not promise that every feature is fully tested merely because its page is visible.
+
+## 2. Features that stay gated during this soft launch
+
+The following remain unavailable for public reliance until their own release checks are completed:
+
+- **Hosted recording uploads and hosted-storage subscriptions:** keep Production `MEDIA_UPLOADS_ENABLED` off. Do not accept hosted-storage payments. The approved price remains $0.76 per decimal 2 GB block per month, but the Stripe Price ID, dedicated webhook secret, and restricted Billing Portal configuration are not set up.
+- **Paid livestreaming:** do not take real customer payments or promise a working broadcast until Stripe test-mode payment/webhook flows and Mux + RealtimeKit interoperability have passed in a non-production environment.
+- **Recording import/playback and archive lifecycle:** do not claim this is verified until actual R2 upload/import/playback, checksum, restore, and deletion drills pass.
+- **YouTube publishing:** keep disabled until Google OAuth and the official channel/playlist setup are complete and tested.
+- **Admin access:** never share the Admin token or the hidden admin URL as a substitute for proper authorization. The admin API must continue to reject unauthenticated and ordinary-account requests.
+
+A visible page may be used for non-destructive review, but stop before any payment, upload, provider provisioning, or irreversible action that has not been approved and tested.
+
+## 3. Pre-invitation checks
+
+Complete these before sending the soft-launch link:
+
+- [ ] Open the homepage and each main public page on the Production URL.
+- [ ] Confirm navigation works on a phone-sized screen.
+- [ ] Confirm the public directory and map load without exposing private addresses or unpublished submissions.
+- [ ] Confirm the Create a Circle form explains that submissions require review.
+- [ ] Confirm the admin can access the admin portal through the approved private route and that the API remains protected.
+- [ ] Confirm the Hachlotos, Sources, and Resources libraries contain the expected seeded content.
+- [ ] Confirm suggestions for Hachlotos, Sources, and Resources remain pending for admin review; they must not publish automatically.
+- [ ] Confirm Blog submissions remain pending for admin review.
+- [ ] Confirm Contact/Feedback submissions are received in the admin workflow.
+- [ ] Confirm the public site does not imply that hosted uploads, paid storage, paid livestreams, or YouTube publishing are ready if their external setup/tests remain incomplete.
+- [ ] Confirm a rollback path is available: revert the last release or disable the affected public entry point; do not delete user submissions or media as a rollback shortcut.
+
+## 4. Live soft-launch test matrix
+
+Use real but low-risk test submissions. Avoid entering anyone's exact home address or unnecessary personal details.
+
+### A. Circle lifecycle
+
+- [ ] Submit a test circle with a safe public venue or an approximate public cross-street.
+- [ ] Verify the submission is pending and not publicly visible before approval.
+- [ ] Review and approve it in the admin portal.
+- [ ] Verify the approved circle appears in All Farbrengens and the map.
+- [ ] Verify neighborhood/city, English date, Hebrew date, weekday, local time, cadence, format, and place type are correct.
+- [ ] Verify search and filters work before and after applying filters.
+- [ ] Verify calendar export uses the correct local time zone and omits excluded/invalid dates.
+- [ ] Verify the creator's private management link can request changes or cancellation without exposing private fields.
+- [ ] Verify an edit request does not overwrite fields the host left unchanged.
+- [ ] Verify suspended/canceled circles no longer appear publicly.
+- [ ] Verify no exact private address is present in public API responses, map pins, cards, exports, or HTML.
+
+### B. Scheduling and calendar rules
+
+- [ ] Test a weekly circle and a monthly circle.
+- [ ] Test a one-off circle and a series with an optional end date.
+- [ ] Test an overnight meeting whose end time falls after midnight.
+- [ ] Test Motzaei Shabbos with the setting enabled and disabled.
+- [ ] Test an excluded date and at least one Hebrew-calendar blocked date.
+- [ ] Check that the next English and Hebrew dates match the circle's local time zone.
+- [ ] If a calendar or date result is uncertain, do not publish the affected circle until corrected.
+
+### C. Join requests, notices, and email
+
+- [ ] Submit a join request to an approved circle and verify the host/admin workflow receives it.
+- [ ] Confirm private requester details are not exposed publicly.
+- [ ] Test nearby-circle notification signup and self-service unsubscribe/preferences.
+- [ ] Confirm admin inbox notices are created.
+- [ ] Verify actual email delivery separately; a configured Resend secret alone is not proof of delivery. If delivery fails, keep the durable admin inbox as the source of truth and record the issue.
+
+### D. Community content and feedback
+
+- [ ] Submit a Hachlota suggestion; verify it is pending review.
+- [ ] Submit a Source suggestion; verify it is pending review.
+- [ ] Submit a Resource suggestion; verify it is pending review.
+- [ ] Submit a Blog article; verify it is pending review and not public.
+- [ ] Submit Contact/Feedback; verify it reaches the admin workflow.
+- [ ] Verify the public libraries display approved content only.
+- [ ] Review Nigunim links/embeds and the Duch page without assuming third-party sites will always be available.
+
+### E. Devices and accessibility
+
+- [ ] Android Chrome: homepage, directory, map, forms, and circle detail.
+- [ ] iPhone/iOS Safari: same critical paths.
+- [ ] Desktop Chrome/Edge/Safari: same critical paths.
+- [ ] Check keyboard focus, labels, readable errors, and mobile form layout.
+- [ ] Record browser/device, page, exact action, expected result, actual result, and a screenshot only when it contains no private information.
+
+### F. Security and privacy
+
+- [ ] Confirm unauthenticated `GET /api/admin/overview` returns HTTP 401.
+- [ ] Confirm an ordinary signed-in account cannot use admin endpoints. Automated tests now cover the ordinary media-session cookie and Bearer-token forms; the separate live browser test is intentionally deferred until implementation is complete.
+- [ ] Confirm public pages never expose Admin tokens, session tokens, private home addresses, private circle-management links, or private livestream tokens.
+- [ ] Confirm private livestream links are never placed in public listings or referrers.
+- [ ] Report any unexpected access, data exposure, or cross-account visibility immediately and pause the affected feature.
+
+## 5. Livestream and hosted-media testing after the core soft launch
+
+These are separate test tracks, not implied by a successful community soft launch:
+
+1. Configure and verify Staging D1 migrations and backups.
+2. Configure Stripe test mode and test payment intents, authentication-required flows, duplicate/out-of-order webhooks, refunds, failures, and email notices.
+3. Verify Mux and RealtimeKit together, including host join, reconnect, start/stop, provider shutdown, and playback.
+4. Verify recording import into the private R2 bucket, file size, SHA-256, visibility, download, and cleanup.
+5. Verify multipart uploads, quota reservations, cancellation/retry, and the 10 GB per-file cap against real R2/browser behavior.
+6. Verify subscription checkout, recurring invoice, payment failure, cancellation, consent, restricted Billing Portal, and webhook retry in Stripe test mode.
+7. Verify Day 88 archive copy, Day 89 checksum, Day 90 pointer switch/deletion, restore, and failure alerts using test objects.
+8. Complete Android, iOS Safari, and desktop tests for recording and livestream workflows.
+9. Complete the separate live signed-in regular-account vs admin endpoint test.
+10. Decide the final archive-retention policy and obtain explicit approval before enabling Production hosted uploads or billing.
+
+## 6. Pause / rollback triggers
+
+Pause invitations or disable the affected feature if any of the following occurs:
+
+- An unpublished circle, private address, private link, or private account detail becomes public.
+- A non-admin account can access admin data or actions.
+- A submission is lost, silently published, or assigned to the wrong review queue.
+- A payment is attempted unexpectedly, duplicated, or cannot be reconciled.
+- A recording upload, quota reservation, or archive operation could overwrite or delete user data.
+- A calendar/time-zone error materially changes the advertised meeting date or time.
+- The site is unavailable or a critical form cannot be submitted.
+
+Preserve evidence without copying secrets or private user data into GitHub issues or chat. Record the affected route, approximate time, environment, and safe error details.
+
+## 7. Launch status record
+
+Update this section after each test session:
+
+| Area | Status | Notes / evidence |
+|---|---|---|
+| Production public-page smoke test | Not yet performed | |
+| Circle submit → review → publish | Not yet performed | |
+| Creator management and cancellation | Not yet performed | |
+| Join requests and notifications | Not yet performed | |
+| Calendar/date/time-zone behavior | Not yet performed | |
+| Content suggestions and Blog review | Not yet performed | |
+| Map privacy | Not yet performed | |
+| Android / iOS / desktop | Not yet performed | |
+| Email delivery | Not yet verified | |
+| Livestream provider E2E | Gated / not verified | |
+| Hosted uploads and billing | Disabled / not verified | |
+| Live signed-in regular-user security test | Deferred until implementation is complete | |
+
+**Important:** CI passing proves the automated checks passed. A successful Worker deployment proves the deployment workflow completed. Neither proves the live user experience or third-party providers have passed the tests above.
