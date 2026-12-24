@@ -22,15 +22,15 @@ Do not promise that every feature is fully tested merely because its page is vis
 
 ## 2. Full-scope launch gates (not deferred features)
 
-The following are part of this launch. They must be configured and verified before being enabled for users; until then, the launch is not full-scope ready:
+The following are part of this full-scope launch. Their accounts, provider resources, credentials, secrets, webhooks, OAuth, and code/configuration integrations must be prepared before launch. **Their live acceptance tests happen only after soft launch.** Keep customer-impacting actions behind appropriate release controls until the corresponding post-launch acceptance checks pass:
 
-- **Hosted recording uploads and hosted-storage subscriptions:** keep Production `MEDIA_UPLOADS_ENABLED` off. Do not accept hosted-storage payments. The approved price remains $0.76 per decimal 2 GB block per month, but the Stripe Price ID, dedicated webhook secret, and restricted Billing Portal configuration are not set up.
-- **Paid livestreaming:** do not take real customer payments or promise a working broadcast until Stripe test-mode payment/webhook flows and Mux + RealtimeKit interoperability have passed in a non-production environment.
-- **Recording import/playback and archive lifecycle:** do not claim this is verified until actual R2 upload/import/playback, checksum, restore, and deletion drills pass.
-- **YouTube publishing:** keep disabled until Google OAuth and the official channel/playlist setup are complete and tested.
+- **Hosted recording uploads and hosted-storage subscriptions:** create the Stripe Price at $0.76 per decimal 2 GB block per month, configure the dedicated webhook secret and restricted Billing Portal, provision private R2 and integrate the flows before launch. Keep customer uploads/charges behind release controls until the post-launch live acceptance checks pass.
+- **Paid livestreaming:** configure Stripe, Mux and RealtimeKit accounts, credentials, webhooks, host preset, and integrated code before launch. Keep customer charges/broadcast activation behind release controls until post-launch live acceptance checks pass.
+- **Recording import/playback and archive lifecycle:** provision and integrate R2 before launch. Do not claim live behavior is verified until post-launch upload/import/playback, checksum, restore, and deletion drills pass.
+- **YouTube publishing:** complete Google OAuth and official channel/playlist authorization and integration before launch. Keep publishing behind a release control until post-launch live publishing/privacy/unpublish/retry checks pass.
 - **Admin access:** never share the Admin token or the hidden admin URL as a substitute for proper authorization. The admin API must continue to reject unauthenticated and ordinary-account requests.
 
-A visible page may be used for non-destructive review, but stop before any payment, upload, provider provisioning, or irreversible action that has not been approved and tested.
+A visible page may be used for non-destructive review. Before launch, finish account/provider provisioning and code/configuration integration, but do not perform live acceptance tests. After launch, execute the live acceptance matrix with controlled test accounts/data. Do not expose unverified customer-impacting operations to general users before the corresponding checks pass.
 
 ## 3. Pre-invitation checks
 
