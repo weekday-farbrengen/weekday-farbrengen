@@ -26,7 +26,7 @@ function part(overrides = {}) {
   return { part_number: 1, size_bytes: valid.sizeBytes, sha256: digest, etag, ...overrides };
 }
 function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } },
-  headSequence = null, batchChanges = 1, uploadedParts = [] } = {}) {
+  headSequence = null, batchChanges = 1, uploadedParts = [], billingState = null } = {}) {
   const calls = { batches: 0, batchStatements: [], prepared: [], events: [], deletes: [], heads: [],
     partNumbers: [], completed: 0, aborted: 0, created: 0, parts: uploadedParts, partInsertValues: null };
   const DB = {
@@ -35,6 +35,7 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
         sql, values,
         first: async () => {
           if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return account;
+          if (sql.startsWith("SELECT status FROM media_storage_subscriptions")) return billingState;
           if (sql.startsWith("SELECT status,cancel_requested_at FROM media_upload_reservations")) return { status: "active", cancel_requested_at: null };
           if (sql.includes("FROM media_items i JOIN media_upload_reservations")) return mediaRow;
           if (sql.startsWith("SELECT id FROM media_upload_reservations")) return null;
@@ -98,6 +99,15 @@ test("upload intent requires authentication and remains disabled until explicitl
   const unavailable=await context("/api/media/uploads/intents",disabled.env,{body:valid});
   assert.equal(unavailable.status,503);
   assert.equal(disabled.calls.batches,0);
+});
+
+test("new uploads are blocked as soon as subscription cancellation is pending", async () => {
+  const mock = mockEnv({ billingState: { status: "cancel_pending" } });
+  const response = await context("/api/media/uploads/intents", mock.env, { body: valid });
+  assert.equal(response.status, 402);
+  assert.match((await response.json()).error, /billing is not active/i);
+  assert.equal(mock.calls.batches, 0, "no upload reservation or media item may be created");
+  assert.equal(mock.calls.created, 0, "no R2 multipart upload may be started");
 });
 
 test("insufficient full-file quota rejects the intent before R2 multipart creation", async () => {
