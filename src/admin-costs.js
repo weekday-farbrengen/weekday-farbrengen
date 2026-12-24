@@ -227,11 +227,16 @@ async function handleAdminRefundRoutes({request,env,json,body}){
   const remaining=Number(payment.original_amount_cents)-alreadyRefunded;
   if(amount>remaining||remaining<1)return json({error:'Refund exceeds the remaining refundable balance.'},409);
   const id=crypto.randomUUID(),now=new Date().toISOString();
-  await db.prepare(
-   "INSERT INTO admin_refund_records(id,stripe_refund_id,idempotency_key,account_id,account_email_snapshot,payment_reference,payment_source,payment_source_id,original_amount_cents,amount_cents,currency,reason,reason_details,admin_actor,status,failure_reason,created_at,updated_at,provider_succeeded_at) "+
-   "VALUES(?,NULL,?,?,?,?,?,?,?,?, 'usd',?,?, 'admin','pending',NULL,?,?,NULL)"
-  ).bind(id,idempotencyKey,account.id,account.email_normalized,paymentReference,payment.payment_source,payment.payment_source_id,
-    Number(payment.original_amount_cents),amount,reason,details,now,now).run();
+  try{
+   await db.prepare(
+    "INSERT INTO admin_refund_records(id,stripe_refund_id,idempotency_key,account_id,account_email_snapshot,payment_reference,payment_source,payment_source_id,original_amount_cents,amount_cents,currency,reason,reason_details,admin_actor,status,failure_reason,created_at,updated_at,provider_succeeded_at) "+
+    "VALUES(?,NULL,?,?,?,?,?,?,?,?, 'usd',?,?, 'admin','pending',NULL,?,?,NULL)"
+   ).bind(id,idempotencyKey,account.id,account.email_normalized,paymentReference,payment.payment_source,payment.payment_source_id,
+     Number(payment.original_amount_cents),amount,reason,details,now,now).run();
+  }catch(error){
+   if(String(error?.message||'').includes('Refund exceeds'))return json({error:'The remaining refundable balance changed while this request was being submitted. Refresh the account and try again.'},409);
+   throw error;
+  }
   try{
    const result=await issueOrRetryAdminRefund({db,env,record:{id,idempotency_key:idempotencyKey,payment_reference:paymentReference,amount_cents:amount},now:new Date().toISOString()});
    const updated=await getRefundAccount(db,account);
