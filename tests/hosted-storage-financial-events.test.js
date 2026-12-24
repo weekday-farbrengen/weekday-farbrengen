@@ -94,6 +94,35 @@ test("successful hosted-storage refunds are linked to their actual invoice", asy
   assert.match(refund.sql, /excluded\.status='succeeded'/);
 });
 
+test("refund.canceled is accepted and reconciles the admin audit record", async () => {
+  const DB = fakeDb({ receipt: { stripe_invoice_id: "in_12345678" } });
+  const recordId = "123e4567-e89b-42d3-a456-426614174000";
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-24T02:10:00.000Z",
+    event: {
+      id: "evt_refund_canceled_123",
+      type: "refund.canceled",
+      created: 3000,
+      data: { object: {
+        id: "re_12345678", payment_intent: "pi_12345678", amount: 20,
+        currency: "usd", status: "canceled", created: 2500,
+        metadata: { admin_refund_record_id: recordId }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.status, "canceled");
+  const audit = DB.calls.find(x => x.sql.includes("UPDATE admin_refund_records SET stripe_refund_id"));
+  assert.ok(audit);
+  assert.equal(audit.args[0], "re_12345678");
+  assert.equal(audit.args[1], "failed");
+  assert.equal(audit.args[8], recordId);
+  const refund = DB.calls.find(x => x.sql.includes("INSERT INTO media_storage_refunds"));
+  assert.ok(refund);
+  assert.equal(refund.args[4], "canceled");
+});
+
 test("refund processing retries rather than silently dropping a refund before its receipt is known", async () => {
   const DB = fakeDb({ receipt: null });
   const result = await processHostedStorageStripeEvent({

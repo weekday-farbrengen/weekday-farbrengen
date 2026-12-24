@@ -134,7 +134,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
     return applySubscriptionObject({ env, subscription: object, nowIso });
   }
 
-  if (["refund.created","refund.updated","refund.failed"].includes(event.type)) {
+  if (["refund.created","refund.updated","refund.failed","refund.canceled"].includes(event.type)) {
     const refund = object;
     const paymentIntentRef = refund.payment_intent;
     const paymentIntentId = typeof paymentIntentRef === "string" ? paymentIntentRef : paymentIntentRef?.id;
@@ -147,7 +147,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
     ).bind(paymentIntentId).first();
     if (!receipt) return { retry: true, reason: "storage_receipt_not_found_for_refund" };
       if (typeof refund.metadata?.admin_refund_record_id === "string" && /^[0-9a-f-]{36}$/i.test(refund.metadata.admin_refund_record_id)) {
-      const adminRefundStatus = event.type === "refund.failed" || refund.status === "failed" || refund.status === "canceled"
+      const adminRefundStatus = event.type === "refund.failed" || event.type === "refund.canceled" || refund.status === "failed" || refund.status === "canceled"
           ? "failed" : refund.status === "succeeded" ? "succeeded" : "pending";
         await env.DB.prepare(
           "UPDATE admin_refund_records SET stripe_refund_id=COALESCE(stripe_refund_id,?), " +
@@ -162,7 +162,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
     }
     const status = event.type === "refund.failed" || refund.status === "failed"
       ? "failed"
-      : refund.status === "canceled" ? "canceled"
+      : event.type === "refund.canceled" || refund.status === "canceled" ? "canceled"
       : refund.status === "requires_action" ? "requires_action"
       : refund.status === "succeeded" ? "succeeded" : "pending";
     const changed = await env.DB.prepare(
