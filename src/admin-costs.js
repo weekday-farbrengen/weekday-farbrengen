@@ -242,7 +242,7 @@ async function handleAdminRefundRoutes({request,env,json,body}){
    const updated=await getRefundAccount(db,account);
    return json({ok:true,...result,account:updated},201);
   }catch(error){
-   const requestStatus=Number.isInteger(error?.status)&&error.status>=400?'failed':'pending';
+   const requestStatus=Number.isInteger(error?.status)&&error.status>=400&&error.status<500&&error.status!==429?'failed':'pending';
    await db.prepare("UPDATE admin_refund_records SET status=?,failure_reason=?,updated_at=? WHERE id=? AND status='pending'")
     .bind(requestStatus,String(error?.message||'Stripe refund request could not be confirmed.').slice(0,240),new Date().toISOString(),id).run();
    return json({error:requestStatus==='pending'?'Refund result is not yet confirmed. The request is safely recorded and can be retried without creating a duplicate.':'Stripe did not accept the refund request.',refund_record_id:id,refund_status:requestStatus},requestStatus==='pending'?202:502);
@@ -258,9 +258,10 @@ async function handleAdminRefundRoutes({request,env,json,body}){
    const result=await issueOrRetryAdminRefund({db,env,record,now:new Date().toISOString()});
    return json({ok:true,...result});
   }catch(error){
-   await db.prepare("UPDATE admin_refund_records SET failure_reason=?,updated_at=? WHERE id=? AND status='pending'")
-    .bind(String(error?.message||'Stripe refund request could not be confirmed.').slice(0,240),new Date().toISOString(),id).run();
-   return json({error:'Refund result is still unconfirmed. Retry later; the same Stripe idempotency key will be reused.',refund_record_id:id},202);
+   const failed=Number.isInteger(error?.status)&&error.status>=400&&error.status<500&&error.status!==429;
+   await db.prepare("UPDATE admin_refund_records SET status=?,failure_reason=?,updated_at=? WHERE id=? AND status='pending'")
+    .bind(failed?'failed':'pending',String(error?.message||'Stripe refund request could not be confirmed.').slice(0,240),new Date().toISOString(),id).run();
+   return json({error:failed?'Stripe declined this refund request. Review the provider detail before creating a new request.':'Refund result is still unconfirmed. Retry later; the same Stripe idempotency key will be reused.',refund_record_id:id,refund_status:failed?'failed':'pending'},failed?502:202);
   }
  }
  return null;
