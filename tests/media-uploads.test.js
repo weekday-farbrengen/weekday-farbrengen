@@ -128,6 +128,31 @@ test("an authenticated account cannot upload parts for another account's item", 
   assert.deepEqual(mock.calls.partNumbers,[]);
 });
 
+test("an in-flight upload part is aborted when subscription cancellation becomes pending", async () => {
+  const mock = mockEnv({ billingState: { status: "cancel_pending" } });
+  const headers = new Headers({
+    cookie: SESSION_COOKIE_NAME + "=" + token,
+    "content-length": String(valid.sizeBytes)
+  });
+  const request = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", {
+    method: "PUT", headers, body: new Uint8Array(valid.sizeBytes)
+  });
+  const response = await handleMediaUploadRoute({ request, env: mock.env, json });
+  assert.equal(response.status, 402);
+  assert.equal(mock.calls.partNumbers.length, 0, "no additional multipart part may be uploaded");
+  assert.equal(mock.calls.aborted, 1, "the existing multipart session is aborted");
+  assert.deepEqual(mock.calls.deletes, [objectKey], "any uncommitted assembled object is removed");
+});
+
+test("an in-flight upload cannot be completed after subscription cancellation becomes pending", async () => {
+  const mock = mockEnv({ billingState: { status: "cancel_pending" }, uploadedParts: [part()] });
+  const response = await context("/api/media/uploads/complete", mock.env, { body: { mediaItemId: itemId } });
+  assert.equal(response.status, 402);
+  assert.equal(mock.calls.completed, 0, "R2 multipart completion must not run");
+  assert.equal(mock.calls.aborted, 1, "the existing multipart session is aborted");
+  assert.deepEqual(mock.calls.deletes, [objectKey], "any uncommitted assembled object is removed");
+});
+
 test("upload intent creates a quota-reserved R2 multipart upload", async () => {
   const mock = mockEnv({ mediaRow: null });
   const response = await context("/api/media/uploads/intents", mock.env, { body: valid });
