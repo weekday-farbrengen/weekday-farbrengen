@@ -169,13 +169,15 @@ export async function refundLivestreamPayment({ env, paymentIntentId, amountCent
     fetchImpl,
     params
   });
-  if (!payload.id || payload.payment_intent !== paymentIntent) {
-    throw new Error("Stripe did not return a valid refund.");
+  if (!payload.id || payload.payment_intent !== paymentIntent ||
+      !Number.isSafeInteger(payload.amount) || payload.amount < 1 || payload.currency !== "usd") {
+    throw new Error("Stripe did not return a valid USD refund.");
   }
   return {
     refundId: payload.id,
     status: payload.status,
     amountCents: payload.amount,
+    currency: payload.currency,
     createdAt: Number.isSafeInteger(payload.created) && payload.created > 0
       ? new Date(payload.created * 1000).toISOString() : null,
     failureReason: String(payload.failure_reason || payload.failure_code || "").slice(0, 240) || null
