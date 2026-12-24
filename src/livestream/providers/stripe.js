@@ -156,9 +156,15 @@ export async function createFinalLivestreamPayment({
   };
 }
 
-export async function refundLivestreamPayment({ env, paymentIntentId, amountCents, idempotencyKey, fetchImpl = fetch }) {
+export async function refundLivestreamPayment({ env, paymentIntentId, amountCents, idempotencyKey, metadata = {}, fetchImpl = fetch }) {
   const paymentIntent = validateReference(paymentIntentId, "Stripe payment intent reference");
   const params = { payment_intent: paymentIntent };
+  for (const [key,value] of Object.entries(metadata || {})) {
+    if (typeof key !== "string" || key.length < 1 || key.length > 40 || typeof value !== "string" || value.length > 500) {
+      throw new TypeError("Stripe refund metadata is invalid.");
+    }
+    params["metadata[" + key + "]"] = value;
+  }
   if (amountCents !== undefined && amountCents !== null) {
     params.amount = String(validateAmount(amountCents));
   }
@@ -169,13 +175,15 @@ export async function refundLivestreamPayment({ env, paymentIntentId, amountCent
     fetchImpl,
     params
   });
-  if (!payload.id || payload.payment_intent !== paymentIntent) {
-    throw new Error("Stripe did not return a valid refund.");
+  if (!payload.id || payload.payment_intent !== paymentIntent ||
+      !Number.isSafeInteger(payload.amount) || payload.amount < 1 || payload.currency !== "usd") {
+    throw new Error("Stripe did not return a valid USD refund.");
   }
   return {
     refundId: payload.id,
     status: payload.status,
     amountCents: payload.amount,
+    currency: payload.currency,
     createdAt: Number.isSafeInteger(payload.created) && payload.created > 0
       ? new Date(payload.created * 1000).toISOString() : null,
     failureReason: String(payload.failure_reason || payload.failure_code || "").slice(0, 240) || null
