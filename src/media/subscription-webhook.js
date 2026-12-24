@@ -144,7 +144,7 @@ async function processEvent({ env, event, nowIso, sendEmail }) {
     if (!Number.isSafeInteger(eventCreated) || eventCreated <= 0) {
       return { retry: true, reason: "invoice_event_timestamp_missing" };
     }
-    if (Number(row.last_payment_event_created || 0) > eventCreated) {
+    if (isStaleHostedStorageInvoiceEvent(row.last_payment_event_created, eventCreated)) {
       return { ignored: true, stale: true, reason: "older_invoice_event" };
     }
     const paid = event.type === "invoice.paid";
