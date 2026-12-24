@@ -182,7 +182,6 @@ async function handleAdminRefundRoutes({request,env,json,body}){
   const found=await db.prepare(
    "SELECT totals.account_id AS id,COALESCE(a.email_normalized,MAX(ar.account_email_snapshot)) AS email_normalized,COALESCE(a.status,'deleted') AS status FROM ("+
    "SELECT account_id FROM ("+
-   "SELECT account_id FROM ("+
    "SELECT account_id,COALESCE(stripe_refund_id,'pending:'||record_id) AS refund_key,MAX(amount_cents) AS amount_cents,"+
    "MAX(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded FROM ("+
    "SELECT b.account_id,r.stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id "+
