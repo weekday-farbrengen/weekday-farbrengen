@@ -281,6 +281,19 @@ test("late pending and failed refund events cannot downgrade a confirmed refund"
   assert.ok(laterNotices.every(run => !/refund is in progress|refund needs attention/i.test(run.args[4])));
 });
 
+test("Stripe-canceled admin refunds retain an explicit cancellation explanation", async () => {
+  const { DB, runs } = setupDb({ initial_payment_status: "succeeded" });
+  const payload={id:"evt_admin_refund_canceled_123",type:"refund.canceled",data:{object:{
+    id:"re_admin_canceled_123456",payment_intent:intentId,amount:100,currency:"usd",status:"canceled",
+    metadata:{admin_refund_record_id:"123e4567-e89b-42d3-a456-426614174000"}
+  }}};
+  const response=await handleStripeWebhookRoute({request:request(payload),env:{DB,STRIPE_WEBHOOK_SECRET:secret},json,nowMs});
+  assert.equal((await response.json()).status,"failed");
+  const audit=runs.find(run=>run.sql.includes("UPDATE admin_refund_records SET stripe_refund_id"));
+  assert.ok(audit);
+  assert.equal(audit.args[4],"Stripe canceled the refund.");
+});
+
 test("Stripe refund lifecycle records partial refunds without marking the original payment fully refunded", async () => {
   const { DB, batches, runs, row, refundRows } = setupDb({ initial_payment_status: "succeeded" });
   const payload = {

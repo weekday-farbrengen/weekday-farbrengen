@@ -117,6 +117,7 @@ test("refund.canceled is accepted and reconciles the admin audit record", async 
   assert.ok(audit);
   assert.equal(audit.args[0], "re_12345678");
   assert.equal(audit.args[1], "failed");
+  assert.equal(audit.args[4], "Stripe canceled the refund.");
   assert.equal(audit.args[8], recordId);
   const refund = DB.calls.find(x => x.sql.includes("INSERT INTO media_storage_refunds"));
   assert.ok(refund);
