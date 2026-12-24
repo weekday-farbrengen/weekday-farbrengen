@@ -170,8 +170,11 @@ async function issueOrRetryAdminRefund({db,env,record,now}){
  const status=refund.status==='succeeded'?'succeeded':refund.status==='failed'||refund.status==='canceled'?'failed':'pending';
  const succeededAt=status==='succeeded'?now:null;
  await db.prepare(
-  "UPDATE admin_refund_records SET stripe_refund_id=COALESCE(stripe_refund_id,?),status=?,failure_reason=?,updated_at=?,provider_succeeded_at=COALESCE(provider_succeeded_at,?) WHERE id=?"
- ).bind(refund.refundId,status,refund.failureReason,now,succeededAt,record.id).run();
+  "UPDATE admin_refund_records SET stripe_refund_id=COALESCE(stripe_refund_id,?),"+
+  "status=CASE WHEN status IN ('succeeded','failed') THEN status WHEN ?='succeeded' THEN 'succeeded' WHEN ?='failed' THEN 'failed' ELSE status END,"+
+  "failure_reason=CASE WHEN status NOT IN ('succeeded','failed') AND ?='failed' THEN ? ELSE failure_reason END,"+
+  "updated_at=?,provider_succeeded_at=CASE WHEN ?='succeeded' THEN COALESCE(provider_succeeded_at,?) ELSE provider_succeeded_at END WHERE id=?"
+ ).bind(refund.refundId,status,status,status,refund.failureReason,now,status,succeededAt,record.id).run();
  return {refund_id:refund.refundId,status,amount_cents:refund.amountCents};
 }
 
