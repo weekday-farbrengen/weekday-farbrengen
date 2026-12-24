@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const cleanLocation=v=>String(v||'').replace(/\s*[·,]\s*possible block\s*\d+\s*/ig,'').trim().replace(/[·,]\s*$/,'');
+const cleanLocation=v=>String(v||'').replace(/\s*[·,]\s*(?:possible block|match)\s*#?\d+\s*/ig,'').trim().replace(/[·,]\s*$/,'');
 const timeLabel=t=>{if(!t)return '';const [h,m]=t.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+' '+(h>=12?'PM':'AM')};
 const englishDate=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'UTC'}):'No upcoming session scheduled';
 const livestreamDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleString(undefined,{weekday:'long',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})};
