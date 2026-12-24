@@ -166,6 +166,17 @@ test('admin overview requires bearer authentication',async()=>{
   assert.equal(response.status,401);
 });
 
+test('a signed-in hosted-media account session cannot access admin endpoints',async()=>{
+  const ordinaryUserSession='a'.repeat(64);
+  const cookieResponse=await worker.fetch(new Request('https://example.test/api/admin/overview',{headers:{cookie:'__Host-wf_media_session='+ordinaryUserSession}}),envWithRateCount());
+  assert.equal(cookieResponse.status,401);
+  assert.deepEqual(await cookieResponse.json(),{error:'Admin authorization required.'});
+
+  const bearerResponse=await worker.fetch(new Request('https://example.test/api/admin/overview',{headers:{authorization:'Bearer '+ordinaryUserSession}}),envWithRateCount());
+  assert.equal(bearerResponse.status,401);
+  assert.deepEqual(await bearerResponse.json(),{error:'Admin authorization required.'});
+});
+
 
 test('legacy creator management links with query-string tokens remain valid',async()=>{
   const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'pending'};
