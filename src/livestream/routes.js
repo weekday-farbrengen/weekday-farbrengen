@@ -787,10 +787,6 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
     const outstandingBalance = await getOutstandingLivestreamBalance(env, account.id);
     if (outstandingBalance) return json(outstandingBalanceResponse(outstandingBalance), 402);
-    const availability = paymentAvailability(env);
-    if (!availability.available) {
-      return json({ error: availability.message, blockedBy: availability.blockedBy }, 503);
-    }
     const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
     if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
       return json({ error: "A unique payment request key is required." }, 400);
@@ -803,6 +799,10 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     if (!broadcast) return json({ error: "Livestream draft not found." }, 404);
     if (!["draft", "awaiting_payment"].includes(broadcast.status) || broadcast.draft_expires_at <= nowIso) {
       return json({ error: "This draft is expired or is no longer available for payment." }, 409);
+    }
+    const availability = paymentAvailability(env);
+    if (!availability.available) {
+      return json({ error: availability.message, blockedBy: availability.blockedBy }, 503);
     }
     if (broadcast.initial_payment_status === "succeeded") {
       return json({ error: "The initial payment has already succeeded for this draft." }, 409);
@@ -895,7 +895,8 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       ok: true,
       preflightOnly: true,
       canStart: false,
-      blockedBy: "broadcast_providers_not_integrated",
+      blockedBy: paymentAvailability(env).blockedBy,
+      paymentAvailable: paymentAvailability(env).available,
       account: { email: account.email_normalized },
       setup: {
         visibility: setup.visibility,
