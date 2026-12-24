@@ -39,6 +39,7 @@ db.executescript((root / "migrations/0038_hosted_storage_subscriptions.sql").rea
 db.executescript((root / "migrations/0039_admin_financial_cost_guard.sql").read_text())
 db.executescript((root / "migrations/0040_admin_cost_entry_audit.sql").read_text())
 db.executescript((root / "migrations/0041_hosted_storage_invoice_event_order.sql").read_text())
+db.executescript((root / "migrations/0042_hosted_storage_financial_receipts.sql").read_text())
 
 # Hosted-storage invoice payment state only advances by Stripe event creation time.
 db.execute(
@@ -65,6 +66,36 @@ assert stale.rowcount == 0
 assert db.execute(
     "SELECT last_payment_event_created FROM media_storage_subscriptions WHERE id='storage_sub_a'"
 ).fetchone()[0] == 1800000100
+
+# Actual hosted-storage receipts and refund records are idempotent by invoice/refund ID.
+db.execute(
+    """INSERT INTO media_storage_receipts
+       (stripe_invoice_id,account_id,payment_intent_id,amount_paid_cents,currency,paid_at,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?)""",
+    ("in_storage_1", "acct_a", "pi_storage_1", 76, "usd", now, now, now),
+)
+db.execute(
+    """INSERT INTO media_storage_refunds
+       (stripe_refund_id,stripe_invoice_id,amount_cents,currency,status,refund_created_at,status_updated_at,last_event_created)
+       VALUES(?,?,?,?,?,?,?,?)""",
+    ("re_storage_1", "in_storage_1", 20, "usd", "succeeded", now, now, 1800000101),
+)
+assert db.execute(
+    "SELECT amount_paid_cents FROM media_storage_receipts WHERE stripe_invoice_id='in_storage_1'"
+).fetchone()[0] == 76
+assert db.execute(
+    "SELECT SUM(amount_cents) FROM media_storage_refunds WHERE status='succeeded' AND stripe_invoice_id='in_storage_1'"
+).fetchone()[0] == 20
+try:
+    db.execute(
+        """INSERT INTO media_storage_receipts
+           (stripe_invoice_id,account_id,payment_intent_id,amount_paid_cents,currency,paid_at,created_at,updated_at)
+           VALUES(?,?,?,?,?,?,?,?)""",
+        ("in_storage_bad", "acct_a", "pi_storage_1", 76, "usd", now, now, now),
+    )
+    raise AssertionError("duplicate payment intent unexpectedly succeeded")
+except sqlite3.IntegrityError:
+    pass
 assert db.execute("SELECT bytes FROM media_storage_grants WHERE id='legacy_grant'").fetchone()[0] == 2000000000
 assert db.execute("SELECT requested_bytes FROM media_storage_requests WHERE id='legacy_request'").fetchone()[0] == 2000000000
 
