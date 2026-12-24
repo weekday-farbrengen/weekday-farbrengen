@@ -247,9 +247,9 @@ async function handleAdminRefundRoutes({request,env,json,body}){
   try{
    await db.prepare(
     "INSERT INTO admin_refund_records(id,stripe_refund_id,idempotency_key,account_id,account_email_snapshot,payment_reference,payment_source,payment_source_id,original_amount_cents,amount_cents,currency,reason,reason_details,admin_actor,status,failure_reason,created_at,updated_at,provider_succeeded_at) "+
-    "VALUES(?,NULL,?,?,?,?,?,?,?,?, 'usd',?,?, 'admin','pending',NULL,?,?,NULL)"
+    "VALUES(?,NULL,?,?,?,?,?,?,?,?, 'usd',?,?,?,'pending',NULL,?,?,NULL)"
    ).bind(id,idempotencyKey,account.id,account.email_normalized,paymentReference,payment.payment_source,payment.payment_source_id,
-     Number(payment.original_amount_cents),amount,reason,details,now,now).run();
+     Number(payment.original_amount_cents),amount,reason,details,String(env.ADMIN_EMAIL||'admin').trim().slice(0,128)||'admin',now,now).run();
   }catch(error){
    if(String(error?.message||'').includes('Refund exceeds'))return json({error:'The remaining refundable balance changed while this request was being submitted. Refresh the account and try again.'},409);
    throw error;
