@@ -27,7 +27,7 @@ test('all circle forms and filters expose exactly the seven approved formats', (
   const approved = ['Giving', 'Fire', 'Learning', 'Accountability', 'Gratitude', 'Mission', 'Gentle'];
   for (const html of [homeHtml, createHtml, manageHtml, allHtml]) {
     for (const format of approved) assert.ok(html.includes('<option>' + format + '</option>'));
-    assert.equal((html.match(/<option>(Giving|Fire|Learning|Accountability|Gratitude|Mission|Gentle|Mixed)<\\/option>/g) || []).length, 7);
+    assert.equal((html.match(/<option>(Giving|Fire|Learning|Accountability|Gratitude|Mission|Gentle|Mixed)<\/option>/g) || []).length, 7);
     assert.ok(!html.includes('<option>Mixed</option>'));
   }
 });
