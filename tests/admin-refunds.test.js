@@ -65,7 +65,7 @@ test("refund account is flagged only when confirmed cumulative refunds exceed $2
 test("unqualified dispute requires meaningful supporting review notes",async()=>{
  const db=makeDb();
  const response=await invoke({method:"POST",path:"/api/admin/refunds",db,data:{
-  account_id:account.id,payment_reference:"pi_1234567890",amount_cents:100,
+  account_id:account.id,payment_reference:"pi_1234567890",amount_cents:100,idempotency_key:"admin_refund:123e4567-e89b-42d3-a456-426614174000",
   reason:"unqualified_dispute",reason_details:"Noted"
  }});
  assert.equal(response.status,400);
@@ -95,7 +95,7 @@ test("admin refund records account, reason, payment and confirmed Stripe refund 
  };
  try{
   const response=await invoke({method:"POST",path:"/api/admin/refunds",db,data:{
-   account_id:account.id,payment_reference:"pi_1234567890",amount_cents:1200,
+   account_id:account.id,payment_reference:"pi_1234567890",amount_cents:1200,idempotency_key:"admin_refund:123e4567-e89b-42d3-a456-426614174000",
    reason:"unqualified_dispute",
    reason_details:"Reviewed the submitted evidence and account history; this dispute did not qualify for the requested remedy."
   },env:{STRIPE_SECRET_KEY:"sk_test_123456789"}});
