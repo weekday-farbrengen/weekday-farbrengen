@@ -63,6 +63,13 @@ Run test-mode scenarios and confirm the D1 state, payment/refund records, outbox
 - [ ] Failed/canceled payment remains recoverable and does not clear an unpaid balance.
 - [ ] Unstarted broadcast refund is pending, then succeeds; host receives progress and confirmation notices.
 - [ ] Refund fails; host receives a failure notice, the account remains protected, and the scheduler retries only when safe.
+- [ ] One partial refund is recorded at its exact amount; the livestream payment remains succeeded while the cumulative successful refund total is below the original charge.
+- [ ] Multiple partial refunds are deduplicated by Stripe refund ID and the livestream payment becomes refunded only when their cumulative successful amount reaches the original charge.
+- [ ] An admin-issued partial refund updates the remaining refundable balance; an ambiguous response can be retried with the same Stripe idempotency key without creating a second refund.
+- [ ] An admin-issued refund with the reason **Unqualified dispute** retains the account/email snapshot, original payment, Stripe refund ID, amount, reason, supporting review notes, admin actor, status, and timestamps.
+- [ ] The admin refund review queue flags an account red only when confirmed cumulative refunds across livestream and hosted-storage payments exceed $20.00; exactly $20.00 is not flagged, and a flagged account remains fully functional.
+- [ ] A successful admin refund appears in monthly actuals if its webhook is delayed or missing; when the webhook later arrives, the refund is counted once, not twice.
+- [ ] Pending, action-required, failed, and canceled refunds do not reduce actual revenue or count toward the $20.00 confirmed-refund review threshold.
 - [ ] Duplicate and out-of-order webhook delivery cannot downgrade a succeeded/refunded state or duplicate the same email.
 - [ ] Full `charge.refunded` reconciliation agrees with the per-refund lifecycle record.
 - [ ] Invalid signatures, unrelated PaymentIntents, partial refunds, wrong customer, wrong currency, and wrong amounts are rejected/ignored safely.
