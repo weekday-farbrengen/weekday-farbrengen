@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 import { handleHostedStorageStripeWebhookRoute, retrieveThinStripeEvent } from "../src/media/subscription-webhook.js";
 
 const webhookSecret = "whsec_thin_test_secret_123";
-const stripeSecret = "sk_test_thin_test_secret_123";
+const stripeSecret = "sk_test_thintestsecret123";
 const nowMs = Date.parse("2026-12-24T12:00:00.000Z");
 const eventId = "evt_test_65Uayv8cg97C3LFQYdF16TfJjvRiSQ3NDL3s0hpoTYO836";
 const subscriptionId = "sub_123456789";
