@@ -9,7 +9,7 @@
 
 | # | Workstream | Product scope | What remains to prove |
 |---:|---|---|---|
-| 1 | Community & circles | Why/Structure/Find/Start/About pages; men-only circles, seven formats, Chabad.ai prompt-copy packet generator; public discovery/maps, circle submission/review, creator private management, edits, suspension/cancellation, join requests and host/admin notices | Full submission → approval → edit → join → cancellation lifecycle; privacy of private address and creator link |
+| 1 | Community & circles | Why/Structure/Find/Start/About pages; men-only circles, circle formats, Chabad.ai prompt-copy packet generator; public discovery/maps, circle submission/review, creator private management, edits, suspension/cancellation, join requests and host/admin notices | Full submission → approval → edit → join → cancellation lifecycle; privacy of private address and creator link |
 | 2 | Calendar & discovery | Weekly/monthly, one-off, series with optional end date, overnight end times, Motzaei Shabbos toggle, excluded dates, Hebrew calendar, local timezone, English/Hebrew dates, filters and calendar feeds | Live date matrix and timezone/device checks |
 | 3 | Hachlotos, Sources & Resources | Seeded public libraries, linked references, visitor suggestions, admin review and draft conversion | Suggestion → pending queue → draft → edit/publish; only approved content public; Turnstile protection |
 | 4 | Blog, Nigunim, Duch & Contact | Blog moderation; Chabad.org melodies excluding Nichoach; one combined Heichal Haneginah box with one main-site link; Igrot/Ohel duch; contact/feedback | Verify forms, admin queues, embeds and external links |
