@@ -568,3 +568,13 @@ test('admin circle deletion removes dependent join and change requests before de
   ]);
   assert.deepEqual(statements.map(x=>x.args),[['circle-1'],['circle-1'],['circle-1']]);
 });
+
+test('admin circle deletion preserves circles referenced by livestream records',async()=>{
+  let batches=0;
+  const db={prepare(sql){return{args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return{count:1};if(sql==='SELECT id FROM circles WHERE id=?')return this.args[0]==='circle-1'?{id:'circle-1'}:null;if(sql==='SELECT id,status FROM live_broadcasts WHERE circle_id=? LIMIT 1')return this.args[0]==='circle-1'?{id:'broadcast-1',status:'ended'}:null;return null}}},async batch(){batches++}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}},ADMIN_TOKEN:'test-admin'};
+  const response=await worker.fetch(new Request('https://example.test/api/admin/circles/circle-1',{method:'DELETE',headers:{authorization:'Bearer test-admin'}}),env);
+  assert.equal(response.status,409);
+  assert.match((await response.json()).error,/livestream record/i);
+  assert.equal(batches,0);
+});
