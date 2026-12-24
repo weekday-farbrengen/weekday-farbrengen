@@ -47,21 +47,8 @@ jobs:
           node --check tests/security.test.js
       - name: Run security regression tests
         run: npm test
-      - name: Validate admin financial cost migration
-        run: |
-          python - <<'PY'
-          import sqlite3
-          db = sqlite3.connect(':memory:')
-          db.executescript(open('migrations/0039_admin_financial_cost_guard.sql', encoding='utf-8').read())
-          assert db.execute("SELECT COUNT(*) FROM admin_cost_guard_settings").fetchone()[0] == 10
-          db.execute("INSERT INTO admin_cost_entries(id,period_month,category,vendor,description,amount_cents,entry_kind,created_at) VALUES(?,?,?,?,?,?,?,?)", ('e1','2026-12','workers','Cloudflare','Monthly allocation',500,'expense','2026-12-23T00:00:00.000Z'))
-          assert db.execute("SELECT SUM(amount_cents) FROM admin_cost_entries WHERE period_month='2026-12'").fetchone()[0] == 500
-          try:
-              db.execute("INSERT INTO admin_cost_entries(id,period_month,category,vendor,description,amount_cents,entry_kind,created_at) VALUES(?,?,?,?,?,?,?,?)", ('e2','2026-12','unknown','Vendor','Invalid category',500,'expense','2026-12-23T00:00:00.000Z'))
-              raise AssertionError('Invalid category should be rejected')
-          except sqlite3.IntegrityError:
-              pass
-          PY
+      - name: Validate admin financial ledger and audit migrations
+        run: python tests/validate_admin_financial_audit.py
       - name: Validate rate-limit and hosted-media migrations
         run: |
           python - <<'PY'
