@@ -67,7 +67,7 @@ test("final balance rejects zero, negative, fractional, and excessive amounts", 
 });
 
 test("refund targets the original PaymentIntent and is idempotent", async () => {
-  const fetchImpl = mockFetch({ id: "re_123", payment_intent: "pi_initial", amount: 250, status: "succeeded", created: 1_800_000_000 });
+  const fetchImpl = mockFetch({ id: "re_123", payment_intent: "pi_initial", amount: 250, currency: "usd", status: "succeeded", created: 1_800_000_000 });
   const result = await refundLivestreamPayment({
     env, paymentIntentId: "pi_initial", idempotencyKey: "live-refund-123456789", fetchImpl
   });
@@ -120,7 +120,7 @@ test("final balance returns a client secret when off-session authentication is r
 });
 
 test("partial refund sends the exact overpayment amount to the original PaymentIntent", async () => {
-  const fetchImpl = mockFetch({ id: "re_partial", payment_intent: "pi_final", amount: 125, status: "succeeded" });
+  const fetchImpl = mockFetch({ id: "re_partial", payment_intent: "pi_final", amount: 125, currency: "usd", status: "succeeded" });
   const result = await refundLivestreamPayment({
     env, paymentIntentId: "pi_final", amountCents: 125,
     idempotencyKey: "live-refund-partial-123456", fetchImpl
