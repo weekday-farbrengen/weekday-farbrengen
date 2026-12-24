@@ -275,7 +275,7 @@ test("late pending and failed refund events cannot downgrade a confirmed refund"
   assert.equal((await pending.json()).status, "succeeded");
   const failed = await send("evt_refund_failed_late_123456", "refund.failed", "failed");
   assert.equal((await failed.json()).status, "succeeded");
-  assert.equal(refundRows.get(refundId), "succeeded");
+  assert.equal(refundRows.get(refundId).status, "succeeded");
 
   const laterNotices = runs.filter(run => run.sql.includes("live_broadcast_email_outbox")).slice(queuedBeforeLateEvents);
   assert.ok(laterNotices.every(run => !/refund is in progress|refund needs attention/i.test(run.args[4])));
