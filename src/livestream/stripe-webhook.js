@@ -92,7 +92,7 @@ async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer })
     : current?.final_payment_status;
   const shouldNotify = ["payment_intent.succeeded", "payment_intent.processing", "payment_intent.requires_action"].includes(event.type);
   if (shouldNotify && persistedStatus === nextStatus && broadcast.email_normalized) {
-    const amount = (expectedAmount / 100).toFixed(2);
+    const amount = (refund.amount / 100).toFixed(2);
     const processing = event.type === "payment_intent.processing";
     const requiresAction = event.type === "payment_intent.requires_action";
     const subject = processing
@@ -207,7 +207,7 @@ async function processChargeRefundedEvent({ env, event, nowIso, notifyCustomer, 
     const amount = (expectedAmount / 100).toFixed(2);
     const label = stage === "initial" ? "initial livestream payment" : "final duration payment";
     await enqueueLivestreamEmail(env, {
-      broadcastId: broadcast.id, dedupeKey: "stripe-refund:" + paymentIntentId + ":" + stage + ":succeeded",
+      broadcastId: broadcast.id, dedupeKey: fullyRefunded ? "stripe-refund:" + paymentIntentId + ":" + stage + ":succeeded" : "stripe-refund:" + refund.id + ":succeeded",
       recipient: broadcast.email_normalized,
       subject: "Your Weekday Farbrengen livestream refund was confirmed",
       body: "Stripe confirmed a refund of $" + amount + " for your " + label + ". The refund is being returned to your original payment method; your bank may take additional time to display it.\n\nWeekday Farbrengen",
@@ -261,7 +261,7 @@ async function processRefundLifecycleEvent({ env, event, nowIso }) {
   const expectedAmount = stage === "initial"
     ? Number(broadcast.initial_payment_cents)
     : Number(broadcast.final_payment_cents || 0);
-  if (!Number.isSafeInteger(expectedAmount) || expectedAmount < 1 || refund.amount !== expectedAmount) {
+  if (!Number.isSafeInteger(expectedAmount) || expectedAmount < 1 || refund.amount > expectedAmount) {
     return { ignored: true };
   }
 
@@ -277,19 +277,29 @@ async function processRefundLifecycleEvent({ env, event, nowIso }) {
       "THEN excluded.failure_reason ELSE live_broadcast_refunds.failure_reason END," +
       "provider_succeeded_at=CASE WHEN excluded.status='succeeded' THEN COALESCE(live_broadcast_refunds.provider_succeeded_at,excluded.provider_succeeded_at) " +
       "ELSE live_broadcast_refunds.provider_succeeded_at END,updated_at=excluded.updated_at"
-    ).bind(refund.id, broadcast.id, paymentIntentId, stage, expectedAmount, status,
+    ).bind(refund.id, broadcast.id, paymentIntentId, stage, refund.amount, status,
       String(refund.failure_reason || refund.failure_code || "").slice(0, 240) || null, nowIso, nowIso,
-      status === "succeeded" ? stripeEventTimestamp(event, nowIso) : null),
-    ...(status === "succeeded" ? [stage === "initial"
-      ? env.DB.prepare(
-          "UPDATE live_broadcasts SET initial_payment_status='refunded',updated_at=? " +
-          "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status<>'refunded'"
-        ).bind(nowIso, broadcast.id, broadcast.account_id, paymentIntentId)
-      : env.DB.prepare(
-          "UPDATE live_broadcasts SET final_payment_status='refunded',final_payment_requires_action=0,updated_at=? " +
-          "WHERE id=? AND account_id=? AND final_payment_ref=? AND final_payment_status<>'refunded'"
-        ).bind(nowIso, broadcast.id, broadcast.account_id, paymentIntentId)] : [])
+      status === "succeeded" ? stripeEventTimestamp(event, nowIso) : null)
   ]);
+  let fullyRefunded = false;
+  if (status === "succeeded") {
+    const total = await env.DB.prepare(
+      "SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM live_broadcast_refunds " +
+      "WHERE payment_reference=? AND payment_stage=? AND status='succeeded'"
+    ).bind(paymentIntentId, stage).first();
+    fullyRefunded = Number(total?.refunded_cents || 0) >= expectedAmount;
+    if (fullyRefunded) {
+      await (stage === "initial"
+        ? env.DB.prepare(
+            "UPDATE live_broadcasts SET initial_payment_status='refunded',updated_at=? " +
+            "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status<>'refunded'"
+          ).bind(nowIso, broadcast.id, broadcast.account_id, paymentIntentId)
+        : env.DB.prepare(
+            "UPDATE live_broadcasts SET final_payment_status='refunded',final_payment_requires_action=0,updated_at=? " +
+            "WHERE id=? AND account_id=? AND final_payment_ref=? AND final_payment_status<>'refunded'"
+          ).bind(nowIso, broadcast.id, broadcast.account_id, paymentIntentId)).run();
+    }
+  }
   const current = await env.DB.prepare(
     "SELECT status FROM live_broadcast_refunds WHERE stripe_refund_id=?"
   ).bind(refund.id).first();
@@ -323,7 +333,7 @@ async function processRefundLifecycleEvent({ env, event, nowIso }) {
       body: details.body + "\n\nWeekday Farbrengen", nowIso
     });
   }
-  return { processed: true, stage, status: persistedStatus, refundId: refund.id, broadcastId: broadcast.id };
+  return { processed: true, stage, status: persistedStatus, refundId: refund.id, amountCents: refund.amount, fullyRefunded, broadcastId: broadcast.id };
 }
 
 export async function handleStripeWebhookRoute({ request, env, json, notifyCustomer, fetchImpl = fetch, nowMs = Date.now() }) {
