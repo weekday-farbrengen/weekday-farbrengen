@@ -56,7 +56,7 @@ WHEN NEW.status IN ('pending','succeeded')
      )
      WHERE account_id=NEW.account_id
        AND payment_reference=NEW.payment_reference
-       AND status IN ('pending','succeeded')
+       AND status IN ('pending','requires_action','succeeded')
      GROUP BY COALESCE(refund_id,'pending:'||record_id)
    )
  ),0) > NEW.original_amount_cents
