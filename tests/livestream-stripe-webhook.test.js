@@ -45,8 +45,15 @@ function setupDb(rowOverrides = {}, batchHook = null) {
         return {
           async first() {
             if (sql.includes("SELECT status FROM live_broadcast_refunds WHERE stripe_refund_id=?")) {
-              const status = refundRows.get(args[0]);
-              return status ? { status } : null;
+              const refund = refundRows.get(args[0]);
+              return refund ? { status: refund.status } : null;
+            }
+            if (sql.includes("SELECT COALESCE(SUM(amount_cents),0) AS refunded_cents FROM live_broadcast_refunds")) {
+              const [paymentReference,paymentStage] = args;
+              const refunded = [...refundRows.values()].filter(refund =>
+                refund.paymentReference===paymentReference && refund.paymentStage===paymentStage && refund.status==="succeeded"
+              ).reduce((sum,refund)=>sum+refund.amount,0);
+              return { refunded_cents: refunded };
             }
             if (sql.includes("WHERE b.initial_payment_ref=? OR b.final_payment_ref=?")) {
               return row.initial_payment_ref === args[0] || row.final_payment_ref === args[1] ? row : null;
@@ -55,7 +62,12 @@ function setupDb(rowOverrides = {}, batchHook = null) {
                 sql.includes("SELECT initial_payment_status,final_payment_status FROM live_broadcasts")) return row;
             return null;
           },
-          async run() { runs.push({ sql, args }); return { meta: { changes: 1 } }; },
+          async run() {
+            runs.push({ sql, args });
+            if (sql.includes("SET initial_payment_status='refunded'")) row.initial_payment_status="refunded";
+            if (sql.includes("SET final_payment_status='refunded'")) row.final_payment_status="refunded";
+            return { meta: { changes: 1 } };
+          },
           sql, args
         };
       }};
@@ -63,11 +75,12 @@ function setupDb(rowOverrides = {}, batchHook = null) {
     async batch(statements) {
       batches.push(statements);
       if (statements[0]?.sql?.includes("INSERT INTO live_broadcast_refunds")) {
-        const [refundId,,,,,incomingStatus] = statements[0].args;
+        const [refundId,,paymentReference,paymentStage,amount,incomingStatus] = statements[0].args;
         const prior = refundRows.get(refundId);
-        refundRows.set(refundId, prior === "succeeded" ? "succeeded" :
+        const nextStatus = prior?.status === "succeeded" ? "succeeded" :
           incomingStatus === "succeeded" || incomingStatus === "failed" ? incomingStatus :
-          prior || incomingStatus);
+          prior?.status || incomingStatus;
+        refundRows.set(refundId,{status:nextStatus,amount,paymentReference,paymentStage});
       }
       const update = statements[1];
       if (update?.sql?.includes("SET initial_payment_status='refunded'")) {
@@ -255,7 +268,7 @@ test("late pending and failed refund events cannot downgrade a confirmed refund"
   };
   const succeeded = await send("evt_refund_success_123456", "refund.updated", "succeeded");
   assert.equal((await succeeded.json()).status, "succeeded");
-  assert.equal(refundRows.get(refundId), "succeeded");
+  assert.equal(refundRows.get(refundId).status, "succeeded");
   const queuedBeforeLateEvents = runs.filter(run => run.sql.includes("live_broadcast_email_outbox")).length;
 
   const pending = await send("evt_refund_pending_late_123456", "refund.created", "pending");
