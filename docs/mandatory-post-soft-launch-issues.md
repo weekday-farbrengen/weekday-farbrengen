@@ -67,3 +67,22 @@ These are known account/configuration dependencies from the operations inventory
 | Cloudflare Production | Production Worker/D1/R2 bindings, provider secrets, feature release controls, backup/rollback and monitoring | Production Worker/D1/R2 identifiers are recorded; hosted uploads/billing remain disabled | Confirm all required production secrets/configuration and release controls are present without enabling customer-impacting features prematurely |
 
 If a setup item cannot be completed after one focused attempt because it requires an account owner login, billing decision, provider approval, or unavailable credential, move it to Section B with the exact reason and continue with the remaining setup workstreams.
+
+
+## G. Exact pre-launch provider integration map
+
+This section records the Worker bindings and configuration names found in the current source. Create the provider accounts/resources and configure these values in the correct Cloudflare environment before soft launch. Use Cloudflare secrets for credentials/private keys and plain variables only for non-secret IDs/flags as appropriate. Never paste values into GitHub source, documentation, or chat. Keep Staging and Production credentials isolated.
+
+| Integration | Source configuration names / bindings | Pre-launch setup requirement |
+|---|---|---|
+| Livestream Stripe | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | Configure the intended Stripe account, separate Staging test and Production live credentials/endpoints, livestream prices/products, and the livestream webhook signing secret. |
+| Hosted-storage Stripe | `STRIPE_SECRET_KEY`, `STRIPE_HOSTED_STORAGE_PRICE_ID`, `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`, `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID` | Create the recurring USD $0.76 monthly Price per decimal 2 GB block and the dedicated hosted-storage webhook and restricted portal configuration. Do not reuse the livestream webhook secret. |
+| Mux | `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_PRIVATE_KEY`, `MUX_WEBHOOK_SECRET` | Create the Mux project, API token, signing key pair, and webhook signing secret; configure the playback/signing policy and webhook endpoint. |
+| Cloudflare RealtimeKit | `REALTIMEKIT_ACCOUNT_ID`, `REALTIMEKIT_APP_ID`, `REALTIMEKIT_API_TOKEN`, `REALTIMEKIT_HOST_PRESET`, `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` | Create the account/app, API token and host preset; configure external RTMP output. Keep the confirmation flag unset until the post-soft-launch live RealtimeKit-to-Mux interoperability test passes. |
+| Resend | `RESEND_API_KEY`, `NOTIFICATION_FROM`, `ADMIN_EMAIL` | Verify the sending domain/address and configure sender/admin notification values in each intended environment. |
+| Google / YouTube | `YOUTUBE_OAUTH_CLIENT_ID`, `YOUTUBE_OAUTH_CLIENT_SECRET`, `YOUTUBE_TOKEN_ENCRYPTION_KEY`, `YOUTUBE_PUBLISHING_ENABLED` | Create OAuth credentials and callback, authorize the official channel, prepare playlist permissions, and configure token encryption. Keep publishing disabled until post-launch live acceptance and explicit release approval. |
+| Hosted media / R2 | `MEDIA_UPLOADS_ENABLED`, Worker binding `MEDIA_BUCKET` | Provision separate private Staging/Production R2 buckets, bind each environment correctly, configure exact-origin CORS and archive paths. Keep customer uploads disabled until post-launch acceptance and explicit approval. |
+| Platform security and maps | `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `GOOGLE_MAPS_API_KEY` | Ensure the admin token and Turnstile secret are set in the intended environments. Configure the approved geocoding key and quota. |
+| Core Cloudflare | Worker bindings `DB`, `ASSETS`, `API_RATE_LIMITER` | Confirm environment-specific D1, static asset, and rate-limiter bindings are declared and attached. Do not infer remote Staging readiness from `wrangler.jsonc` alone. |
+
+**Live-test boundary:** Account creation, billing setup, product/price creation, resource provisioning, OAuth app configuration, credential entry, webhook endpoint creation, and code/configuration integration are pre-launch preparation. Sending test transactions, verifying webhook delivery, testing real emails, uploading/playing media, running external RTMP, device/browser acceptance, and YouTube publish/unpublish are post-soft-launch live tests only.
