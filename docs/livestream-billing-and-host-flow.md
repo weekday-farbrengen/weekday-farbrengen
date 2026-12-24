@@ -1,5 +1,8 @@
 # In-Website Livestream — Host Flow and Billing Rules
 
+> **Status reconciliation — 2026-12-23:** This document is chronological. Earlier checkpoint notes below describe what existed at that point and may contain TODOs that were completed by later sections/commits. Current code includes atomic recording-storage reservation during draft creation, payment-gated provider provisioning, Stripe initial/final-payment and recovery flows, recording import/finalization, and scheduler recovery. These are code/CI implementation facts, not proof of live provider operation. Real Stripe test-mode flows, Mux + RealtimeKit interoperability, R2 recording import/playback, and device acceptance remain gated. Production paid checkout remains fail-closed until required provider configuration and the explicit RealtimeKit-to-Mux verification flag are present.
+
+
 **Status:** Stripe checkout, final-duration settlement, customer payment recovery, and payment-gated provider provisioning are implemented on the feature branch. Provider credentials and real-provider verification remain outstanding. No Production changes or deployment have been made.
 
 
@@ -160,7 +163,7 @@ This makes Stripe technically suitable but comparatively expensive for very smal
 - Preflight and draft creation now query the existing media account quota: included 2 GB plus unexpired admin grants, minus ready media item bytes and active upload reservations.
 - Capacity units are decimal GB (2 GB = 2,000,000,000 bytes). Accounts without a paid storage subscription receive the base 2 GB allowance; once subscribed, monthly billing covers the full allocation beginning with that first 2 GB.
 - When the host chooses public or private recording, the setup is blocked if no hosted-media capacity remains. Choosing “do not record” does not require media storage. The host page displays available capacity and links to the existing media account/storage request page.
-- This is a current-capacity check, not a reservation and not a guarantee that the full recording will fit. The actual file size depends on provider encoding and broadcast duration. The eventual start endpoint must calculate/confirm the expected recording size and atomically reserve storage before payment/start; that reservation lifecycle is not implemented yet.
+- This capacity check is supplemented by the atomic `reserveLivestreamStorage` reservation during draft creation. The reservation accounts for ready media, active upload reservations, other livestream reservations, and approved storage grants. Draft cancellation/expiry releases the reservation; recording finalization completes it only after the verified R2 byte count is known. Actual provider encoding can differ from the estimate, so import reconciliation can resize/account for the reservation and fail closed when quota is insufficient.
 - Added route tests for available quota reporting, full-storage blocking, no-recording behavior, and draft rejection when storage is full.
 
 ## Latest feature CI checkpoint — 2026-12-22
@@ -292,7 +295,7 @@ GitHub Actions run 158 (`50952551833`) passed on commit `c1e3234aec0599ecf9f0cf6
 - Preflight blocks a recording choice when the account's currently available quota is below the estimate, even if some storage remains. The host is told the estimate, available space, and shortfall and can request another approved 2 GB or choose a shorter maximum duration.
 - Draft creation calls the atomic `reserveLivestreamStorage` helper, which reserves capacity in the existing `live_broadcast_storage_reservations` table while accounting for ready media, upload reservations, other live-broadcast reservations, and approved storage grants. Idempotent retries reuse the same active reservation.
 - Draft cancellation and expiration release the associated reservation. “Do not record” creates no recording reservation and does not require hosted-media capacity.
-- Mux live input configuration now requests `new_asset_settings.master_access: "temporary"`. Mux documents that this makes a downloadable master MP4 available after the live-stream asset is completed; its URL expires after 24 hours. This prepares the archive-copy path to R2, but the importer is not implemented yet. Sources: [Mux live stream creation API](https://www.mux.com/docs/api-reference/video/live-streams/create-live-stream) and [Mux download-for-offline-editing guide](https://www.mux.com/docs/guides/download-for-offline-editing).
+- Mux live input configuration requests `new_asset_settings.master_access: "temporary"`. The recording importer is implemented in `src/livestream/recording-import.js` and the Worker scheduler; actual provider master readiness, R2 copy, checksum, playback, and cleanup still require live acceptance tests. Sources: [Mux live stream creation API](https://www.mux.com/docs/api-reference/video/live-streams/create-live-stream) and [Mux download-for-offline-editing guide](https://www.mux.com/docs/guides/download-for-offline-editing).
 - Added `resizeLivestreamStorageReservation` to allow an actual file larger than the estimate to increase its reservation only if the account's remaining quota permits it. This avoids silently exceeding the user's allowance.
 
 
@@ -426,7 +429,7 @@ GitHub Actions run 329 (`50956827577`) passed on commit `6ecbb411c0615c53b8adde9
 - RealtimeKit's host preset must permit camera/microphone and live streaming while disabling its recording permission. This preset configuration has not been verified in a real RealtimeKit app yet. External RTMP forwarding to Mux remains fail-closed until the real app test sets `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true`.
 - Added the RealtimeKit WebSocket signaling domain to the report-only CSP allowlist. Official network requirements: [RealtimeKit network allowlist](https://developers.cloudflare.com/realtime/realtimekit/platform/network-allowlist/). Web UI Kit integration follows [Cloudflare RealtimeKit Quickstart](https://developers.cloudflare.com/realtime/realtimekit/quickstart/).
 - GitHub Actions run 335 (`50956929992`) passed: **202 tests, 0 failures**, dependency audit, syntax checks, SQLite migration validation, and staging Worker dry-run with no warnings. No deployment or migration apply occurred.
-- Still not implemented: payment-provider capture/final-balance integration, the payment-gated start/provisioning route, and in-studio paid extensions. Those remain blocked on an explicit payment provider decision and real provider credentials/E2E verification.
+- At this historical checkpoint, payment capture/final-balance integration and payment-gated provider provisioning were not yet implemented. Subsequent sections and the current `src/livestream/routes.js`, `src/livestream/billing.js`, and provider modules implement those code paths. Real provider credentials and end-to-end verification remain outstanding; do not infer live readiness from this earlier checkpoint.
 
 
 ### Private viewer-token transport hardening — 2026-12-22
