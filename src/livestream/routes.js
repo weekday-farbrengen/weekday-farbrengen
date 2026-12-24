@@ -13,6 +13,34 @@ const MAX_SETUP_BYTES = 8192;
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 const BILLING_CONSENT_VERSION = "2026-12-21-v1";
 
+function broadcastProvidersReady(env) {
+  return Boolean(
+    env.MUX_TOKEN_ID && env.MUX_TOKEN_SECRET &&
+    env.REALTIMEKIT_ACCOUNT_ID && env.REALTIMEKIT_APP_ID && env.REALTIMEKIT_API_TOKEN &&
+    env.REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED === "true"
+  );
+}
+
+function paymentAvailability(env) {
+  if (!broadcastProvidersReady(env)) {
+    return {
+      available: false,
+      blockedBy: paymentAvailability(env).blockedBy,
+      paymentAvailable: paymentAvailability(env).available,
+      message: "Paid checkout is not available until the broadcast providers are configured and the RealtimeKit-to-Mux connection is verified. No payment will be taken."
+    };
+  }
+  if (!/^pk_(test|live)_[A-Za-z0-9]+$/.test(String(env.STRIPE_PUBLISHABLE_KEY || "")) ||
+      !/^sk_(test|live)_[A-Za-z0-9]+$/.test(String(env.STRIPE_SECRET_KEY || ""))) {
+    return {
+      available: false,
+      blockedBy: "stripe_not_configured",
+      message: "Card checkout is not configured yet. Your draft will not be charged and no broadcast will start."
+    };
+  }
+  return { available: true, blockedBy: null, message: "" };
+}
+
 function readCookie(request, name) {
   for (const part of String(request.headers.get("cookie") || "").split(";")) {
     const index = part.indexOf("=");
@@ -132,7 +160,8 @@ function createPrivateLinkToken() {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function publicDraft(row) {
+function publicDraft(row, env) {
+  const availability = paymentAvailability(env);
   return {
     id: row.id,
     visibility: row.visibility,
@@ -148,6 +177,8 @@ function publicDraft(row) {
     finalPaymentStatus: row.final_payment_status || "not_started",
     finalPaymentCents: Number(row.final_payment_cents || 0),
     finalPaymentRequiresAction: row.final_payment_requires_action === 1,
+    paymentAvailable: availability.available,
+    paymentBlockedBy: availability.blockedBy
   };
 }
 
@@ -888,7 +919,9 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
         intervalPriceCents: setup.intervalPriceCents,
         intervalMinutes: 30
       },
-      message: "Your choices are valid. Save the setup as a draft, then complete the initial $2.50 card payment. Broadcast-provider setup is still being completed, so the stream cannot start yet."
+      message: paymentAvailability(env).available
+        ? "Your choices are valid. Save the setup as a draft. This preflight does not charge your card; payment is collected only after you choose to continue to checkout."
+        : "Your choices are valid. You may save this setup as a draft, but paid checkout is not available yet. No payment will be taken and no broadcast can start until the required providers are verified."
     }, 200);
   }
 
@@ -1009,13 +1042,17 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     return json({
       ok: true,
       created: existing.id === id,
-      draft: publicDraft(existing),
+      draft: publicDraft(existing, env),
+      paymentAvailable: paymentAvailability(env).available,
+      paymentBlockedBy: paymentAvailability(env).blockedBy,
       recordingStorage: recordingStorageAfter,
       estimatedRecordingBytes,
       canStart: false,
-      message: setup.scheduledStartAt
-        ? "Your scheduled setup is saved until two hours after the selected start time. It has not been charged and no broadcast has started. Pay the initial $2.50 in advance; the public event appears only after payment is confirmed."
-        : "Your setup is saved as a draft for 24 hours. It has not been charged and no broadcast has started."
+      message: !paymentAvailability(env).available
+        ? "Your setup is saved as a draft. It has not been charged and no broadcast has started. Paid checkout is not available yet; no payment will be taken until the required providers and payment configuration are verified."
+        : setup.scheduledStartAt
+          ? "Your scheduled setup is saved until two hours after the selected start time. It has not been charged and no broadcast has started. Complete the initial $2.50 payment before the scheduled start; the public event appears only after payment is confirmed."
+          : "Your setup is saved as a draft for 24 hours. It has not been charged and no broadcast has started. Continue to secure checkout when you are ready."
     }, existing.id === id ? 201 : 200);
   }
 
@@ -1043,7 +1080,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       "created_at,draft_expires_at,scheduled_start_at,initial_payment_status,final_payment_status,final_payment_cents,final_payment_requires_action FROM live_broadcasts WHERE account_id=? AND status IN ('draft','awaiting_payment','expired','cancelled','ready','live','ending','ended','failed') " +
       "ORDER BY created_at DESC LIMIT 50"
     ).bind(account.id).all();
-    return json({ broadcasts: results.map(publicDraft) });
+    return json({ broadcasts: results.map(row => publicDraft(row, env)) });
   }
 
   if (isCancelDraft) {
