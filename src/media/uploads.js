@@ -68,7 +68,7 @@ async function createUploadIntent({ request, env, json }) {
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet. Your account and browser-only recording remain available." }, 503);
   const billingState = await env.DB.prepare("SELECT status FROM media_storage_subscriptions WHERE account_id=? ORDER BY created_at DESC LIMIT 1").bind(account.id).first();
-  if (billingState && ["past_due","unpaid","paused","canceled"].includes(billingState.status)) {
+  if (billingState && ["past_due","unpaid","paused","cancel_pending","canceled"].includes(billingState.status)) {
     return json({ error: "New uploads are paused because hosted-storage billing is not active. Existing recordings remain available to download during the grace period." }, 402);
   }
   const parsed = await readJson(request);
