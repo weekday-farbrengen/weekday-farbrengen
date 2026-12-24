@@ -71,9 +71,9 @@ def insert_admin_refund(record_id, refund_id, amount, status):
 # Same Stripe refund in the native webhook ledger and admin record is not
 # treated as two refunds when reserving the remaining original payment.
 insert_admin_refund("admin_same","re_same",500,"succeeded")
-insert_admin_refund("admin_pending","",1,"pending")
+insert_admin_refund("admin_pending",None,1,"pending")
 try:
-    insert_admin_refund("admin_over","",500,"pending")
+    insert_admin_refund("admin_over",None,500,"pending")
     raise AssertionError("The database must prevent concurrent/admin refunds from exceeding the original payment.")
 except sqlite3.IntegrityError as error:
     assert "Refund exceeds" in str(error)
