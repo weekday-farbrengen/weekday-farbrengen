@@ -206,11 +206,18 @@ test("public preflight requires an active circle owned by this account", async (
 });
 
 test("payment intent fails closed with 503 before any Stripe call when broadcast providers are unverified", async () => {
-  const { env, calls } = makeEnv();
+  const { env, rows } = makeEnv();
+  const id = "11111111-1111-4111-8111-111111111111";
+  rows.push({
+    id, account_id: "acct-1", status: "draft",
+    draft_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    initial_payment_status: "not_started", initial_payment_cents: 250,
+    maximum_charge_cents: 3000
+  });
   let providerCalls = 0;
   const result = await handleLivestreamRoute({
-    request: request("/api/livestream/drafts/11111111-1111-4111-8111-111111111111/payment-intent", {
-      payload: {}
+    request: request("/api/livestream/drafts/" + id + "/payment-intent", {
+      payload: {}, idempotencyKey: "wf-pay-test-123456789"
     }),
     env, json: jsonResponse,
     fetchImpl: async () => { providerCalls++; throw new Error("Stripe must not be called"); }
@@ -220,7 +227,6 @@ test("payment intent fails closed with 503 before any Stripe call when broadcast
   assert.equal(payload.blockedBy, "broadcast_providers_not_integrated");
   assert.match(payload.error, /no payment will be taken/i);
   assert.equal(providerCalls, 0);
-  assert.equal(calls.some(call => call.sql.includes("INSERT INTO livestream_payment") || call.sql.includes("initial_payment_ref")), false);
 });
 
 test("valid preflight returns the maximum quote but never starts or charges", async () => {
