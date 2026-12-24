@@ -39,9 +39,9 @@ External provider accounts and configuration must be prepared before soft launch
 
 If a provider account requires the owner's login, consent, or billing decision, record the exact action required and continue with other setup tracks. Never substitute guessed credentials or claim a provider is integrated when required secrets/resources are absent.
 
-## 3. Stripe test-mode verification
+## 3. Post-soft-launch Stripe test-mode verification
 
-Configure the staging Worker endpoint at `/api/webhooks/stripe` with its own Stripe test-mode signing secret. Subscribe the endpoint to:
+**Run only after the full-scope soft launch.** The staging Worker endpoint `/api/webhooks/stripe` must already be configured before launch with its own Stripe test-mode signing secret. Subscribe the endpoint to:
 
 - `payment_intent.succeeded`
 - `payment_intent.processing`
@@ -67,7 +67,7 @@ Run test-mode scenarios and confirm the D1 state, payment/refund records, outbox
 - [ ] Full `charge.refunded` reconciliation agrees with the per-refund lifecycle record.
 - [ ] Invalid signatures, unrelated PaymentIntents, partial refunds, wrong customer, wrong currency, and wrong amounts are rejected/ignored safely.
 
-## 4. Email delivery
+## 4. Post-soft-launch email delivery
 
 - [ ] Configure a sender identity that Resend authorizes for the actual recipient addresses. The default `onboarding@resend.dev` sender must not be assumed to work for arbitrary hosts.
 - [ ] Confirm `RESEND_API_KEY` and `NOTIFICATION_FROM` exist in the staging Worker secret/variable configuration.
@@ -75,7 +75,7 @@ Run test-mode scenarios and confirm the D1 state, payment/refund records, outbox
 - [ ] Force a provider rejection and confirm the outbox records the actual HTTP/error reason, retries with backoff, and creates exactly one Admin alert after the retry limit.
 - [ ] Confirm an Admin can find the exhausted-delivery alert in the existing Admin notification inbox.
 
-## 5. Mux and Cloudflare RealtimeKit
+## 5. Post-soft-launch Mux and Cloudflare RealtimeKit
 
 - [ ] Verify Mux live-stream creation, RTMP ingest, first-frame/active webhooks, reconnect/disconnect timestamps, and HLS playback.
 - [ ] Verify RealtimeKit meeting creation, host join, participant token refresh, meeting deactivation, and participant revocation.
@@ -85,7 +85,7 @@ Run test-mode scenarios and confirm the D1 state, payment/refund records, outbox
 - [ ] Verify Mux recording master readiness, R2 archive import, byte count, SHA-256, media visibility, and cleanup after successful finalization.
 - [ ] Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` until external RTMP interoperability is demonstrated against the actual RealtimeKit app and ingest endpoint.
 
-## 6. Browser and user acceptance
+## 6. Post-soft-launch browser and user acceptance
 
 - [ ] Android Chrome: create, pay, start, stop, recover payment, view public/private stream, and download recording.
 - [ ] iOS Safari: camera/microphone permissions, host studio, playback, payment authentication, and reconnect behavior.
@@ -95,17 +95,27 @@ Run test-mode scenarios and confirm the D1 state, payment/refund records, outbox
 - [ ] Verify private viewer links do not leak tokens through referrers, browser history, or public pages.
 - [ ] Verify no attendee is charged; only the host pays the upfront and final duration amounts.
 
-## 7. Production release
+## 7. Soft-launch deployment preparation and post-launch operations
 
-- [ ] Staging test report is complete and signed off.
-- [ ] Production D1 backup and rollback plan are confirmed.
-- [ ] Production Stripe webhook endpoint and signing secret are configured separately from staging.
-- [ ] Production sender identity and provider credentials are verified.
-- [ ] Apply migrations and deploy in the approved sequence.
+**Before soft launch — configuration only:**
+
+- [ ] Production D1 backup and rollback procedures are prepared and documented (do not perform live restore/acceptance drills before launch).
+- [ ] Production Stripe webhook endpoint and signing secret are configured separately from Staging.
+- [ ] Production sender identity and provider credentials are configured.
+- [ ] Required Production and Staging secrets, bindings, OAuth callbacks, and provider resource IDs are in place.
+- [ ] Apply migrations and deploy the complete full-scope release as the soft-launch action, following the approved sequence.
+
+**After soft launch — live acceptance:**
+
+- [ ] Complete the Staging test report and sign-off.
+- [ ] Exercise backup/restore and rollback procedures with safe test data.
 - [ ] Run post-deploy smoke tests and confirm scheduler/cron execution.
+- [ ] Complete all live Stripe, email, Mux/RealtimeKit, R2, archive, browser/device, and account-security checks in Sections 3–6.
 - [ ] Monitor payment, refund, provider-shutdown, recording-import, and email-outbox Admin alerts.
 
-## Latest repository verification — 2026-12-22
+## Historical repository verification snapshot — 2026-12-22
+
+The notes below describe repository/CI state at that date. The current timing rule at the top of this document supersedes any older wording about when live acceptance or deployment checks should occur.
 
 - The circle directory now shows confirmed-paid public scheduled livestreams on the associated circle cards, including their scheduled time and a clear manual-start note. It does not create a watch link until the event is live.
 - The regression test file now checks the existing Stripe final-payment authentication behavior and the upcoming-circle-card behavior.
