@@ -106,7 +106,7 @@ Only configuration names and status may be recorded here; never values.
 | 8 | Configure private Staging/Production R2 buckets, bindings and exact-origin CORS | Bucket names/bindings are in source; remote bucket/CORS readiness and backup/restore readiness are not verified |
 | 9 | Configure Resend sender/domain and environment-specific notification settings | Secret was previously reported configured for Preview/Production; sender authorization and actual delivery are not verified |
 | 10 | Configure Google OAuth and official YouTube channel/playlists | OAuth/channel authorization and publishing setup are not verified; publishing remains gated |
-| 11 | Integrate all required provider credentials/secrets and configuration before soft launch | Source/workflow names are documented in Sections 6 and 7; actual account values and resource readiness require owner-side setup |
+| 11 | Integrate all required provider credentials/secrets and configuration before soft launch | Source/workflow names are documented in `docs/mandatory-post-soft-launch-issues.md` Sections F and G; actual account values and resource readiness require owner-side setup |
 | 12 | Keep hosted uploads, billing and YouTube publishing behind release controls until acceptance and explicit approval | Production hosted uploads are disabled in `wrangler.jsonc`; billing and YouTube publishing remain gated |
 
 ## 8. Post-soft-launch live acceptance status
@@ -130,7 +130,7 @@ Not yet completed (post-soft-launch live tests):
 
 - Dedicated authenticated Admin Portal page: **Financial cost guard & monthly actuals**.
 - Migration `0039_admin_financial_cost_guard.sql` adds the monthly expense/revenue ledger, month-end reconciliation status, and initially seeded provider pricing assumptions. Pricing assumptions are not used in the actuals dashboard.
-- **Default reporting is actuals only** for the selected current or past month: successful livestream payment events less recorded refunds, manually entered actual receipts, actual invoice/statement expenses, and actual adjustments. Future months are rejected.
+- **Default reporting is actuals only** for the selected current or past month: successful livestream payment events and hosted-storage subscription receipts less successfully recorded refunds, manually entered actual receipts, actual invoice/statement expenses, and actual adjustments. Future months are rejected.
 - Actuals-only net result = recorded actual revenue + actual adjustments − recorded actual expenses. No provider estimates, assumed Stripe fees, future usage projections, theoretical session cushion, or budget allocations enter the bottom line or actuals CSV.
 - Actual Stripe processing fees and Mux, RealtimeKit, R2, Workers, D1, email, taxes, refunds, support and other charges must be entered from actual statements/invoices until verified automatic feeds exist. Missing actual cost categories appear as reconciliation warnings and are excluded from recorded net rather than estimated.
 - Historical-data-based forecasting may be built later as a separate clearly labelled feature; forecast calculations must never feed actuals totals or actuals exports.
