@@ -306,6 +306,16 @@ test("Stripe refund lifecycle records partial refunds without marking the origin
   assert.ok(runs.some(run=>run.sql.includes("live_broadcast_email_outbox")&&run.args[5].includes("$1.00")));
 });
 
+test("Stripe refund lifecycle ignores a refund larger than the original payment", async () => {
+  const { DB, batches } = setupDb({ initial_payment_status: "succeeded" });
+  const payload={id:"evt_over_refund_123456",type:"refund.created",data:{object:{
+    id:"re_over_refund_123456",payment_intent:intentId,amount:300,currency:"usd",status:"succeeded"
+  }}};
+  const response=await handleStripeWebhookRoute({request:request(payload),env:{DB,STRIPE_WEBHOOK_SECRET:secret},json,nowMs});
+  assert.equal((await response.json()).ignored,true);
+  assert.equal(batches.length,0);
+});
+
 test("multiple partial Stripe refunds mark the payment refunded only when their successful total reaches the original amount", async () => {
   const { DB, row, refundRows } = setupDb({ initial_payment_status: "succeeded" });
   const send = async (id,amount) => {
