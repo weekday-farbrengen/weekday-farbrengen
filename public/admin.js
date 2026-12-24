@@ -228,7 +228,7 @@ async function initAdminRefundReview(panel,headers){
    status.textContent='Found '+d.accounts.length+' account(s). Confirmed refunds are counted once per Stripe refund ID.';
    await loadFlagged();
    results.querySelectorAll('[data-refund-form]').forEach(form=>form.addEventListener('submit',async event=>{
-    event.preventDefault();const data=new FormData(form),amount=Number(data.get('amount')),reason=String(data.get('reason')||''),notes=String(data.get('reason_details')||'').trim(),paymentReference=String(data.get('payment_reference')||''),idempotencyKey=String(data.get('idempotency_key')||'');
+    event.preventDefault();const data=new FormData(form),amount=Number(data.get('amount')),reason=String(data.get('reason')||''),notes=String(data.get('reason_details')||'').trim(),paymentReference=String(data.get('payment_reference')||''),idempotencyKey=form.dataset.refundIdempotency||(form.dataset.refundIdempotency='admin_refund:'+crypto.randomUUID());
     if(!paymentReference||!Number.isFinite(amount)||amount<=0||Math.round(amount*100)>99999999){status.textContent='Choose a valid payment and refund amount.';return}
     if(reason==='unqualified_dispute'&&notes.length<20){status.textContent='For an unqualified dispute, enter at least 20 characters explaining the review.';return}
     const option=form.querySelector('[name="payment_reference"] option:checked'),remaining=Number(option?.dataset.remaining||0);
