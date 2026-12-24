@@ -1,7 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleAdminCostRoute } from '../src/admin-costs.js';
+import { handleAdminCostRoute, currentMonth, monthBounds } from '../src/admin-costs.js';
 
+test('financial reporting month follows New York local time at UTC month boundaries',()=>{
+ assert.equal(currentMonth(new Date('2027-01-01T04:30:00.000Z')),'2026-12');
+ assert.equal(currentMonth(new Date('2027-01-01T05:30:00.000Z')),'2027-01');
+});
+test('financial reporting month boundaries account for New York daylight saving time',()=>{
+ assert.deepEqual(monthBounds('2026-03'),{
+  start:'2026-03-01T05:00:00.000Z',
+  end:'2026-04-01T04:00:00.000Z'
+ });
+ assert.deepEqual(monthBounds('2026-11'),{
+  start:'2026-11-01T04:00:00.000Z',
+  end:'2026-12-01T05:00:00.000Z'
+ });
+});
 function database(){
  const queries=[];
  return {queries,
