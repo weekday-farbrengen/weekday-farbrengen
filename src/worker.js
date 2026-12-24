@@ -179,12 +179,20 @@ function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
  return new Date(guess+(guess-represented));
 }
 export function isValidLocalDateTime(dateStr,timeStr,tzid='America/New_York'){
- if(typeof dateStr!=='string'||typeof timeStr!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(timeStr))return false;
+ if(typeof dateStr!=='string'||typeof timeStr!=='string'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(dateStr)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(timeStr))return false;
  try{
-  const instant=localTimeAsDate(dateStr,timeStr,tzid);
-  const parts=new Intl.DateTimeFormat('en-US',{timeZone:tzid,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(instant);
-  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
-  return p.year+'-'+p.month+'-'+p.day===dateStr&&p.hour+':'+p.minute===timeStr;
+  const [y,m,d]=dateStr.split('-').map(Number),[hh,mm]=timeStr.split(':').map(Number);
+  const wallTime=Date.UTC(y,m-1,d,hh,mm);
+  const format=new Intl.DateTimeFormat('en-US',{timeZone:tzid,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  for(const hours of [-24,-12,-6,0,6,12,24]){
+   const sample=new Date(wallTime+hours*60*60*1000);
+   const p=Object.fromEntries(format.formatToParts(sample).map(x=>[x.type,x.value]));
+   const represented=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);
+   const candidate=new Date(wallTime-(represented-sample.getTime()));
+   const actual=Object.fromEntries(format.formatToParts(candidate).map(x=>[x.type,x.value]));
+   if(actual.year+'-'+actual.month+'-'+actual.day===dateStr&&actual.hour+':'+actual.minute===timeStr)return true;
+  }
+  return false;
  }catch{return false}
 }
 async function validDate(dateStr,env,day,time,latitude,longitude,tzid='America/New_York'){
