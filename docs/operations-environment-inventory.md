@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-24 (after PR #64 merge and successful Production deployment run `51480852741`)  
+**Last reconciled:** 2026-12-24 (after PR #67 merge and successful Production deployment run `51482605600`)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
 
@@ -147,6 +147,10 @@ Not yet completed (post-soft-launch live tests):
 - PR #63 merged at `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97`; Production deployment run `51479943203` completed successfully. It adds Turnstile protection to Hachlota/Source/Resource suggestions and applies no new D1 migration.
 - Live unauthenticated request to `GET /api/admin/overview` returned HTTP 401 with `Admin authorization required.`; no admin data was exposed.
 - PR #64 merged and its documentation-only Production deployment run `51480852741` completed successfully.
+- PR #65 merged at `812a0ac287a2e6dc2f9643d29169aa7a242f4dc`; Security, Livestream feature checks, and CodeQL passed.
+- PR #66 merged at `e3220035f8d195ad699e51dfadc8c56a4ca4e163`; its Production deployment run `51482485096` completed successfully. It aligns provider checklists with the post-soft-launch live-testing policy and records owner setup dependencies.
+- PR #67 merged at `9de44965240b1170f724cfcce33c2ef7383ad107`; Production deployment run `51482605600` completed successfully. The release removes the unsupported `Mixed` format from all public/creator forms and filters and enforces the seven approved formats in both circle creation and creator change requests. Its pre-merge Security, Livestream feature checks, and CodeQL passed.
+- No live provider, payment, upload, email-delivery, browser/device, or end-to-end acceptance tests were performed before soft launch. Provider account setup and code/configuration integration remain separate pre-launch tasks; live acceptance remains post-launch only.
 - PR #65 merged at `812a0ac287a2e6dc2f9643d29169aa7a242f4dc` after Security, Livestream feature checks, and CodeQL passed. It establishes: all provider accounts/configuration/integration are prepared before soft launch; all live provider/browser/device/payment/media/security/acceptance testing happens only after soft launch; unresolved blockers go into `docs/mandatory-post-soft-launch-issues.md`.
 - Mandatory post-soft-launch archive-retention decision: after launch, decide retention duration, retrieval and deletion process, and user-facing disclosure. Until then, preserve verified archive copies. Automated regression tests also verify an ordinary hosted-media session cookie and the same value presented as a Bearer token both receive HTTP 401. A live signed-in regular-account browser test is deliberately deferred until after implementation, per owner decision.
 - Staging D1 migration state and end-to-end browser/provider verification remain unverified. Do not label these as complete based on CI or Production deployment success.
