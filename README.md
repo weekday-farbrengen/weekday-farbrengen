@@ -74,4 +74,4 @@ The livestream and hosted-media code has substantial automated coverage, but ext
 
 ## Current release status
 
-A successful CI run or Worker deployment is not proof that live provider integrations, email delivery, browser behavior, or device compatibility have passed. The community soft launch is deliberately separate from full livestream/hosted-media production readiness. Keep the [soft-launch runbook](docs/soft-launch-runbook.md) and [operations inventory](docs/operations-environment-inventory.md) current after each verified change.
+A successful CI run or Worker deployment is not proof that live provider integrations, email delivery, browser behavior, or device compatibility have passed. The full-scope soft launch is not ready until every workstream in the [full-scope launch map](docs/full-scope-launch-map.md) has the required acceptance evidence. Keep the [soft-launch runbook](docs/soft-launch-runbook.md) and [operations inventory](docs/operations-environment-inventory.md) current after each verified change.
