@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-23 (after PR #53 merge; deployment state verified from PR #52 workflow)  
+**Last reconciled:** 2026-12-23 (after PR #54 merge; latest runtime deployment remains PR #52)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
 
@@ -149,3 +149,10 @@ Not completed by this deployment:
 - Mux/RealtimeKit interoperability, real recording import/playback, Stripe test-mode payment/webhook scenarios, mobile device compatibility, R2 archive/restore/delete drills, YouTube publishing, and final archive-retention policy remain unverified or gated. Do not market or depend on these as available until the relevant release gates pass.
 - The actuals-only Admin Financial Cost Guard is deployed; missing actual provider/invoice costs remain flagged rather than estimated.
 - Soft-launch test checklist and pause/rollback criteria: see [`docs/soft-launch-runbook.md`](soft-launch-runbook.md).
+
+
+## 11. Documentation reconciliation — December 23, 2026
+
+- README now describes the limited community soft-launch scope and clearly separates it from gated livestream, hosted recording/storage billing, and YouTube features.
+- Historical livestream implementation notes are chronological; older TODOs about storage reservation, payment-gated provisioning, and recording import are superseded by later implementation sections/current source. Live provider/browser acceptance remains outstanding.
+- The livestream release checklist now reflects the merged implementation and current Staging/provider acceptance gates rather than obsolete PR #35/#36 merge steps or migration-only range 0025–0028.

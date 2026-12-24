@@ -2,31 +2,32 @@
 
 This checklist separates repository/CI validation from tests that require the real provider accounts. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
 
+# Livestream release checklist
+
+This checklist separates repository/CI validation from tests that require the real provider accounts. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
+
+> **Current status — 2026-12-23:** The hosted-media foundation and livestream implementation PRs #35–#49 have been reconciled/merged into `main`; code includes Stripe checkout/final settlement/recovery, payment-gated Mux/RealtimeKit provisioning, recording import, storage reservation, and scheduler recovery. Automated CI coverage is extensive. The remaining release blockers are external: verified Staging D1 migration/backup, actual Stripe test-mode webhook/payment scenarios, actual Mux + RealtimeKit interoperability, R2 recording upload/import/playback/archive drills, and Android/iOS/desktop acceptance. Production hosted uploads and hosted-storage billing remain disabled. The community soft launch is governed separately by [the soft-launch runbook](soft-launch-runbook.md).
+
 ## 1. Before any staging deployment
 
-- [ ] Confirm the hosted-media base branch runs the full security and livestream validation workflow for pull requests targeting `feature/hosted-media-library`; the livestream branch's push workflow is an additional check, not a substitute for the dependent PR check.
+- [ ] Confirm a current backup of the Staging D1 database and verify the restore procedure.
+- [ ] Reconcile Staging Worker bindings, D1 database, private R2 bucket, CORS origins, and required secret/configuration names against `wrangler.jsonc` and the operations inventory. Never copy secret values into GitHub or logs.
+- [ ] Review the full current migration set through `0039_admin_financial_cost_guard.sql`; apply it to Staging only through the approved Staging deployment workflow after backup/restore readiness is confirmed. Do not use the Production deploy command for Staging.
+- [ ] Configure and verify provider credentials in Staging only. Keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until an actual RealtimeKit-to-Mux interoperability test passes.
+- [ ] Configure the private R2 bucket's CORS policy for the exact Staging/Preview origins before browser upload testing: allow `PUT` and request headers `Content-Type`, `If-None-Match`, and `x-amz-checksum-sha256`. Do not use wildcard origins for Production.
+- [ ] Deploy Staging only after explicit release approval; then run the test sections below.
 
-- [ ] Review PR #35 (hosted-media foundation) and merge it into `main` first, after approval.
-- [ ] Rebase or otherwise reconcile PR #36 against the merged hosted-media base. Review why GitHub currently reports an unusually large commit count before choosing a merge strategy; do not blindly merge or rewrite history.
-- [ ] Confirm the final PR diff contains the expected hosted-media and livestream files only.
-- [ ] Back up the staging D1 database and confirm the restore procedure.
-- [ ] Confirm staging Worker bindings, R2 bucket, D1 database, and required secret names. Never copy secret values into GitHub or logs.
-- [ ] Configure each provider's credentials separately in Staging (secret names only in this checklist): Stripe `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`; Mux `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_WEBHOOK_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_PRIVATE_KEY`; RealtimeKit `REALTIMEKIT_ACCOUNT_ID`, `REALTIMEKIT_APP_ID`, `REALTIMEKIT_API_TOKEN`, optional `REALTIMEKIT_HOST_PRESET`, and keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until interoperability is proven; Resend `RESEND_API_KEY`, `NOTIFICATION_FROM`, and `ADMIN_EMAIL`; R2 uploads `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, with `MEDIA_UPLOADS_ENABLED` enabled only in the intended non-production environment.
-- [ ] Configure the private R2 bucket's CORS policy for the exact Staging/Preview origins before browser upload testing: allow `PUT` and the request headers `Content-Type`, `If-None-Match`, and `x-amz-checksum-sha256`. Do not use wildcard origins for production. The browser uploads directly to the signed R2 URL; without this CORS rule the browser will block the upload even when the signature is valid.
-- [ ] Apply migrations 0025–0028 to staging only after the final migration review.
-- [ ] Deploy the staging Worker only after explicit release approval.
+## 2. Provider account and credential readiness
 
-## 2. Provider account signup — the next human step
+External provider end-to-end readiness is not verified. Do not assume that an existing secret name proves the credential is test-mode, valid, or connected to the correct project.
 
-The repository-side implementation is ready for provider onboarding, but no external provider accounts or credentials have been connected. Create/configure these accounts in this order, beginning with test/development access:
+1. **Stripe** — verify the intended Stripe account and test-mode keys; configure a Staging webhook endpoint and signing secret. Do not use live keys for acceptance testing.
+2. **Mux** — verify a Mux project, API token, webhook signing secret, and signing key pair for signed playback.
+3. **Cloudflare RealtimeKit** — verify an app/API token and a host preset that permits camera/microphone and live streaming while keeping recording disabled. Prove RTMP output reaches Mux and no unintended RealtimeKit-managed recording is created before setting the confirmation flag.
+4. **Resend** — verify the sender identity/domain for the actual test recipients. A configured API key or onboarding sender is not proof of arbitrary-recipient delivery.
+5. **Cloudflare R2** — verify a dedicated private Staging bucket, credentials, and exact-origin CORS.
 
-1. **Stripe** — create or use a Stripe account and start in test mode. We need API keys and a webhook endpoint secret for the Staging Worker. Do not enable live payments yet.
-2. **Mux** — create a Mux account/project with live-stream API access, a server API token, webhook signing secret, and signing key pair for signed playback.
-3. **Cloudflare RealtimeKit** — use the existing Cloudflare account if the product is available there; create a RealtimeKit app and API token. Configure a host preset that permits camera/microphone and live streaming while keeping recording disabled. The RTMP-to-Mux behavior must be proven before its confirmation flag is enabled.
-4. **Resend** — create an email-sending account/API key. To email arbitrary hosts, a sender domain must be verified. If Weekday Farbrengen does not yet have a domain it controls, treat broad host email delivery as blocked; do not substitute an unrelated business domain without an explicit decision. A provider onboarding sender is not a reliable production sender.
-5. **Cloudflare R2** — this is a Cloudflare storage resource, not a separate provider signup. Create/confirm a dedicated private Staging bucket and credentials in the existing Cloudflare account; configure exact-origin CORS as described below.
-
-After each account is created, add credentials only to the Staging Worker through the approved secret/configuration mechanism. Never paste secret values into chat, GitHub, source files, or logs. We can then perform provider-specific tests before considering production credentials.
+Add credentials only to the Staging Worker through the approved secret/configuration mechanism. Never paste secret values into chat, GitHub, source files, or logs.
 
 ## 3. Stripe test-mode verification
 
