@@ -112,3 +112,21 @@ test("admin refund records account, reason, payment and confirmed Stripe refund 
   assert.match(auditUpdate.sql,/provider_succeeded_at=CASE WHEN/);
  }finally{globalThis.fetch=originalFetch}
 });
+
+
+test("refund review exposes complete audit history and does not cap flagged accounts",async()=>{
+ const db=makeDb();
+ await invoke({path:"/api/admin/refunds/accounts?q=owner",db});
+ const historyQueries=db.calls.filter(x=>x.kind==="all"&&(
+  x.sql.includes("FROM admin_refund_records WHERE account_id=?")||
+  x.sql.includes("FROM live_broadcast_refunds r JOIN live_broadcasts")||
+  x.sql.includes("FROM media_storage_refunds r JOIN media_storage_receipts")
+ ));
+ assert.equal(historyQueries.length,3);
+ assert.ok(historyQueries.every(x=>! /LIMIT\s+\d+/i.test(x.sql)));
+ const reviewDb=makeDb();
+ await invoke({path:"/api/admin/refunds/review",db:reviewDb});
+ const reviewQuery=reviewDb.calls.find(x=>x.kind==="all"&&x.sql.includes("HAVING SUM(amount_cents)>2000"));
+ assert.ok(reviewQuery);
+ assert.ok(! /LIMIT\s+\d+/i.test(reviewQuery.sql));
+});
