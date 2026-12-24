@@ -122,6 +122,27 @@ test("admin refund records account, reason, payment and confirmed Stripe refund 
   const stripeParams=new URLSearchParams(stripeRequest.options.body);
   assert.equal(stripeParams.get("metadata[admin_refund_record_id]"),insert.args[0]);
   assert.equal(stripeParams.get("metadata[admin_refund_reason]"),"unqualified_dispute");
-  assert.ok(db.calls.some(x=>x.sql.includes("UPDATE admin_refund_records SET stripe_refund_id")));
+  const auditUpdate=db.calls.find(x=>x.sql.includes("UPDATE admin_refund_records SET stripe_refund_id"));
+  assert.ok(auditUpdate);
+  assert.match(auditUpdate.sql,/status=CASE WHEN status IN \\('succeeded','failed'\\) THEN status/);
+  assert.match(auditUpdate.sql,/provider_succeeded_at=CASE WHEN/);
  }finally{globalThis.fetch=originalFetch}
+});
+
+
+test("refund history and review queues do not truncate stored records",async()=>{
+ const db=makeDb();
+ await invoke({path:"/api/admin/refunds/accounts?q=owner",db});
+ const history=db.calls.filter(x=>x.kind==="all"&&(
+  x.sql.includes("FROM admin_refund_records WHERE account_id=?")||
+  x.sql.includes("FROM live_broadcast_refunds r JOIN live_broadcasts")||
+  x.sql.includes("FROM media_storage_refunds r JOIN media_storage_receipts")
+ ));
+ assert.equal(history.length,3);
+ assert.ok(history.every(x=>! /LIMIT\\s+\\d+/i.test(x.sql)));
+ const reviewDb=makeDb();
+ await invoke({path:"/api/admin/refunds/review",db:reviewDb});
+ const queue=reviewDb.calls.find(x=>x.kind==="all"&&x.sql.includes("HAVING SUM(amount_cents)>2000"));
+ assert.ok(queue);
+ assert.ok(! /LIMIT\\s+\\d+/i.test(queue.sql));
 });
