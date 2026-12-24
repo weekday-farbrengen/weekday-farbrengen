@@ -29,3 +29,8 @@ test("initial livestream checkout button is hidden until the server confirms pay
   assert.match(source, /Paid checkout is not available yet\. Your draft has not been charged and no broadcast has started\./);
   assert.match(source, /Initial payment at checkout \(not charged now\)/);
 });
+
+
+test("livestream setup cannot be saved as a draft until paid checkout is ready", () => {
+  assert.match(source, /if\(data\.paymentAvailable\)\{[\s\S]*?saveDraftButton\.classList\.remove\("hidden"\);[\s\S]*?\}else\{[\s\S]*?Paid livestream checkout is not ready yet\.[\s\S]*?saveDraftButton\.classList\.add\("hidden"\);/);
+});
