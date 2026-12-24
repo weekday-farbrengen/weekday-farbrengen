@@ -77,3 +77,42 @@ test("authenticated issue history is scoped to the session account",async()=>{
   assert.match(issueQuery.sql,/WHERE account_id=\?/);
   assert.deepEqual(issueQuery.args,[account.id]);
 });
+
+
+test("authenticated issue submission rejects unsupported categories and short notes before insertion",async()=>{
+ let inserts=0;
+ const DB={prepare(sql){return {bind(){return this},async first(){return {id:"acct-valid",email_normalized:"valid@example.com"}},async run(){inserts++;return {meta:{changes:1}}}}}};
+ for(const data of [
+  {category:"not-a-category",notes:"This note is long enough to pass the minimum length."},
+  {category:"other",notes:"Too short"}
+ ]){
+  const response=await handleMediaAccountIssueRoute({
+   request:new Request("https://example.test/api/media/issues",{method:"POST",headers:{
+    "content-type":"application/json","cookie":"__Host-wf_media_session="+"c".repeat(64)
+   },body:JSON.stringify(data)}),
+   env:{DB},json
+  });
+  assert.equal(response.status,400);
+ }
+ assert.equal(inserts,0);
+});
+
+test("admin issue status changes are audited and notify the account holder",async()=>{
+ const calls=[];
+ const issue={id:"11111111-1111-4111-8111-111111111111",account_id:"acct-user-789",account_email_snapshot:"owner@example.com",status:"open"};
+ const DB={prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this},
+  async first(){calls.push({kind:"first",sql,args:this.args});return issue},
+  async run(){calls.push({kind:"run",sql,args:this.args});return {meta:{changes:1}}}
+ }}};
+ let email="";
+ const response=await handleAdminMediaAccountIssueRoute({
+  request:new Request("https://example.test/api/admin/media/issues/"+issue.id,{method:"POST"}),
+  env:{DB},json,body:async()=>({status:"resolved"}),
+  sendEmail:async(_env,to,subject,body)=>{email=to+" "+subject+" "+body}
+ });
+ assert.equal(response.status,200);
+ assert.ok(calls.some(x=>x.kind==="run"&&x.sql.includes("UPDATE media_account_issues")&&x.args.includes("resolved")));
+ assert.ok(calls.some(x=>x.kind==="run"&&x.sql.includes("INSERT INTO media_audit_log")&&x.args.includes("account.issue.resolved")));
+ assert.match(email,/owner@example.com/);
+ assert.match(email,/resolved/);
+});
