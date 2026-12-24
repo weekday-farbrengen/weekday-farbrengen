@@ -215,7 +215,32 @@ test("valid preflight returns the maximum quote but never starts or charges", as
   assert.equal(payload.quote.initialPaymentCents, 250);
   assert.equal(payload.quote.maximumAuthorizedChargeCents, 3000);
   assert.equal(payload.blockedBy, "broadcast_providers_not_integrated");
+  assert.equal(payload.paymentAvailable, false);
+  assert.match(payload.message, /no payment will be taken/i);
   assert.equal(payload.estimatedRecordingBytes, 6210000000);
+});
+
+test("preflight reports checkout as available only when Stripe and both verified broadcast providers are configured", async () => {
+  const { env } = makeEnv();
+  Object.assign(env, {
+    STRIPE_SECRET_KEY: "sk_test_123456789",
+    STRIPE_PUBLISHABLE_KEY: "pk_test_123456789",
+    MUX_TOKEN_ID: "mux-test-id",
+    MUX_TOKEN_SECRET: "mux-test-secret",
+    REALTIMEKIT_ACCOUNT_ID: "realtime-account",
+    REALTIMEKIT_APP_ID: "realtime-app",
+    REALTIMEKIT_API_TOKEN: "realtime-token",
+    REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED: "true"
+  });
+  const result = await handleLivestreamRoute({
+    request: request("/api/livestream/preflight", { payload: setup() }),
+    env, json: jsonResponse
+  });
+  const payload = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(payload.paymentAvailable, true);
+  assert.equal(payload.blockedBy, null);
+  assert.match(payload.message, /preflight does not charge/i);
 });
 
 test("private preflight does not query a public circle", async () => {
@@ -239,6 +264,10 @@ test("draft creation persists setup and consent but cannot start or charge", asy
   assert.equal(payload.canStart, false);
   assert.equal(payload.draft.status, "draft");
   assert.equal(payload.draft.maximumChargeCents, 3000);
+  assert.equal(payload.paymentAvailable, false);
+  assert.equal(payload.draft.paymentAvailable, false);
+  assert.equal(payload.paymentBlockedBy, "broadcast_providers_not_integrated");
+  assert.match(payload.message, /has not been charged/i);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].billing_consent_version, "2026-12-21-v1");
   assert.equal(rows[0].private_link_token_hash, null);
