@@ -90,7 +90,8 @@ test("successful hosted-storage refunds are linked to their actual invoice", asy
   const refund = DB.calls.find(x => x.sql.includes("INSERT INTO media_storage_refunds"));
   assert.ok(refund);
   assert.deepEqual(refund.args.slice(0, 5), ["re_12345678", "in_12345678", 20, "usd", "succeeded"]);
-  assert.match(refund.sql, /last_event_created<=excluded\.last_event_created/);
+  assert.match(refund.sql, /last_event_created<excluded\.last_event_created/);
+  assert.match(refund.sql, /excluded\.status='succeeded'/);
 });
 
 test("refund processing retries rather than silently dropping a refund before its receipt is known", async () => {
