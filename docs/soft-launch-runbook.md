@@ -2,7 +2,7 @@
 
 **Target:** Thursday night, December 24, 2026 (America/New_York)  
 **Purpose:** Invite a limited first group to use the complete Weekday Farbrengen product and collect real feedback across every workstream.  
-**Release type:** Full-scope controlled soft launch. Community, content, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing are all part of this launch target. No major product area is intentionally deferred. Provider credentials, customer charges, media retention, and irreversible operations still require their safety checks before activation.
+**Release type:** Full-scope controlled soft launch. Community, content, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing are all part of this launch target. No major product area is intentionally deferred. **All live testing happens after the soft launch.** Before launch, all required accounts must be created, configured, and integrated; live provider, browser, device, payment, media, and end-to-end acceptance testing must not be performed before launch. Automated CI/unit tests and non-live code/configuration checks may run before launch.
 
 ## 1. What the soft launch is for
 
@@ -48,9 +48,9 @@ Complete these before sending the soft-launch link:
 - [ ] Confirm the public site does not imply that hosted uploads, paid storage, paid livestreams, or YouTube publishing are ready if their external setup/tests remain incomplete.
 - [ ] Confirm a rollback path is available: revert the last release or disable the affected public entry point; do not delete user submissions or media as a rollback shortcut.
 
-## 4. Live soft-launch test matrix
+## 4. Post-soft-launch live test matrix
 
-Use real but low-risk test submissions. Avoid entering anyone's exact home address or unnecessary personal details.
+**Timing rule:** Start this matrix only after the full-scope soft launch has begun. Do not perform these live tests before launch. Use real but low-risk test submissions. Avoid entering anyone's exact home address or unnecessary personal details.
 
 ### A. Circle lifecycle
 
@@ -110,9 +110,9 @@ Use real but low-risk test submissions. Avoid entering anyone's exact home addre
 - [ ] Confirm private livestream links are never placed in public listings or referrers.
 - [ ] Report any unexpected access, data exposure, or cross-account visibility immediately and pause the affected feature.
 
-## 5. Integrated media, payments, and provider acceptance
+## 5. Post-soft-launch integrated media, payments, and provider acceptance
 
-These tests are required for the full-scope launch. They are not optional or post-launch tracks:
+These tests are mandatory immediately after the full-scope soft launch. They are not pre-launch tasks. Before launch, create/configure the provider accounts, provision required resources, set secrets, and complete code/configuration integration; do not execute live acceptance tests:
 
 1. Configure and verify Staging D1 migrations and backups.
 2. Configure Stripe test mode and test payment intents, authentication-required flows, duplicate/out-of-order webhooks, refunds, failures, and email notices.
@@ -123,7 +123,7 @@ These tests are required for the full-scope launch. They are not optional or pos
 7. Verify Day 88 archive copy, Day 89 checksum, Day 90 pointer switch/deletion, restore, and failure alerts using test objects.
 8. Complete Android, iOS Safari, and desktop tests for recording and livestream workflows.
 9. Complete the separate live signed-in regular-account vs admin endpoint test.
-10. Decide the final archive-retention policy and obtain explicit approval before enabling Production hosted uploads or billing.
+10. After launch, remind the owner to decide the long-term archive-retention policy. Until that decision is made, do not silently delete verified archive copies; preserve them and document the unresolved policy.
 
 ## 6. Pause / rollback triggers
 
@@ -141,7 +141,7 @@ Preserve evidence without copying secrets or private user data into GitHub issue
 
 ## 7. Launch status record
 
-Update this section after each test session:
+Before launch, update only account-setup and integration readiness; leave all live-test statuses pending. After launch, update this section after each test session:
 
 | Area | Status | Notes / evidence |
 |---|---|---|
@@ -154,8 +154,8 @@ Update this section after each test session:
 | Map privacy | Not yet performed | |
 | Android / iOS / desktop (all launch features) | Not yet performed | |
 | Email delivery | Not yet verified | |
-| Livestream provider E2E | Not yet verified; required for full-scope launch | |
-| Hosted uploads and billing | Disabled / not verified; required for full-scope launch | |
-| Live signed-in regular-user security test | Deferred until implementation is complete; required before full-scope launch | |
+| Livestream provider E2E | Pending — perform only after soft launch | |
+| Hosted uploads and billing | Accounts/integration must be configured pre-launch; live verification only after soft launch | |
+| Live signed-in regular-user security test | Pending — perform only after soft launch | |
 
 **Important:** CI passing proves the automated checks passed. A successful Worker deployment proves the deployment workflow completed. Neither proves the live user experience or third-party providers have passed the tests above.
