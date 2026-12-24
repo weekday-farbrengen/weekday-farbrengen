@@ -4,7 +4,7 @@ import { quote } from "../src/media/subscription-routes.js";
 
 const nowIso = "2026-12-24T03:00:00.000Z";
 const price = {
-  id: "price_hosted_76",
+  id: "price_hosted76",
   active: true,
   currency: "usd",
   unit_amount: 76,
