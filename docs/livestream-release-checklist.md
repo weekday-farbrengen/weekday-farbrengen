@@ -1,33 +1,43 @@
 # Livestream release checklist
 
-This checklist separates repository/CI validation from tests that require the real provider accounts. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
+This checklist separates pre-launch account/configuration integration from post-soft-launch live acceptance. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
+
+**Timing rule:** Before soft launch, create/configure all provider accounts, provision resources, set credentials/secrets/webhooks, and complete code/configuration integration. Do not deploy a live acceptance environment, send test transactions, upload media, send test emails, exercise provider endpoints, or run browser/device end-to-end tests before the full-scope soft launch. All live acceptance tests in this checklist begin only after soft launch. Automated CI/unit/static checks and non-live configuration review may run before launch.
+
+**Blocker rule:** Make a focused attempt to complete setup. If blocked, record the exact symptom, attempts, risk, required owner action, and next step in [mandatory post-soft-launch issues](mandatory-post-soft-launch-issues.md), then continue with other workstreams. Do not enter endless troubleshooting loops.
 
 # Livestream release checklist
 
-This checklist separates repository/CI validation from tests that require the real provider accounts. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
+This checklist separates pre-launch account/configuration integration from post-soft-launch live acceptance. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
+
+**Timing rule:** Before soft launch, create/configure all provider accounts, provision resources, set credentials/secrets/webhooks, and complete code/configuration integration. Do not deploy a live acceptance environment, send test transactions, upload media, send test emails, exercise provider endpoints, or run browser/device end-to-end tests before the full-scope soft launch. All live acceptance tests in this checklist begin only after soft launch. Automated CI/unit/static checks and non-live configuration review may run before launch.
+
+**Blocker rule:** Make a focused attempt to complete setup. If blocked, record the exact symptom, attempts, risk, required owner action, and next step in [mandatory post-soft-launch issues](mandatory-post-soft-launch-issues.md), then continue with other workstreams. Do not enter endless troubleshooting loops.
 
 > **Current status — 2026-12-23:** The hosted-media foundation and livestream implementation PRs #35–#49 have been reconciled/merged into `main`; code includes Stripe checkout/final settlement/recovery, payment-gated Mux/RealtimeKit provisioning, recording import, storage reservation, and scheduler recovery. Automated CI coverage is extensive. The remaining release blockers are external: verified Staging D1 migration/backup, actual Stripe test-mode webhook/payment scenarios, actual Mux + RealtimeKit interoperability, R2 recording upload/import/playback/archive drills, and Android/iOS/desktop acceptance. Production hosted uploads and hosted-storage billing remain disabled until those gates pass. Livestreaming, hosted media, subscriptions and YouTube are included in the same full-scope soft launch; see the [full-scope launch map](full-scope-launch-map.md) and [soft-launch runbook](soft-launch-runbook.md).
 
-## 1. Before any staging deployment
+## 1. Pre-launch provider account and configuration setup (no live tests)
 
-- [ ] Confirm a current backup of the Staging D1 database and verify the restore procedure.
-- [ ] Reconcile Staging Worker bindings, D1 database, private R2 bucket, CORS origins, and required secret/configuration names against `wrangler.jsonc` and the operations inventory. Never copy secret values into GitHub or logs.
-- [ ] Review the full current migration set through `0039_admin_financial_cost_guard.sql`; apply it to Staging only through the approved Staging deployment workflow after backup/restore readiness is confirmed. Do not use the Production deploy command for Staging.
-- [ ] Configure and verify provider credentials in Staging only. Keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until an actual RealtimeKit-to-Mux interoperability test passes.
-- [ ] Configure the private R2 bucket's CORS policy for the exact Staging/Preview origins before browser upload testing: allow `PUT` and request headers `Content-Type`, `If-None-Match`, and `x-amz-checksum-sha256`. Do not use wildcard origins for Production.
-- [ ] Deploy Staging only after explicit release approval; then run the test sections below.
+- [ ] Prepare Staging and Production resource definitions and exact Worker/D1/R2 bindings from `wrangler.jsonc`; keep credentials isolated by environment.
+- [ ] Prepare the migration set through `0039_admin_financial_cost_guard.sql` and the approved Staging deployment/backup/rollback procedures. Do not run live migration/restore acceptance drills before soft launch.
+- [ ] Configure the private Staging and Production R2 buckets, bindings, CORS policies, and archive paths. CORS must use exact approved origins; never use wildcard origins for Production.
+- [ ] Add provider credentials only through the approved secret/configuration mechanism. Never paste secret values into chat, GitHub, source files, or logs.
+- [ ] Complete code/configuration integration for every provider. Do not claim provider interoperability, email delivery, payments, uploads, or playback are live-verified.
+- [ ] Keep customer-impacting release controls in place until the corresponding post-launch live acceptance checks pass.
 
-## 2. Provider account and credential readiness
+## 2. Provider account and credential readiness (pre-launch setup only)
 
-External provider end-to-end readiness is not verified. Do not assume that an existing secret name proves the credential is test-mode, valid, or connected to the correct project.
+External provider accounts and configuration must be prepared before soft launch. This section is about account creation, resource provisioning, credential/webhook/OAuth configuration, and code integration—not live acceptance testing.
 
-1. **Stripe** — verify the intended Stripe account and test-mode keys; configure a Staging webhook endpoint and signing secret. Do not use live keys for acceptance testing.
-2. **Mux** — verify a Mux project, API token, webhook signing secret, and signing key pair for signed playback.
-3. **Cloudflare RealtimeKit** — verify an app/API token and a host preset that permits camera/microphone and live streaming while keeping recording disabled. Prove RTMP output reaches Mux and no unintended RealtimeKit-managed recording is created before setting the confirmation flag.
-4. **Resend** — verify the sender identity/domain for the actual test recipients. A configured API key or onboarding sender is not proof of arbitrary-recipient delivery.
-5. **Cloudflare R2** — verify a dedicated private Staging bucket, credentials, and exact-origin CORS.
+1. **Stripe** — configure the intended account(s), separate test/live keys, hosted-storage monthly Price, hosted-storage webhook secret and restricted portal, plus livestream products/prices and webhook endpoints/secrets. Do not create live customer charges before launch.
+2. **Mux** — configure the project, API credentials, webhook signing secret, signing key pair, and playback policy.
+3. **Cloudflare RealtimeKit** — configure the app/API token and host preset. Keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until the post-launch interoperability test passes.
+4. **Resend** — configure sender identity/domain and API credentials. Do not treat a configured key as proof of successful delivery.
+5. **Cloudflare R2** — provision dedicated private Staging and Production buckets, bindings, credentials, CORS, and archive prefixes.
+6. **Google/YouTube** — configure OAuth client, encryption key, official channel authorization, playlist permissions, and callback URL before launch. Keep publishing behind its release control until post-launch live verification.
+7. **Cloudflare Workers/D1** — prepare environment-specific bindings, migration deployment workflow, backup/restore procedure, cron, monitoring, and rollback configuration.
 
-Add credentials only to the Staging Worker through the approved secret/configuration mechanism. Never paste secret values into chat, GitHub, source files, or logs.
+If a provider account requires the owner's login, consent, or billing decision, record the exact action required and continue with other setup tracks. Never substitute guessed credentials or claim a provider is integrated when required secrets/resources are absent.
 
 ## 3. Stripe test-mode verification
 
