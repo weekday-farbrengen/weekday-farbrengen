@@ -1,39 +1,77 @@
 # Weekday Farbrengen
 
-Mobile-first MVP for organizing small, steady weekday and weeknight farbrengen circles.
+Mobile-first platform for organizing small, steady weekday and weeknight farbrengen circles.
+
+The project is preparing for a **controlled community soft launch on December 24, 2026**. The soft launch covers the public circle/community experience. Livestream payments, hosted recording uploads/storage subscriptions, and YouTube publishing remain separate gated features until their provider and browser acceptance tests are complete.
+
+See [the soft-launch runbook](docs/soft-launch-runbook.md) and [the operations/environment inventory](docs/operations-environment-inventory.md).
 
 ## Stack
+
 - Cloudflare Worker: `src/worker.js`
 - Static frontend: `public/`
 - Cloudflare D1: `weekday-farbrengen-db`
-- Hebrew calendar checks: `@hebcal/core`
+- Cloudflare R2: private media buckets through the `MEDIA_BUCKET` binding
+- Hebrew calendar and zmanim: `@hebcal/core`
 
 ## Local development
+
 ```sh
 npm install
 npm run db:migrate:local
 npm run dev
 ```
 
-## Deploy
-The `npm run deploy` script first applies the D1 migrations remotely, then deploys the Worker and static assets:
+Run automated tests with:
+
+```sh
+npm test
+```
+
+## Deployment
+
+The `npm run deploy` script applies the Production D1 migrations remotely and then deploys the Worker and static assets:
+
 ```sh
 npm install
 npm run deploy
 ```
 
+Do not run this casually: it changes the live Production database schema and Worker. Use the reviewed GitHub deployment workflow and the project's release/approval process. Staging has a separate `npm run deploy:staging` script.
+
 Cloudflare configuration is in `wrangler.jsonc`. The D1 binding must remain named `DB`, and the static asset binding must remain `ASSETS`.
 
-Before using the admin panel, set a Worker secret named `ADMIN_TOKEN` in Cloudflare. The admin panel sends it as a Bearer token. Use a long, unique random value and do not commit it to GitHub.\n\n## Admin notifications\nThe admin dashboard keeps a durable inbox for new circle submissions, join requests, and nearby-circle notification subscriptions. Email delivery is optional: configure `ADMIN_EMAIL` and `NOTIFICATION_FROM` as Worker variables and `RESEND_API_KEY` as a Worker secret. Without these settings, alerts remain available in the admin dashboard. Use a sender address verified with Resend for production delivery.\n\n## Hebrew calendar and recurring exports\nCircle submissions store an IANA time zone (for example `America/New_York`) and first meeting date. The calendar preview uses the circle coordinates, selected local meeting time, and local sunset to display the Hebrew date, Diaspora parsha, Hebcal observances, and a curated list of major Chabad yoma depagra. Additional local or community dates can be maintained in the admin excluded-date list. Calendar export generates dated occurrences, skipping dates rejected by the calendar rules. Hebrew calendar estimates are informational and are not halachic rulings.
+## Admin access and notifications
 
-## Map location lookup
-Intersection lookup tries TomTom Orbis Geocoding first (`TOMTOM_API_KEY` Worker secret), then HERE Geocoding & Search (`HERE_API_KEY` Worker secret), and only then uses public OpenStreetMap Overpass instances as a best-effort fallback. Keep both provider keys as Cloudflare Worker secrets; never add them to frontend code or commit them. TomTom's current Geocoding API free allowance is 20,000 requests/month; HERE offers free monthly transactions subject to its current plan limits. Provider availability and coverage vary by country, so failed/ambiguous matches are reported rather than silently placing an unverified pin. Mapbox is intentionally not used because its Geocoding results are restricted to use with a Mapbox map, while this site currently uses Leaflet/OpenStreetMap tiles.
+- Admin API routes require the `ADMIN_TOKEN` Worker secret in an `Authorization: Bearer` header. Use a long, unique random value and never commit it or paste it into chat/logs.
+- Unauthenticated requests and ordinary hosted-media account sessions are not administrator credentials; regression tests require HTTP 401 for those requests.
+- The Admin dashboard maintains a durable inbox for circle submissions, join requests, content suggestions, and delivery failures.
+- Email uses Resend. Configure `RESEND_API_KEY`, `ADMIN_EMAIL`, and a verified `NOTIFICATION_FROM` sender as appropriate. A configured key alone is not proof that real mail delivery works; verify with a real mailbox during acceptance testing.
 
-Street suggestions use the Photon geocoding service. The final intersection/block lookup is routed through the same-origin Worker endpoint, which tries multiple OpenStreetMap Overpass instances. If those public services are unavailable, the lookup may temporarily fail; street autocomplete can still work independently.
+## Circles, scheduling, and privacy
 
-## Important MVP limitations
-This is a development MVP, not production-ready software. The current date validation checks the selected weekday, owner-maintained excluded dates, the Motzaei Shabbos toggle, and Hebrew-calendar flags for Yom Tov, Chol HaMoed, Rosh Chodesh, Shabbat Mevarchim, major/minor fasts, minor/modern holidays, Chanukah, and Yom Kippur Katan. It uses Hebcal's NOAA-based sunset and 8.5-degree nightfall calculation at the circle coordinates, with `America/New_York` as the current time-zone assumption. Motzaei Shabbos submissions must be after the calculated nightfall. The owner must still maintain the excluded-date list for Chassidic dates and yoma depagra not represented by the built-in flags. The times are calendar estimates, not halachic rulings; the owner should confirm the local practice with a rav or mashpia.
+- Circle submissions are reviewed before public listing. Hosts use their private creator-management link for circle changes and lifecycle actions; join requests are scoped to the circle and its host.
+- Public listings and map pins use an approximate public location. The exact private meeting address is not returned by the public circles API. After a host approves a join request, the private meeting details are sent only to that applicant.
+- Circle scheduling stores an IANA time zone, first meeting date, and recurring/one-off schedule. Calendar previews and next-session displays use the circle's local time zone and location.
+- Date checks use the selected weekday, owner-maintained excluded dates, the Motzaei Shabbos setting, Hebrew-calendar observances, and local sunset/nightfall calculations. These are calendar estimates, not halachic rulings. The owner must maintain community-specific excluded dates not represented by built-in flags and should confirm local practice with a rav or mashpia.
+- Circle creators should never enter an exact home address into a public-location field. Use the separate private-address field only when needed for host operations.
 
-The map page uses Leaflet and OpenStreetMap tiles. Circle hosts enter a separate public street/cross-street description; the exact private address is never returned by the public circles API. The public description is geocoded on submission and the resulting coordinates are used for map pins. The map supports day/time filters and optional browser-based nearby sorting. Listings without coordinates remain visible in the list but do not receive a map pin.
+## Map lookup
 
-Secure member/host accounts, host-visible join-request management and approval, email/SMS notifications, accurate next-session generation, valid per-circle calendar event times, resolution logs, circle splitting, and complete admin metrics/moderation still need implementation and testing. Do not publish sensitive home addresses or rely on this MVP for private member data until access controls are implemented and independently tested.
+Intersection geocoding tries Google first, then TomTom Orbis, HERE, and finally public OpenStreetMap Overpass instances as a best-effort fallback. Street suggestions use Photon. Provider availability and coverage vary; ambiguous or failed matches must not silently create an unverified pin. API keys belong only in Worker secrets, never in frontend code or Git.
+
+The map uses Leaflet/OpenStreetMap tiles. Listings without coordinates remain visible in list views but do not receive a map pin.
+
+## Livestream and hosted media — gated
+
+The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete.
+
+- Paid livestream checkout and provider start fail closed until required Stripe/Mux/RealtimeKit configuration is present and the RealtimeKit-to-Mux external RTMP behavior has been verified. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
+- Hosted recording uploads and hosted-storage billing remain **disabled in Production**. Do not enable `MEDIA_UPLOADS_ENABLED` or configure live hosted-storage billing without the separate release gates and explicit approval.
+- Hosted-storage pricing is $0.76 per decimal 2 GB block per month; once subscribed, the full approved allocation including the first 2 GB is billed. One subscription line item uses the total block count.
+- YouTube publishing remains disabled until Google OAuth and the official channel/playlist setup are complete and tested.
+- Real Stripe test-mode flows, Mux/RealtimeKit interoperability, R2 upload/import/playback/archive drills, and Android/iOS/desktop media acceptance remain outstanding.
+
+## Current release status
+
+A successful CI run or Worker deployment is not proof that live provider integrations, email delivery, browser behavior, or device compatibility have passed. The community soft launch is deliberately separate from full livestream/hosted-media production readiness. Keep the [soft-launch runbook](docs/soft-launch-runbook.md) and [operations inventory](docs/operations-environment-inventory.md) current after each verified change.
