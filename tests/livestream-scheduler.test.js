@@ -1092,7 +1092,7 @@ test("unstarted failed broadcast receives an idempotent $2.50 refund to its orig
       assert.equal(options.headers["idempotency-key"], "wf-live-unstarted-refund-" + due.id + "-attempt-1");
       return new Response(JSON.stringify({
         id: "re_unstarted_123456", payment_intent: due.initial_payment_ref,
-        amount: 250, status: "succeeded", created: 1_800_000_000
+        amount: 250, currency: "usd", status: "succeeded", created: 1_800_000_000
       }));
     }
   });
@@ -1192,7 +1192,7 @@ test("an ambiguous unstarted-refund timeout retries with the same Stripe idempot
       idempotencyKeys.push(options.headers["idempotency-key"]);
       return new Response(JSON.stringify({
         id: "re_unstarted_recovered", payment_intent: broadcast.initial_payment_ref,
-        amount: 250, status: "succeeded"
+        amount: 250, currency: "usd", status: "succeeded"
       }));
     },
     logger: { error() {} }
@@ -1480,7 +1480,7 @@ test("a definitive failed refund is recorded and retried later with a fresh idem
       stripeRequest = { url: String(url), headers: options.headers, body: options.body };
       return new Response(JSON.stringify({
         id: "re_failed_123456789", payment_intent: due.initial_payment_ref,
-        amount: 250, status: "failed"
+        amount: 250, currency: "usd", status: "failed"
       }), { status: 200, headers: { "content-type": "application/json" } });
     }
   });
@@ -1533,7 +1533,7 @@ test("unstarted livestream refund sends one progress email when Stripe is still 
     nowMs: Date.parse("2026-12-22T04:00:00.000Z"),
     fetchImpl: async () => new Response(JSON.stringify({
       id: "re_unstarted_pending_123", payment_intent: due.initial_payment_ref,
-      amount: 250, status: "pending"
+      amount: 250, currency: "usd", status: "pending"
     }))
   });
   assert.deepEqual(result, { due: true, claimed: true, refunded: false, status: "pending" });
