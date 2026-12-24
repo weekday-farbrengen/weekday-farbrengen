@@ -292,7 +292,7 @@ test('content suggestions require Turnstile and are accepted after successful ve
  assert.equal(response.status,201);
  assert.equal(writes.length,1);
  assert.match(writes[0].sql,/INSERT INTO content_suggestions/);
- assert.equal(writes[0].args[7],'pending');
+ assert.match(writes[0].sql,/VALUES\\([^)]*'pending'/);
 });
 
 test('content suggestion pages load the shared Turnstile protection script',()=>{
