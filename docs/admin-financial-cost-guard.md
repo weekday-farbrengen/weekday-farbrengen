@@ -5,7 +5,8 @@ The private Admin Portal includes a dedicated **Financial cost guard** page. Its
 ## Actuals-only reporting rule
 
 The monthly dashboard and CSV export include only:
-- Successful livestream payment events, less successfully recorded refunds.
+- Successful livestream payment events and hosted-storage subscription receipts, less successfully recorded refunds.
+- Admin-issued refunds with a confirmed Stripe success status, including partial refunds, even if webhook delivery is delayed; matching native webhook records are deduplicated by Stripe refund ID.
 - Actual other revenue manually entered from received payments or reconciled statements.
 - Actual expenses manually entered from provider invoices, Stripe balance/fee statements, Cloudflare bills, receipts, tax records and other source documents.
 - Actual adjustments recorded by an administrator.
@@ -17,13 +18,13 @@ Only current and past months are accepted. Future periods are rejected by both t
 
 ## Monthly bottom line
 
-- Actual revenue = livestream receipts after recorded refunds + manually recorded other receipts.
+- Actual revenue = livestream receipts after successful refunds + hosted-storage subscription receipts after successful refunds + manually recorded other receipts.
 - Actual expenses = expense entries supported by an actual invoice, statement, bill or receipt.
 - Recorded net = actual revenue + actual adjustments − actual expenses.
 - Net margin is calculated from those recorded actuals only.
 - A month remains provisional until the admin confirms reconciliation. Confirmation is an attestation that invoices/statements were reviewed, not an independent audit.
 
-All amounts are stored as integer USD cents. The ledger categories cover Mux, RealtimeKit, R2/storage, Workers, D1, email, Stripe, taxes, refunds, support and other costs. The Stripe payment-event integration records livestream receipts and recorded refunds; actual Stripe processing fees must be entered from the Stripe balance/fee statement. Provider costs and shared Cloudflare costs must likewise be entered from actual invoices/statements until verified billing feeds are implemented.
+All amounts are stored as integer USD cents. The ledger categories cover Mux, RealtimeKit, R2/storage, Workers, D1, email, Stripe, taxes, refunds, support and other costs. The Stripe integrations record livestream and hosted-storage receipts and refunds. Admin-issued refunds are retained in a durable audit ledger and reconciled into monthly actuals even if the corresponding webhook record is delayed or missing; duplicate webhook/admin entries are counted once by Stripe refund ID. Actual Stripe processing fees must still be entered from the Stripe balance/fee statement. Provider costs and shared Cloudflare costs must likewise be entered from actual invoices/statements until verified billing feeds are implemented.
 
 ## Missing-cost guard
 
@@ -35,9 +36,9 @@ A future, separate feature may use historical broadcast minutes, viewer usage, p
 
 ## Safety and automation limits
 
-- Hosted-storage subscription invoice receipts are not yet imported automatically; reconcile Stripe reports and enter actual receipts.
+- Hosted-storage subscription receipts and refunds are ingested from Stripe events. Reconcile monthly totals against Stripe invoices and balance reports; investigate missing or unmatched events rather than assuming the feed is complete.
 - Mux/RealtimeKit invoices and viewer delivery usage are not yet automatically imported; enter actual billed charges.
 - Cloudflare Workers, D1 and R2 are shared account costs; enter actual invoices or a clearly documented actual allocation.
-- Taxes, refunds not already captured in the livestream refund table, disputes, chargebacks, currency conversion, archive retention, email and support charges must be entered from actual records when applicable.
+- Taxes, disputes, chargebacks, currency conversion, archive retention, email and support charges must be entered from actual records when applicable. Reconcile the admin refund audit ledger and native Stripe webhook ledgers against Stripe reports.
 - Never treat a manually entered estimate, rate-card calculation or budget allocation as an actual invoice expense. If a planning allocation is needed for management purposes, it belongs in a separate clearly labelled planning/forecasting view, not this report.
 - Never enable Production billing or hosted uploads as a side effect of using this page.
