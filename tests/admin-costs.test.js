@@ -51,6 +51,8 @@ test('monthly report includes only recorded actual receipts, refunds and ledger 
  assert.equal(report.activity.successful_hosted_storage_receipts,1);
  assert.ok(DB.queries.some(sql=>sql.includes('provider_occurred_at')));
  assert.ok(DB.queries.some(sql=>sql.includes('provider_succeeded_at')));
+ assert.ok(DB.queries.some(sql=>sql.includes('live_broadcast_refunds')&&sql.includes('admin_refund_records')&&sql.includes('GROUP BY stripe_refund_id')));
+ assert.ok(DB.queries.some(sql=>sql.includes('media_storage_refunds')&&sql.includes('admin_refund_records')&&sql.includes('GROUP BY stripe_refund_id')));
  assert.ok(DB.queries.some(sql=>sql.includes("event_type='payment_intent.succeeded' AND status='succeeded'")));
  assert.ok(DB.queries.some(sql=>sql.includes("provider_occurred_at")));
  assert.ok(DB.queries.every(sql=>!sql.includes("status IN ('succeeded','refunded')")));
