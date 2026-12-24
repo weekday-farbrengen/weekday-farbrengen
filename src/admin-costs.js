@@ -238,7 +238,7 @@ async function handleAdminRefundRoutes({request,env,json,body}){
    throw error;
   }
   try{
-   const result=await issueOrRetryAdminRefund({db,env,record:{id,idempotency_key:idempotencyKey,payment_reference:paymentReference,amount_cents:amount},now:new Date().toISOString()});
+   const result=await issueOrRetryAdminRefund({db,env,record:{id,idempotency_key:idempotencyKey,payment_reference:paymentReference,amount_cents:amount,reason},now:new Date().toISOString()});
    const updated=await getRefundAccount(db,account);
    return json({ok:true,...result,account:updated},201);
   }catch(error){
