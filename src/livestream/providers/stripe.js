@@ -156,9 +156,15 @@ export async function createFinalLivestreamPayment({
   };
 }
 
-export async function refundLivestreamPayment({ env, paymentIntentId, amountCents, idempotencyKey, fetchImpl = fetch }) {
+export async function refundLivestreamPayment({ env, paymentIntentId, amountCents, idempotencyKey, metadata = {}, fetchImpl = fetch }) {
   const paymentIntent = validateReference(paymentIntentId, "Stripe payment intent reference");
   const params = { payment_intent: paymentIntent };
+  for (const [key,value] of Object.entries(metadata || {})) {
+    if (typeof key !== "string" || key.length < 1 || key.length > 40 || typeof value !== "string" || value.length > 500) {
+      throw new TypeError("Stripe refund metadata is invalid.");
+    }
+    params["metadata[" + key + "]"] = value;
+  }
   if (amountCents !== undefined && amountCents !== null) {
     params.amount = String(validateAmount(amountCents));
   }
