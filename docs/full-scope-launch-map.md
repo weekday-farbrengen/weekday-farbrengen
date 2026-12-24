@@ -24,7 +24,7 @@
 
 ## Known external dependencies / owner actions
 
-- **Staging:** use the manual Staging workflow with a dedicated `STAGING_CLOUDFLARE_API_TOKEN`; apply all migrations through 0043 and verify Worker/D1/R2 bindings and exact-origin CORS. Backup/restore drills and live acceptance remain post-soft-launch.
+- **Staging:** prepare the dedicated GitHub `staging` environment secrets, Worker/D1/R2 bindings and exact-origin CORS configuration. Apply migrations through 0044 only through the manual Staging workflow and only with owner authorization. Confirm configuration statically before launch; live feature, upload, backup/restore and browser acceptance checks remain post-soft-launch.
 - **Stripe hosted storage:** create active USD monthly Price exactly $0.76 per 2 GB block; configure `STRIPE_HOSTED_STORAGE_PRICE_ID`, separate `STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`, and restricted `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`; subscribe the dedicated webhook to invoice payment, refund lifecycle, customer subscription lifecycle, and checkout completion/expiration events listed in `docs/hosted-storage-subscriptions.md`.
 - **Stripe livestream:** verify intended test account, test-mode credentials, webhook endpoint/signing secret and event subscriptions; test checkout, payment authentication, failures, refunds, duplicate/out-of-order events and retries.
 - **Mux:** project credentials, webhook secret, signing keys and playback.
@@ -53,7 +53,13 @@ CI green or a successful Worker deployment alone is not READY. When a required s
 
 ## Current snapshot — 2026-12-24
 
-- PR #63 is merged at `0d0b9c60b6c655dfd3f3bf97945eba06c5150b97`. It adds Turnstile protection to Hachlota/Source/Resource suggestions; branch Security, CodeQL and Livestream checks passed.
-- Latest verified Production deployment: run `51494866217` completed successfully after PR #91. Production is migrated through `0043`. PR #89 fixes local upcoming-session filtering and overnight ICS end dates; PR #91 prevents archive processing while livestream imports are still pending. The separate manual Staging workflow is in source and guarded by regression tests; Staging remote migration state and backup/restore readiness remain unverified.
-- Production hosted uploads/billing remain disabled; YouTube publishing remains disabled. These are incomplete launch dependencies, not intentionally deferred product phases.
-- Live provider, device, signed-in security and integrated acceptance tests must be marked complete only with actual evidence in the operations inventory and soft-launch runbook.
+- Current main commit: `51224327488cc6b6d7dd7ec3d6733fc9ef33942f` (PR #101 squash merge). The last confirmed Production deployment is run `51498843272` at prior main commit `98799e77fe61c0af7d31f264a404684149a8ff80`; its remote D1 migration and Worker/assets deployment succeeded through `0044_admin_refund_review_records.sql`. PR #101 adds migration `0045_media_account_issues.sql` to main; post-merge Production deployment and migration status require workflow confirmation.
+- PR #94: successful admin-issued refunds are included in monthly actuals and deduplicated against native webhook refund rows by Stripe refund ID.
+- PR #97: partial livestream refunds are recorded individually; the original payment remains succeeded until successful refunds cumulatively cover the original charge.
+- PR #99: hosted-storage `refund.canceled` events are processed and reconcile the admin refund audit record.
+- PR #100: Stripe-canceled refund outcomes retain an explicit cancellation explanation in the admin audit record.
+- PR #101 has been squash-merged into main as `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`. It adds authenticated hosted-media account issue submissions/history, an admin issue queue, and migration `0045_media_account_issues.sql`. The feature is in main; its Production deployment/migration remains unconfirmed until the post-merge workflow result is checked.
+- Production hosted uploads remain disabled; hosted-storage billing and YouTube publishing remain gated pending owner/provider setup and release approval.
+- Staging remote migration state and backup/restore readiness remain unverified. The manual Staging workflow exists and is explicitly Staging-scoped; do not run it or apply remote migrations without authorization.
+- No live provider, payment, media, browser/device, email-delivery, or integrated acceptance tests have been performed. All such acceptance testing remains post-soft-launch only.
+- Archive-retention duration, retrieval/deletion process, and user-facing disclosure remain a mandatory owner decision after launch. Preserve verified archive copies until that decision is made.
