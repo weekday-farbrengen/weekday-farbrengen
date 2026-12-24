@@ -27,6 +27,7 @@ jobs:
         run: |
           node --check src/admin-costs.js
           node --check tests/admin-costs.test.js
+          node --check tests/admin-refunds.test.js
           node --check src/worker.js
           node --check src/content.js
           node --check src/admin-auth.js
