@@ -82,8 +82,9 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
   return { processed: true, subscriptionId: id, status };
 }
 
-export function isStaleHostedStorageInvoiceEvent(lastEventCreated, incomingEventCreated) {
-  return Number(lastEventCreated || 0) > Number(incomingEventCreated || 0);
+export function isStaleHostedStorageInvoiceEvent(lastEventCreated, incomingEventCreated, lastPaymentStatus, incomingEventType) {
+  const previous = Number(lastEventCreated || 0), incoming = Number(incomingEventCreated || 0);
+  return previous > incoming || (previous === incoming && lastPaymentStatus === "paid" && incomingEventType !== "invoice.paid");
 }
 
 export async function processHostedStorageStripeEvent({ env, event, nowIso, sendEmail }) {
@@ -154,7 +155,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       "INSERT INTO media_storage_refunds(stripe_refund_id,stripe_invoice_id,amount_cents,currency,status,refund_created_at,status_updated_at,last_event_created) " +
       "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(stripe_refund_id) DO UPDATE SET " +
       "amount_cents=excluded.amount_cents,status=excluded.status,status_updated_at=excluded.status_updated_at,last_event_created=excluded.last_event_created " +
-      "WHERE media_storage_refunds.last_event_created<=excluded.last_event_created"
+      "WHERE media_storage_refunds.last_event_created<excluded.last_event_created OR (media_storage_refunds.last_event_created=excluded.last_event_created AND (media_storage_refunds.status<>'succeeded' AND excluded.status='succeeded' OR media_storage_refunds.status IN ('pending','requires_action') AND excluded.status IN ('failed','canceled')))"
     ).bind(refund.id, receipt.stripe_invoice_id, refund.amount, "usd", status,
       unixIso(refund.created) || unixIso(eventCreated), unixIso(eventCreated), eventCreated).run();
     return { processed: true, refundId: refund.id, status, changed: Number(changed.meta?.changes || 0) === 1 };
@@ -171,7 +172,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
     if (!Number.isSafeInteger(eventCreated) || eventCreated <= 0) {
       return { retry: true, reason: "invoice_event_timestamp_missing" };
     }
-    if (isStaleHostedStorageInvoiceEvent(row.last_payment_event_created, eventCreated)) {
+    if (isStaleHostedStorageInvoiceEvent(row.last_payment_event_created, eventCreated, row.last_payment_status, event.type)) {
       return { ignored: true, stale: true, reason: "older_invoice_event" };
     }
     const paid = event.type === "invoice.paid";
@@ -200,13 +201,13 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       "pending_consent_id=CASE WHEN ?=1 THEN NULL ELSE pending_consent_id END," +
       "pending_effective_at=CASE WHEN ?=1 THEN NULL ELSE pending_effective_at END," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
-      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled' AND (last_payment_event_created IS NULL OR last_payment_event_created<=?)"
+      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled' AND (last_payment_event_created IS NULL OR last_payment_event_created<? OR (last_payment_event_created=? AND (last_payment_status<>'paid' OR ?='invoice.paid')))"
     ).bind(subscriptionId, row.status === "cancel_pending" ? "cancel_pending" : paid ? "active" : "past_due",
       object.id || null, eventCreated, paid ? "paid" : requiresAction ? "requires_action" : "failed",
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
-      periodStartIso, unixIso(period.end), nowIso, row.id, subscriptionId, eventCreated).run();
+      periodStartIso, unixIso(period.end), nowIso, row.id, subscriptionId, eventCreated, eventCreated, event.type).run();
     if (paid && /^in_[A-Za-z0-9]+$/.test(object.id || "") &&
         object.currency === "usd" && Number.isSafeInteger(object.amount_paid) && object.amount_paid > 0) {
       const paymentIntentRef = object.payment_intent || object.payments?.data?.[0]?.payment?.payment_intent;
