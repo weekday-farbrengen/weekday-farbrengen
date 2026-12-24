@@ -124,8 +124,8 @@ test("admin refund records account, reason, payment and confirmed Stripe refund 
   assert.equal(stripeParams.get("metadata[admin_refund_reason]"),"unqualified_dispute");
   const auditUpdate=db.calls.find(x=>x.sql.includes("UPDATE admin_refund_records SET stripe_refund_id"));
   assert.ok(auditUpdate);
-  assert.match(auditUpdate.sql,/status=CASE WHEN status IN \\('succeeded','failed'\\) THEN status/);
-  assert.match(auditUpdate.sql,/provider_succeeded_at=CASE WHEN/);
+  assert.ok(auditUpdate.sql.includes("status=CASE WHEN status IN ('succeeded','failed') THEN status"));
+  assert.ok(auditUpdate.sql.includes("provider_succeeded_at=CASE WHEN"));
  }finally{globalThis.fetch=originalFetch}
 });
 
