@@ -34,7 +34,7 @@ CREATE INDEX idx_admin_refund_records_created
 -- make the same refund count twice.
 CREATE TRIGGER admin_refund_records_prevent_over_refund
 BEFORE INSERT ON admin_refund_records
-WHEN NEW.status IN ('pending','succeeded')
+WHEN NEW.status IN ('pending','requires_action','succeeded')
  AND NEW.amount_cents + COALESCE((
    SELECT SUM(amount_cents) FROM (
      SELECT MAX(amount_cents) AS amount_cents FROM (
