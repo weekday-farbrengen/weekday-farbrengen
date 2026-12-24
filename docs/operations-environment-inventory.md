@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-24 (after PR #100 merge and successful Production deployment run `51498843272`)  
+**Last reconciled:** 2026-12-24 (after PR #101 merge; Production deployment of the new main commit is not yet confirmed)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
 
@@ -76,7 +76,7 @@ Approved customer price rule: $0.76 per 2 GB block per month, including the firs
 
 ## 5. D1 migrations and feature state
 
-- Production D1 migrations through `0044_admin_refund_review_records.sql` were applied by the successful main deployment workflow `51498843272` (PR #100). The workflow's remote migration step completed successfully.
+- Production D1 migrations through `0044_admin_refund_review_records.sql` were applied by deployment workflow `51498843272` (PR #100). PR #101 adds migration `0045_media_account_issues.sql` to main; its Production application is pending confirmation from the post-merge deployment workflow.
 - Staging D1 migration state is not verified; no Staging migration or live feature test was performed as part of this change.
 - Hosted uploads remain disabled in Production.
 - Stripe hosted-storage billing is not configured or active.
@@ -96,7 +96,7 @@ Only configuration names and status may be recorded here; never values.
 
 | # | Acceptance item | Current status |
 |---:|---|---|
-| 1 | Reconcile current code, migrations, CI and release documentation | Main through PR #100 is deployed; PR #101 is open and requires owner review/merge approval |
+| 1 | Reconcile current code, migrations, CI and release documentation | PR #101 is merged into main at `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`; confirm post-merge deployment and migration `0045` workflow result |
 | 2 | Configure isolated Staging Worker/D1/R2 and GitHub `staging` environment secrets | Configuration/workflow exists; owner-side secret readiness and remote Staging migration state remain unverified |
 | 3 | Prepare backups, restore capability, monitoring and rollback for Staging/Production | Readiness requires owner-side confirmation; live restore/rollback drills remain post-soft-launch |
 | 4 | Configure Stripe livestream test/live credentials, products/prices, webhook endpoints/secrets and event subscriptions | Code is present; intended account configuration and credentials are not verified; live event/payment tests remain post-soft-launch |
@@ -141,14 +141,14 @@ Not yet completed (post-soft-launch live tests):
 
 - Intended soft-launch scope remains the entire Weekday Farbrengen product, including community/circles, calendar, Hachlotos/Sources/Resources, Blog, Nigunim, Duch, Contact, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing. See `docs/full-scope-launch-map.md`.
 - Production Worker URL: `https://weekday-farbrengen.farbrengen.workers.dev`.
-- Current main commit: `98799e77fe61c0af7d31f264a404684149a8ff80`, containing PR #100. Production deployment run `51498843272` completed successfully. The workflow's remote D1 migration step and Worker/assets deployment both succeeded; main contains migrations through `0044_admin_refund_review_records.sql`.
+- Current main commit: `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`, containing PR #101 (squash merge). The last confirmed Production deployment is run `51498843272` at the prior main commit `98799e77fe61c0af7d31f264a404684149a8ff80`, with migrations through `0044_admin_refund_review_records.sql`. PR #101 adds `0045_media_account_issues.sql`; post-merge deployment and remote migration status must be confirmed separately.
 - PR #94 reconciles successful admin-issued refunds into monthly actuals and deduplicates them against native Stripe refund records by Stripe refund ID.
 - PR #97 records partial livestream refunds, keeps a payment in `succeeded` until confirmed successful partial refunds cumulatively cover the original payment, and preserves per-refund audit/notification behavior.
 - PR #99 handles `refund.canceled` for hosted-storage refunds and reconciles the admin audit record to a terminal failed state.
 - PR #100 preserves the explicit reason `Stripe canceled the refund.` in admin audit history for both livestream and hosted-storage webhook paths and direct Stripe results.
 - Admin monthly financial reporting remains actuals-only: successful livestream and hosted-storage receipts less successful refunds, manually recorded actual receipts/expenses/adjustments; modeled provider costs and forecasts are excluded from actual totals.
 - Hosted-storage pricing remains $0.76 per decimal 2 GB block/month. The non-paying account receives the included 2 GB; a paid subscription charges for the full approved allocation including the first 2 GB.
-- PR #101 adds authenticated hosted-media account issue submissions/history and an admin queue. It is open, ready for review, and has passing Security, Livestream feature checks, and CodeQL. It is not merged; migration `0045_media_account_issues.sql` is not part of main or Production. Owner approval is required before merge.
+- PR #101 adds authenticated hosted-media account issue submissions/history and an admin queue. It was squash-merged into main as `51224327488cc6b6d7dd7ec3d6733fc9ef33942f`; migration `0045_media_account_issues.sql` is now in main. Its Production application is not confirmed until the post-merge deployment workflow succeeds.
 - No live provider, payment, upload, email-delivery, browser/device, or end-to-end acceptance tests were performed as part of these code changes. Provider account setup and code/configuration integration remain pre-launch tasks; live acceptance remains post-launch only.
 - Staging D1 migration state, remote Staging secrets, backup/restore readiness, and end-to-end browser/provider verification remain unverified. Do not label them complete based on CI or Production deployment success.
 - Production hosted uploads remain disabled. Stripe hosted-storage Price ID, dedicated webhook secret, and Billing Portal configuration remain unconfigured/unverified. YouTube publishing remains gated pending Google OAuth and channel setup.
@@ -161,5 +161,5 @@ Not yet completed (post-soft-launch live tests):
 
 - README correctly describes the entire product as the full-scope soft-launch target; hosted media, storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube are not deferred product phases.
 - PR #60's fail-closed livestream checkout readiness safeguard and PR #61's Nigunim content correction remain included in main.
-- PRs #94, #97, #99 and #100 add refund reconciliation, partial livestream refund accounting, hosted-storage refund cancellation handling, and explicit canceled-refund audit explanations. Their automated tests passed in the merged mainline CI; live Stripe acceptance remains outstanding.
+- PRs #94, #97, #99 and #100 add refund reconciliation, partial livestream refund accounting, hosted-storage refund cancellation handling, and explicit canceled-refund audit explanations. PR #101 adds hosted-media account issue requests and migration `0045`. Their automated tests passed in CI; live Stripe/provider acceptance remains outstanding.
 - The livestream and hosted-storage release checklists must follow the PR #65 timing rule: provider account setup and code/configuration integration before soft launch; all live staging/provider/payment/device acceptance tests after soft launch.
