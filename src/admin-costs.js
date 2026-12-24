@@ -184,10 +184,11 @@ async function issueOrRetryAdminRefund({db,env,record,now}){
  });
  if(refund.amountCents!==Number(record.amount_cents)||refund.currency!=='usd')throw new Error('Stripe refund amount or currency did not match the recorded admin request.');
  const status=refund.status==='succeeded'?'succeeded':refund.status==='failed'||refund.status==='canceled'?'failed':'pending';
+ const failureReason=refund.failureReason||(refund.status==='canceled'?'Stripe canceled the refund.':null);
  const succeededAt=status==='succeeded'?now:null;
  await db.prepare(
   "UPDATE admin_refund_records SET stripe_refund_id=COALESCE(stripe_refund_id,?),status=?,failure_reason=?,updated_at=?,provider_succeeded_at=COALESCE(provider_succeeded_at,?) WHERE id=?"
- ).bind(refund.refundId,status,refund.failureReason,now,succeededAt,record.id).run();
+ ).bind(refund.refundId,status,failureReason,now,succeededAt,record.id).run();
  if(status==='succeeded'&&record.payment_source!=='hosted_storage'){
   const total=await paymentSuccessfullyRefundedAmount(db,record.account_id,record.payment_reference);
   if(total>=Number(record.original_amount_cents)){
