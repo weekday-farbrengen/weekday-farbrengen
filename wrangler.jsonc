@@ -43,7 +43,8 @@
     }
   ],
   "vars": {
-    "R2_BUCKET_NAME": "weekday-farbrengen-media"
+    "R2_BUCKET_NAME": "weekday-farbrengen-media",
+    "YOUTUBE_PUBLISHING_ENABLED": "false"
   },
   "env": {
     "staging": {
@@ -86,14 +87,16 @@
       ],
       "vars": {
         "R2_BUCKET_NAME": "weekday-farbrengen-media-test",
-        "MEDIA_UPLOADS_ENABLED": "true"
+        "MEDIA_UPLOADS_ENABLED": "true",
+        "YOUTUBE_PUBLISHING_ENABLED": "false"
       }
     }
   },
   "previews": {
     "vars": {
       "R2_BUCKET_NAME": "weekday-farbrengen-media-test",
-      "MEDIA_UPLOADS_ENABLED": "true"
+      "MEDIA_UPLOADS_ENABLED": "true",
+      "YOUTUBE_PUBLISHING_ENABLED": "false"
     },
     "d1_databases": [
       {
