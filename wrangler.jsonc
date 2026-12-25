@@ -43,7 +43,9 @@
     }
   ],
   "vars": {
-    "R2_BUCKET_NAME": "weekday-farbrengen-media"
+    "R2_BUCKET_NAME": "weekday-farbrengen-media",
+    "REALTIMEKIT_ACCOUNT_ID": "8fc83aebcc3e735ae9b3d67d5d7e21c9",
+    "YOUTUBE_PUBLISHING_ENABLED": "false"
   },
   "env": {
     "staging": {
