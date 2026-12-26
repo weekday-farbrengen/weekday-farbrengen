@@ -46,6 +46,7 @@
     "R2_BUCKET_NAME": "weekday-farbrengen-media",
     "REALTIMEKIT_ACCOUNT_ID": "8fc83aebcc3e735ae9b3d67d5d7e21c9",
     "REALTIMEKIT_APP_ID": "5991fb70-43ec-4871-8664-91cdbd3dd9a6",
+    "STRIPE_HOSTED_STORAGE_PRICE_ID": "price_1Ur3h5Il5zzXQNuoMNPIgMHy",
     "YOUTUBE_PUBLISHING_ENABLED": "false"
   },
   "env": {
