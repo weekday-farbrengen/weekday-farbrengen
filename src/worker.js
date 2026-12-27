@@ -15,7 +15,7 @@ import {handleMuxWebhookRoute} from './livestream/mux-webhook.js';
 import {handleStripeWebhookRoute} from './livestream/stripe-webhook.js';
 import {processLivestreamEmailOutbox} from './livestream/notifications.js';
 import {enforceLivestreamDeadlines,processPendingRecordingImports,cleanupCompletedMuxAssets,processPendingLivestreamSettlements,processUnstartedLivestreamRefunds} from './livestream/scheduler.js';
-const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(self), microphone=(self), geolocation=(self)','content-security-policy-report-only':"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://js.stripe.com https://unpkg.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' https://unpkg.com https://cdn.jsdelivr.net https://rtk-assets.realtime.cloudflare.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://cdn.jsdelivr.net https://image.mux.com https://rtk-assets.realtime.cloudflare.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com https://rtk-assets.realtime.cloudflare.com; connect-src 'self' https://api.stripe.com https://photon.komoot.io https://timeapi.io https://stream.mux.com https://image.mux.com https://api.realtime.cloudflare.com wss://*.realtime.cloudflare.com https://r2.cloudflarestorage.com https://rtk-assets.realtime.cloudflare.com https://challenges.cloudflare.com; frame-src https://js.stripe.com https://hooks.stripe.com https://www.chabad.org https://challenges.cloudflare.com; media-src 'self' blob: https://stream.mux.com https://rtk-assets.realtime.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report"};
+const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(self), microphone=(self), geolocation=(self)','content-security-policy-report-only':"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://js.stripe.com https://unpkg.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' https://unpkg.com https://cdn.jsdelivr.net https://rtk-assets.realtime.cloudflare.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://cdn.jsdelivr.net https://image.mux.com https://rtk-assets.realtime.cloudflare.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com https://rtk-assets.realtime.cloudflare.com; connect-src 'self' https://api.stripe.com https://timeapi.io https://stream.mux.com https://image.mux.com https://api.realtime.cloudflare.com wss://*.realtime.cloudflare.com https://r2.cloudflarestorage.com https://rtk-assets.realtime.cloudflare.com https://challenges.cloudflare.com; frame-src https://js.stripe.com https://hooks.stripe.com https://www.chabad.org https://challenges.cloudflare.com; media-src 'self' blob: https://stream.mux.com https://rtk-assets.realtime.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report"};
 const json=(data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store',...SECURITY_HEADERS,...extraHeaders}});
 const secureResponse=response=>{const headers=new Headers(response.headers);for(const [key,value] of Object.entries(SECURITY_HEADERS))headers.set(key,value);return new Response(response.body,{status:response.status,statusText:response.statusText,headers})};
 async function receiveCspReport(req){
@@ -43,21 +43,6 @@ async function receiveCspReport(req){
 
 const MAX_JSON_BODY_BYTES=64*1024;
 const body=async r=>{const contentType=String(r.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();if(contentType!=='application/json')throw Object.assign(new Error('JSON content type required'),{status:415});const declared=Number(r.headers.get('content-length')||0);if(declared>MAX_JSON_BODY_BYTES)throw Object.assign(new Error('Request body too large'),{status:413});if(!r.body)return {};const reader=r.body.getReader(),chunks=[];let total=0;try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_JSON_BODY_BYTES){await reader.cancel();throw Object.assign(new Error('Request body too large'),{status:413})}chunks.push(value)}}finally{reader.releaseLock()}const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}const raw=new TextDecoder().decode(bytes);if(!raw.trim())return {};try{return JSON.parse(raw)}catch{throw Object.assign(new Error('Invalid JSON'),{status:400})}};
-function streetPattern(value){
- const escaped=String(value||'').trim().replace(/([\\^$.*+?()[\]{}|])/g,'\\$1').replace(/\s+/g,'\\s+');
- const suffixes=[[/\bStreet$/i,'(?:Street|St)'],[/\bAvenue$/i,'(?:Avenue|Ave)'],[/\bBoulevard$/i,'(?:Boulevard|Blvd)'],[/\bRoad$/i,'(?:Road|Rd)'],[/\bDrive$/i,'(?:Drive|Dr)'],[/\bPlace$/i,'(?:Place|Pl)'],[/\bLane$/i,'(?:Lane|Ln)']];
- for(const [re,alt] of suffixes)if(re.test(escaped))return '^'+escaped.replace(re,alt)+'$';
- return '^'+escaped+'$';
-}
-function regionalOverpass(lat,lon){
- if(lat>=-5&&lat<=35&&lon>=-120&&lon<=-60)return 'https://ovp.dresel.systems/api-ca/interpreter';
- if(lat< -5&&lat>=-60&&lon>=-100&&lon<=-30)return 'https://ovp.dresel.systems/api-sa/interpreter';
- if(lat>=-40&&lat<=40&&lon>=-25&&lon<=55)return 'https://ovp.dresel.systems/api-af/interpreter';
- if(lat>=-50&&lat< -10&&lon>=110&&lon<=180)return 'https://ovp.dresel.systems/api-oc/interpreter';
- if(lat>=34&&lat<=85&&lon>=-25&&lon<45)return 'https://ovp.dresel.systems/api/interpreter';
- if(lat>=-15&&lat<=80&&lon>=45&&lon<=180)return 'https://ovp.dresel.systems/api-as/interpreter';
- return 'https://ovp.dresel.systems/api-na/interpreter';
-}
 async function providerJson(url,options={},timeoutMs=9000){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
  try{
@@ -73,102 +58,58 @@ function validPoint(lat,lon,anchorLat,anchorLon){
  const h=Math.sin(dLat/2)**2+Math.cos(rad(anchorLat))*Math.cos(rad(lat))*Math.sin(dLon/2)**2;
  return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h))<=100000;
 }
-async function googleIntersection(data,a,b,lat,lon,env){
- const key=String(env.GOOGLE_MAPS_API_KEY||'').trim();if(!key)return null;
+async function lookupIntersections(data,env){
+ const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
+ const lat=Number(data.latitude),lon=Number(data.longitude);
+ if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
+ const key=String(env.GOOGLE_MAPS_API_KEY||'').trim();
+ if(!key)throw new Error('Google Maps location verification is not configured for this environment. Please contact the site administrator.');
  const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
  const queries=[a+' & '+b,a+' and '+b,a+', '+b].map(q=>[q,context].filter(Boolean).join(', '));
  for(const query of [...new Set(queries)]){
   const url=new URL('https://maps.googleapis.com/maps/api/geocode/json');
   url.searchParams.set('address',query);
   url.searchParams.set('key',key);
-  // Bias results toward the selected area without excluding valid nearby matches.
   url.searchParams.set('bounds',(lat-.25)+','+(lon-.25)+'|'+(lat+.25)+','+(lon+.25));
   const {response,payload}=await providerJson(url.toString(),{headers:{'Accept':'application/json'}});
   if(!response.ok)throw new Error('Google Geocoding HTTP '+response.status);
-  if(payload.status==='REQUEST_DENIED')throw new Error('Google Geocoding request denied; check API enablement, key restrictions, and billing.');
-  if(payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Geocoding quota exceeded.');
-  if(payload.status!=='OK'&&payload.status!=='ZERO_RESULTS')throw new Error('Google Geocoding status '+String(payload.status||'unknown'));
+  if(payload.status==='REQUEST_DENIED')throw new Error('Google Maps Geocoding is unavailable. Check that the Geocoding API is enabled, billing is active, and the key permits this API.');
+  if(payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Maps Geocoding quota exceeded. Please try again later.');
+  if(payload.status!=='OK'&&payload.status!=='ZERO_RESULTS')throw new Error('Google Maps Geocoding returned status '+String(payload.status||'unknown')+'.');
   const results=Array.isArray(payload.results)?payload.results:[];
   const match=results.find(x=>(x.types||[]).includes('intersection')&&validPoint(Number(x.geometry?.location?.lat),Number(x.geometry?.location?.lng),lat,lon));
   if(match)return [{lat:Number(match.geometry.location.lat),lon:Number(match.geometry.location.lng)}];
  }
- return null;
-}
-async function tomtomIntersection(data,a,b,lat,lon,env){
- const key=String(env.TOMTOM_API_KEY||'').trim();if(!key)return null;
- const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
- // TomTom accepts natural-language intersection queries. Try common conjunctions
- // because street naming and punctuation conventions vary between countries.
- const queries=[a+' & '+b,a+' and '+b,a+', '+b].map(q=>[q,context].filter(Boolean).join(', '));
- for(const query of [...new Set(queries)]){
-  const url=new URL('https://api.tomtom.com/maps/orbis/places/geocode');
-  url.searchParams.set('query',query);
-  url.searchParams.set('position',lon+','+lat);
-  url.searchParams.set('radiusInMeters','100000');
-  url.searchParams.set('types','intersection');
-  url.searchParams.set('maxResults','10');
-  const {response,payload}=await providerJson(url.toString(),{headers:{'TomTom-Api-Key':key,'TomTom-Api-Version':'2','Attributes':'results(title,position,type)','Accept':'application/json'}});
-  if(!response.ok)throw new Error('TomTom HTTP '+response.status);
-  const results=Array.isArray(payload.results)?payload.results:[];
-  const match=results.find(x=>x.type==='intersection'&&Array.isArray(x.position?.coordinates)&&validPoint(Number(x.position.coordinates[1]),Number(x.position.coordinates[0]),lat,lon));
-  if(match)return [{lat:Number(match.position.coordinates[1]),lon:Number(match.position.coordinates[0])}];
- }
- return null;
-}
-async function hereIntersection(data,a,b,lat,lon,env){
- const key=String(env.HERE_API_KEY||'').trim();if(!key)return null;
- const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
- const query=[a+' & '+b,context].filter(Boolean).join(', ');
- const url=new URL('https://geocode.search.hereapi.com/v1/geocode');
- url.searchParams.set('q',query);
- url.searchParams.set('at',lat+','+lon);
- url.searchParams.set('types','address');
- url.searchParams.set('limit','5');
- url.searchParams.set('apiKey',key);
- const {response,payload}=await providerJson(url.toString(),{headers:{'Accept':'application/json'}});
- if(!response.ok)throw new Error('HERE HTTP '+response.status);
- const results=Array.isArray(payload.items)?payload.items:[];
- const match=results.find(x=>x.resultType==='intersection'&&validPoint(Number(x.position?.lat),Number(x.position?.lng),lat,lon));
- if(!match)return null;
- return [{lat:Number(match.position.lat),lon:Number(match.position.lng)}];
-}
-async function lookupOverpass(data,a,b,lat,lon){
- const bbox=[lat-.02,lon-.025,lat+.02,lon+.025].join(',');
- const query='[out:json][timeout:8];way( '+bbox+' )["highway"]["name"~"^'+streetPattern(a)+'$",i]->.a;way( '+bbox+' )["highway"]["name"~"^'+streetPattern(b)+'$",i]->.b;node(w.a)(w.b);out body;';
- const endpoints=[...new Set([regionalOverpass(lat,lon),'https://overpass.private.coffee/api/interpreter','https://overpass-api.de/api/interpreter'])];
- let rateLimited=false,answered=false;
- for(const endpoint of endpoints){
-  try{
-   const {response,payload}=await providerJson(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'},body:'data='+encodeURIComponent(query)},11000);
-   if(response.status===429){rateLimited=true;continue}
-   if(!response.ok)continue;
-   answered=true;
-   const points=(payload.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
-   if(points.length)return points;
-  }catch{}
- }
- if(answered)return [];
- if(rateLimited)throw new Error('The backup open map service is busy. Please try again in a moment.');
- throw new Error('All intersection lookup services are temporarily unavailable.');
-}
-async function lookupIntersections(data,env){
- const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
- const lat=Number(data.latitude),lon=Number(data.longitude);
- if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
- const failures=[];
- for(const [name,lookup] of [
-  ['Google',()=>googleIntersection(data,a,b,lat,lon,env)],
-  ['TomTom',()=>tomtomIntersection(data,a,b,lat,lon,env)],
-  ['HERE',()=>hereIntersection(data,a,b,lat,lon,env)]
- ]){
-  try{const points=await lookup();if(points?.length)return points}
-  catch(error){failures.push(name+': '+String(error.message||error))}
- }
- // Public OSM instances are retained only as a best-effort last resort.
- try{const points=await lookupOverpass(data,a,b,lat,lon);if(points.length)return points}
- catch(error){failures.push('OSM: '+String(error.message||error))}
- if(failures.length)throw new Error('We could not verify this intersection right now. Please check the street names and try again shortly.');
  return [];
+}
+async function googlePlaceSuggestions(data,env){
+ const input=String(data.input||'').trim().slice(0,180),kind=String(data.kind||'').trim();
+ if(input.length<2)throw new Error('Enter at least two characters.');
+ const key=String(env.GOOGLE_MAPS_API_KEY||'').trim();
+ if(!key)throw new Error('Google Maps location search is not configured for this environment.');
+ const types={street:['route'],area:['locality','neighborhood','sublocality'],address:['street_address','premise','subpremise']};
+ if(!types[kind])throw new Error('Invalid location search type.');
+ const request={input,languageCode:'en',includedPrimaryTypes:types[kind]};
+ const lat=Number(data.latitude),lon=Number(data.longitude);
+ if(Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180)request.locationBias={circle:{center:{latitude:lat,longitude:lon},radius:50000}};
+ const {response,payload}=await providerJson('https://places.googleapis.com/v1/places:autocomplete',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':key,'X-Goog-FieldMask':'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text,suggestions.placePrediction.structuredFormat.secondaryText.text'},body:JSON.stringify(request)});
+ if(!response.ok)throw new Error('Google Places suggestions are unavailable (HTTP '+response.status+'). Check that Places API (New) is enabled for the Google key.');
+ return (payload.suggestions||[]).map(x=>x.placePrediction).filter(x=>x&&x.placeId).map(x=>({placeId:String(x.placeId),label:String(x.text&&x.text.text||x.structuredFormat&&x.structuredFormat.mainText&&x.structuredFormat.mainText.text||''),mainText:String(x.structuredFormat&&x.structuredFormat.mainText&&x.structuredFormat.mainText.text||x.text&&x.text.text||''),secondaryText:String(x.structuredFormat&&x.structuredFormat.secondaryText&&x.structuredFormat.secondaryText.text||'')})).filter(x=>x.label);
+}
+async function googlePlaceCoordinates(data,env){
+ const placeId=String(data.placeId||'').trim();
+ if(!placeId||placeId.length>256)throw new Error('Choose a location from the Google suggestions.');
+ const key=String(env.GOOGLE_MAPS_API_KEY||'').trim();
+ if(!key)throw new Error('Google Maps location search is not configured for this environment.');
+ const url=new URL('https://maps.googleapis.com/maps/api/geocode/json');url.searchParams.set('place_id',placeId);url.searchParams.set('key',key);
+ const {response,payload}=await providerJson(url.toString(),{headers:{'Accept':'application/json'}});
+ if(!response.ok)throw new Error('Google Geocoding HTTP '+response.status+'.');
+ if(payload.status==='REQUEST_DENIED')throw new Error('Google Maps Geocoding is unavailable. Check API enablement, billing, and key restrictions.');
+ if(payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Maps Geocoding quota exceeded. Please try again later.');
+ if(payload.status!=='OK'||!payload.results||!payload.results.length)throw new Error('Google could not resolve the selected location. Choose another suggestion.');
+ const match=payload.results.find(x=>Number.isFinite(Number(x.geometry&&x.geometry.location&&x.geometry.location.lat))&&Number.isFinite(Number(x.geometry&&x.geometry.location&&x.geometry.location.lng)));
+ if(!match)throw new Error('Google did not return coordinates for the selected location.');
+ return {label:String(match.formatted_address||''),latitude:Number(match.geometry.location.lat),longitude:Number(match.geometry.location.lng)};
 }
 async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
 function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
@@ -393,7 +334,7 @@ export default {async scheduled(event,env,ctx){
  const isMediaUploadPart=req.method==='PUT'&&u.pathname.startsWith('/api/media/uploads/')&&u.pathname.includes('/parts/');if(u.pathname.startsWith('/api/')&&!isMediaUploadPart){const edgeLimited=await cloudflareApiRateLimit(req,env);if(edgeLimited)return edgeLimited;}
  if(req.method!=='GET'&&u.pathname.startsWith('/api/')){const origin=req.headers.get('origin'),fetchSite=req.headers.get('sec-fetch-site');if(origin){try{if(new URL(origin).origin!==u.origin)return json({error:'Cross-origin requests are not allowed.'},403)}catch{return json({error:'Invalid request origin.'},403)}}if(fetchSite==='cross-site')return json({error:'Cross-origin requests are not allowed.'},403)}
  if(u.pathname==='/api/csp-report'){if(req.method!=='POST')return json({error:'Method not allowed.'},405);return receiveCspReport(req)}
- let rateScope='',rateLimitCount=0;if(req.method==='POST'&&u.pathname==='/api/media/uploads/intents'){rateScope='media-upload-intent';rateLimitCount=5}else if(req.method==='PUT'&&/^\/api\/media\/uploads\/[0-9a-f-]{36}\/parts\/\d+$/i.test(u.pathname)){rateScope='media-upload-part';rateLimitCount=400}else if(req.method==='POST'&&u.pathname==='/api/media/uploads/complete'){rateScope='media-upload-complete';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/livestream/preflight'){rateScope='livestream-preflight';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/webhooks/mux'){rateScope='mux-webhook';rateLimitCount=300}else if(req.method==='POST'&&u.pathname==='/api/webhooks/stripe'){rateScope='stripe-webhook';rateLimitCount=300}else if(req.method==='POST'&&u.pathname.startsWith('/api/livestream/drafts/')&&u.pathname.endsWith('/payment-intent')){rateScope='livestream-payment-intent';rateLimitCount=5}else if(req.method==='POST'&&u.pathname==='/api/livestream/drafts'){rateScope='livestream-draft-create';rateLimitCount=5}else if(req.method==='GET'&&u.pathname==='/api/livestream/mine'){rateScope='livestream-mine';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/livestream/circles'){rateScope='livestream-circles';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/livestream/public'){rateScope='livestream-public-list';rateLimitCount=60}else if(req.method==='GET'&&/^\/api\/livestream\/public\/[0-9a-f-]{36}$/i.test(u.pathname)){rateScope='livestream-public-watch';rateLimitCount=60}else if(req.method==='GET'&&u.pathname==='/api/livestream/private'){rateScope='livestream-private-watch';rateLimitCount=30}else if(req.method==='GET'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/final-payment-session$/i.test(u.pathname)){rateScope='livestream-final-payment-session';rateLimitCount=10}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/final-payment-retry$/i.test(u.pathname)){rateScope='livestream-final-payment-retry';rateLimitCount=3}else if(req.method==='GET'&&u.pathname.startsWith('/api/livestream/broadcasts/')&&u.pathname.endsWith('/payment-status')){rateScope='livestream-payment-status';rateLimitCount=60}else if(req.method==='GET'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/status$/i.test(u.pathname)){rateScope='livestream-broadcast-status';rateLimitCount=60}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/start$/i.test(u.pathname)){rateScope='livestream-start';rateLimitCount=3}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/end$/i.test(u.pathname)){rateScope='livestream-end';rateLimitCount=5}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/host-token$/i.test(u.pathname)){rateScope='livestream-host-token';rateLimitCount=10}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/private-link$/i.test(u.pathname)){rateScope='livestream-private-link';rateLimitCount=5}else if(req.method==='POST'&&u.pathname.startsWith('/api/livestream/drafts/')){rateScope='livestream-draft-cancel';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/media/billing/checkout'){rateScope='hosted-storage-checkout';rateLimitCount=3}else if(req.method==='POST'&&u.pathname==='/api/media/billing/upgrade'){rateScope='hosted-storage-upgrade';rateLimitCount=3}else if(req.method==='POST'&&u.pathname==='/api/media/billing/cancel'){rateScope='hosted-storage-cancel';rateLimitCount=3}else if(req.method==='POST'&&u.pathname==='/api/media/billing/portal'){rateScope='hosted-storage-portal';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/webhooks/stripe/hosted-storage'){rateScope='hosted-storage-stripe-webhook';rateLimitCount=300}else if(req.method==='GET'&&['/api/media/billing/quote','/api/media/billing/status'].includes(u.pathname)){rateScope='hosted-storage-billing-read';rateLimitCount=30}else if(req.method==='POST'&&u.pathname==='/api/media/storage-requests'){rateScope='media-storage-request';rateLimitCount=3}else if(req.method==='GET'&&u.pathname==='/api/media/storage-requests'){rateScope='media-storage-status';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/media/issues'){rateScope='media-issues-read';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/media/issues'){rateScope='media-issues-submit';rateLimitCount=3}else if(req.method==='POST'&&u.pathname==='/api/media/auth/request'){rateScope='media-auth-request';rateLimitCount=5}else if(req.method==='POST'&&u.pathname==='/api/media/auth/complete'){rateScope='media-auth-complete';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/media/auth/logout'){rateScope='media-auth-logout';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/media/session'){rateScope='media-session-read';rateLimitCount=30}else if(u.pathname.startsWith('/api/admin/')){rateScope='admin';rateLimitCount=30}else if(u.pathname.startsWith('/api/host/circles/')){rateScope='creator';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/location/intersections'){rateScope='intersection';rateLimitCount=12}else if(req.method==='POST'&&u.pathname==='/api/notifications/unsubscribe'){rateScope='notification-unsubscribe';rateLimitCount=10}else if(req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications','/api/content-suggestions'].includes(u.pathname)){rateScope=u.pathname.slice(5);rateLimitCount=6}else if(req.method==='GET'&&u.pathname==='/api/circles'){rateScope='public-circles-read';rateLimitCount=40}else if(req.method==='GET'&&u.pathname==='/api/calendar-export'){rateScope='calendar-export';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/calendar'){rateScope='calendar-preview';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/blog-posts'){rateScope='blog-read';rateLimitCount=40}else if(req.method==='GET'&&['/api/hachlotos','/api/sources','/api/resources'].includes(u.pathname)){rateScope='content-read';rateLimitCount=60}if(rateScope&&!await rateLimit(req,env,rateScope,rateLimitCount))return json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
+ let rateScope='',rateLimitCount=0;if(req.method==='POST'&&u.pathname==='/api/media/uploads/intents'){rateScope='media-upload-intent';rateLimitCount=5}else if(req.method==='PUT'&&/^\/api\/media\/uploads\/[0-9a-f-]{36}\/parts\/\d+$/i.test(u.pathname)){rateScope='media-upload-part';rateLimitCount=400}else if(req.method==='POST'&&u.pathname==='/api/media/uploads/complete'){rateScope='media-upload-complete';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/livestream/preflight'){rateScope='livestream-preflight';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/webhooks/mux'){rateScope='mux-webhook';rateLimitCount=300}else if(req.method==='POST'&&u.pathname==='/api/webhooks/stripe'){rateScope='stripe-webhook';rateLimitCount=300}else if(req.method==='POST'&&u.pathname.startsWith('/api/livestream/drafts/')&&u.pathname.endsWith('/payment-intent')){rateScope='livestream-payment-intent';rateLimitCount=5}else if(req.method==='POST'&&u.pathname==='/api/livestream/drafts'){rateScope='livestream-draft-create';rateLimitCount=5}else if(req.method==='GET'&&u.pathname==='/api/livestream/mine'){rateScope='livestream-mine';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/livestream/circles'){rateScope='livestream-circles';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/livestream/public'){rateScope='livestream-public-list';rateLimitCount=60}else if(req.method==='GET'&&/^\/api\/livestream\/public\/[0-9a-f-]{36}$/i.test(u.pathname)){rateScope='livestream-public-watch';rateLimitCount=60}else if(req.method==='GET'&&u.pathname==='/api/livestream/private'){rateScope='livestream-private-watch';rateLimitCount=30}else if(req.method==='GET'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/final-payment-session$/i.test(u.pathname)){rateScope='livestream-final-payment-session';rateLimitCount=10}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/final-payment-retry$/i.test(u.pathname)){rateScope='livestream-final-payment-retry';rateLimitCount=3}else if(req.method==='GET'&&u.pathname.startsWith('/api/livestream/broadcasts/')&&u.pathname.endsWith('/payment-status')){rateScope='livestream-payment-status';rateLimitCount=60}else if(req.method==='GET'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/status$/i.test(u.pathname)){rateScope='livestream-broadcast-status';rateLimitCount=60}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/start$/i.test(u.pathname)){rateScope='livestream-start';rateLimitCount=3}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/end$/i.test(u.pathname)){rateScope='livestream-end';rateLimitCount=5}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/host-token$/i.test(u.pathname)){rateScope='livestream-host-token';rateLimitCount=10}else if(req.method==='POST'&&/^\/api\/livestream\/broadcasts\/[0-9a-f-]{36}\/private-link$/i.test(u.pathname)){rateScope='livestream-private-link';rateLimitCount=5}else if(req.method==='POST'&&u.pathname.startsWith('/api/livestream/drafts/')){rateScope='livestream-draft-cancel';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/media/billing/checkout'){rateScope='hosted-storage-checkout';rateLimitCount=3}else if(req.method==='POST'&&u.pathname==='/api/media/billing/upgrade'){rateScope='hosted-storage-upgrade';rateLimitCount=3}else if(req.method==='POST'&&u.pathname==='/api/media/billing/cancel'){rateScope='hosted-storage-cancel';rateLimitCount=3}else if(req.method==='POST'&&u.pathname==='/api/media/billing/portal'){rateScope='hosted-storage-portal';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/webhooks/stripe/hosted-storage'){rateScope='hosted-storage-stripe-webhook';rateLimitCount=300}else if(req.method==='GET'&&['/api/media/billing/quote','/api/media/billing/status'].includes(u.pathname)){rateScope='hosted-storage-billing-read';rateLimitCount=30}else if(req.method==='POST'&&u.pathname==='/api/media/storage-requests'){rateScope='media-storage-request';rateLimitCount=3}else if(req.method==='GET'&&u.pathname==='/api/media/storage-requests'){rateScope='media-storage-status';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/media/issues'){rateScope='media-issues-read';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/media/issues'){rateScope='media-issues-submit';rateLimitCount=3}else if(req.method==='POST'&&u.pathname==='/api/media/auth/request'){rateScope='media-auth-request';rateLimitCount=5}else if(req.method==='POST'&&u.pathname==='/api/media/auth/complete'){rateScope='media-auth-complete';rateLimitCount=10}else if(req.method==='POST'&&u.pathname==='/api/media/auth/logout'){rateScope='media-auth-logout';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/media/session'){rateScope='media-session-read';rateLimitCount=30}else if(u.pathname.startsWith('/api/admin/')){rateScope='admin';rateLimitCount=30}else if(u.pathname.startsWith('/api/host/circles/')){rateScope='creator';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/location/intersections'){rateScope='intersection';rateLimitCount=12}else if(req.method==='POST'&&u.pathname==='/api/location/suggestions'){rateScope='location-suggestions';rateLimitCount=30}else if(req.method==='POST'&&u.pathname==='/api/location/place'){rateScope='location-place';rateLimitCount=20}else if(req.method==='POST'&&u.pathname==='/api/notifications/unsubscribe'){rateScope='notification-unsubscribe';rateLimitCount=10}else if(req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications','/api/content-suggestions'].includes(u.pathname)){rateScope=u.pathname.slice(5);rateLimitCount=6}else if(req.method==='GET'&&u.pathname==='/api/circles'){rateScope='public-circles-read';rateLimitCount=40}else if(req.method==='GET'&&u.pathname==='/api/calendar-export'){rateScope='calendar-export';rateLimitCount=20}else if(req.method==='GET'&&u.pathname==='/api/calendar'){rateScope='calendar-preview';rateLimitCount=30}else if(req.method==='GET'&&u.pathname==='/api/blog-posts'){rateScope='blog-read';rateLimitCount=40}else if(req.method==='GET'&&['/api/hachlotos','/api/sources','/api/resources'].includes(u.pathname)){rateScope='content-read';rateLimitCount=60}if(rateScope&&!await rateLimit(req,env,rateScope,rateLimitCount))return json({error:'Too many requests. Please wait a minute and try again.'},429,{'retry-after':'60'});
  const mediaAuthResponse=await handleMediaAuthRoute({request:req,env,json,sendEmail});if(mediaAuthResponse)return mediaAuthResponse;
  const mediaIssueResponse=await handleMediaAccountIssueRoute({request:req,env,json,notifyAdmin,sendEmail});if(mediaIssueResponse)return mediaIssueResponse;
  const hostedStorageBillingResponse=await handleHostedStorageSubscriptionRoute({request:req,env,json,sendEmail});if(hostedStorageBillingResponse)return hostedStorageBillingResponse;
@@ -447,6 +388,8 @@ if(u.pathname==='/api/calendar-export'&&req.method==='GET'){
 }
 if(u.pathname==='/api/calendar'&&req.method==='GET'){const lat=Number(u.searchParams.get('lat')),lon=Number(u.searchParams.get('lon')),tzid=String(u.searchParams.get('tz')||'America/New_York');const dateStr=u.searchParams.get('date')||new Intl.DateTimeFormat('en-CA',{timeZone:tzid}).format(new Date());if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return json({error:'Valid coordinates are required.'},400);try{new Intl.DateTimeFormat('en-US',{timeZone:tzid});}catch{return json({error:'Choose a valid IANA time zone, such as America/New_York.'},400)}if(!isRealDate(dateStr))return json({error:'Choose a real calendar date in YYYY-MM-DD format.'},400);const [yy,mm,dd]=dateStr.split('-').map(Number);const noon=new Date(Date.UTC(yy,mm-1,dd,12));const loc=new Location(lat,lon,false,tzid,'Selected circle','');const requestedTime=String(u.searchParams.get('time')||'12:00');if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(requestedTime))return json({error:'Invalid local time.'},400);const instant=localTimeAsDate(dateStr,requestedTime,tzid);const hd=Zmanim.makeSunsetAwareHDate(loc,instant,false);const events=HebrewCalendar.getHolidaysOnDate(hd,false)||[];const sedra=getSedra(hd.getFullYear(),false).lookup(hd);const yoma=[{month:8,day:20,name:'Birthday of the Rebbe Rashab'},{month:9,day:9,name:'Birthday of the Mitteler Rebbe'},{month:9,day:10,name:'Liberation of the Mitteler Rebbe'},{month:9,day:14,name:'Wedding of the Rebbe and Rebbetzin'},{month:9,day:19,name:'Yud-Tes Kislev — liberation of the Alter Rebbe'},{month:10,day:5,name:'Didan Notzach'},{month:10,day:24,name:'Yud-Daled Teves — histalkus of the Alter Rebbe'},{month:11,day:10,name:'Yud Shevat — histalkus of the Frierdiker Rebbe / acceptance of nesius'},{month:1,day:11,name:'Birthday of the Rebbe'},{month:4,day:3,name:'Gimmel Tammuz'},{month:4,day:12,name:'Yud-Beis Tammuz'},{month:4,day:13,name:'Yud-Gimmel Tammuz'},{month:6,day:18,name:'Chai Elul'}].filter(x=>x.month===hd.getMonth()&&x.day===hd.getDate()).map(x=>x.name);return json({gregorian:dateStr,hebrew:hd.toString(),hebrewYear:hd.getFullYear(),parsha:(sedra?.parsha||[]).join('–')||null,observances:events.map(e=>e.render('en')),chassidicDates:yoma,note:'Hebrew date uses the selected location and its local sunset. Parsha follows the Diaspora schedule.'})}
 if(u.pathname==='/api/location/intersections'&&req.method==='POST'){const d=await body(req);try{return json({points:await lookupIntersections(d,env)})}catch(e){return json({error:e.message||'Location lookup failed.'},503)}}
+if(u.pathname==='/api/location/suggestions'&&req.method==='POST'){const d=await body(req);try{return json({suggestions:await googlePlaceSuggestions(d,env)})}catch(e){return json({error:e.message||'Google Places lookup failed.'},503)}}
+if(u.pathname==='/api/location/place'&&req.method==='POST'){const d=await body(req);try{return json(await googlePlaceCoordinates(d,env))}catch(e){return json({error:e.message||'Google location lookup failed.'},503)}}
 if(u.pathname==='/api/contact'&&req.method==='POST'){
  const d=await body(req),name=String(d.name||'').trim(),email=String(d.email||'').trim(),category=String(d.category||'').trim(),subject=String(d.subject||'').trim(),message=String(d.message||'').trim(),rawPageUrl=String(d.page_url||'').trim(),pageUrl=rawPageUrl.startsWith('/')&&!rawPageUrl.startsWith('//')?rawPageUrl.slice(0,500):'',honeypot=String(d.website||'').trim();
  if(honeypot)return json({ok:true},201);
