@@ -58,7 +58,7 @@ Cloudflare configuration is in `wrangler.jsonc`. The D1 binding must remain name
 
 ## Map lookup
 
-Intersection verification uses Google Maps Geocoding only. There are no TomTom, HERE, or OpenStreetMap geocoding fallbacks: if Google is unavailable, misconfigured, over quota, or cannot confirm an intersection, the form fails closed instead of silently switching providers. Google Places (New) powers address, street, and neighborhood type-ahead suggestions; Google Geocoding resolves selected place coordinates and confirms intersections. These Google-backed lookups are proxied through the Worker so the API key is never exposed in browser code. The Google API key belongs only in Worker secrets, never in frontend code or Git. Configure the same Google Geocoding API access in Staging and Production.
+Intersection verification uses Google Maps Geocoding only. There are no TomTom, HERE, or OpenStreetMap geocoding fallbacks: if Google is unavailable, misconfigured, over quota, or cannot confirm an intersection, the form fails closed instead of silently switching providers. Google Places (New) powers address, street, and neighborhood type-ahead suggestions; Google Geocoding resolves selected place coordinates and confirms intersections. These Google-backed lookups are proxied through the Worker so the API key is never exposed in browser code. The Google API key belongs only in Worker secrets, never in frontend code or Git. Configure both Google Maps Geocoding API and Places API (New) for the same key in Staging and Production.
 
 The map uses Leaflet/OpenStreetMap tiles. Listings without coordinates remain visible in list views but do not receive a map pin.
 
