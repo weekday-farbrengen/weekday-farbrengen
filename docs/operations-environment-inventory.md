@@ -252,7 +252,7 @@ The recovery automation is maintained in the separate private repository `ysero2
 - Retention cleanup reported 9 releases kept and 0 removed. Configured policy: daily 30 days, Sunday weekly restore points 12 months, and first-of-month monthly restore points 5 years.
 - Prior remote restore run `50574879000` succeeded on 2026-12-20. It verified checksums, imported the SQL into an isolated temporary D1 database, compared every table's row count across all 9 tables in that older snapshot, and deleted the temporary database successfully.
 - Verification limitation: the remote restore workflow compares per-table row counts, not every row's contents or all schema objects/indexes/triggers. Treat the prior run as an import-and-count drill rather than byte-for-byte database equivalence.
-- The 2026-12-20 restore drill predates the latest 52-table backup. A fresh remote restore against `backup-20261226` is still required before backup/restore can be signed off.
+- Fresh remote restore run [#52041151269](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52041151269) succeeded on 2026-12-27 against `backup-20261226`: SHA-256 checksums passed, the SQL dump passed local SQLite integrity validation, all 52 tables imported into an isolated temporary D1, every table's row count matched, and the temporary database was deleted. Production was not modified.
 
 ### Recovery coverage gaps and release controls
 
@@ -261,4 +261,14 @@ The recovery automation is maintained in the separate private repository `ysero2
 - Record recovery ownership, RPO, RTO, and the validation/cutover process.
 - Production hosted uploads and hosted-storage billing remain disabled; livestream checkout remains fail-closed; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset; YouTube publishing remains false in all environments.
 - Preserve verified archive copies until the owner decides long-term archive retention, retrieval, deletion, and user disclosure.
-- Overall backup/restore readiness is **in progress**, not complete. The historical tag-format failure on commit `f59d649` was fixed; subsequent scheduled backups have succeeded.
+- Overall backup/restore readiness is **in progress**, not complete: the latest snapshot has passed remote import and per-table row-count verification, but row/schema equivalence and R2/configuration/secrets recovery remain open. The historical tag-format failure on commit `f59d649` was fixed; subsequent scheduled backups have succeeded.
+
+
+## 14. Fresh remote D1 restore verification — 2026-12-27
+
+- Run [#52041151269](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52041151269) restored the latest `backup-20261226` release into an isolated temporary Cloudflare D1 database.
+- SHA-256 checksums passed for the SQL and source archives. Local SQLite integrity passed. The dump contained 52 application tables.
+- Remote import completed: 387 SQL queries, 52 tables, 1,101 rows written. All 52 table row counts matched the source dump.
+- Temporary D1 deletion succeeded. No Production D1 or Worker mutation occurred.
+- Remaining limits: no row-by-row content or complete schema-object equivalence comparison; no R2 media-object recovery, Worker configuration/binding reconstruction, or secret restoration drill.
+- Staging remains a separate post-launch workstream. Its manual-only deployment workflow has a previous successful run at commit `6be04fca74b81dafc4c63ea3c50c636fead24f8e`; no newer Staging deployment was found after soft launch. The next Staging step is to deploy the current main commit to the isolated Staging Worker/D1/R2, confirm migrations and secrets, then execute Staging acceptance without touching Production.
