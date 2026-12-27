@@ -63,3 +63,17 @@ CI green or a successful Worker deployment alone is not READY. When a required s
 - Staging remote migration state and backup/restore readiness remain unverified. The manual Staging workflow exists and is explicitly Staging-scoped; do not run it or apply remote migrations without authorization.
 - No live provider, payment, media, browser/device, email-delivery, or integrated acceptance tests have been performed. All such acceptance testing remains post-soft-launch only.
 - Archive-retention duration, retrieval/deletion process, and user-facing disclosure remain a mandatory owner decision after launch. Preserve verified archive copies until that decision is made.
+
+
+## Current snapshot addendum — 2026-12-27
+
+The older December 24 snapshot below is historical and is superseded by the current Operations & Environment Inventory, Section 12.
+
+- Current main commit: `17c4452b2e54cf754a8c27b5a47a4f241d01f5a8`.
+- Production deployment workflow #311 (`52038345296`) completed successfully, including application checks, remote D1 migrations, and Worker/assets deployment.
+- Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. Their live acceptance tests remain deliberately pending.
+- Production hosted uploads and hosted-storage billing remain disabled; livestream external RTMP confirmation remains unset; YouTube publishing remains disabled and the official channel is not connected.
+- Resend domain verification remains intentionally last.
+- PR #113 is the current configuration-only PR to keep YouTube publishing disabled in Production, Staging, and Preview. PR #107 was closed as superseded.
+- PR #104 is held for documentation reconciliation because its provider inventory contains outdated statements that conflict with the later Production setup.
+- No live provider, payment, webhook, media, OAuth, email-delivery, browser/device, or integrated acceptance tests have been performed. All remain post-soft-launch work.
