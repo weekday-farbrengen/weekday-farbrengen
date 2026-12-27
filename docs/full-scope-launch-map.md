@@ -77,3 +77,22 @@ The older December 24 snapshot below is historical and is superseded by the curr
 - PR #113 merged the configuration-only safeguard for YouTube publishing. PR #107 was closed as superseded.
 - PR #104 and PR #114 are held/closed as historical documentation attempts; the current provider setup record is in the Operations & Environment Inventory addendum.
 - No live provider, payment, webhook, media, OAuth, email-delivery, browser/device, or integrated acceptance tests have been performed. All remain post-soft-launch work.
+
+
+## Current launch sequencing addendum — 2026-12-27 (supersedes pre-launch owner-action wording above)
+
+The older dependency list and December 24 snapshot are historical. Use the current Operations & Environment Inventory, Section 12, the Mandatory Post-Soft-Launch Issues document, Section H, and this addendum as the current record.
+
+- Main includes PR #115 (documentation reconciliation) at `a4244e462677a12b3becc1afd8ad49964622c5f6`. Production deployment #313 (`52039402798`) completed successfully, including application verification, dependency audit, tests, remote D1 migrations, Worker/assets deployment, and configured secret-provisioning steps.
+- PR #115's Security checks and CodeQL run #576 both completed successfully.
+- Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. No live acceptance has been performed.
+- The hosted-storage product, $0.76 monthly Price per decimal 2 GB block, restricted Billing Portal configuration, dedicated webhook endpoint, and separate webhook secret are configured. Production hosted uploads and hosted-storage billing remain disabled; the dedicated webhook remains disabled pending post-launch acceptance.
+- Livestream checkout remains fail-closed until the RealtimeKit-to-Mux live interoperability check passes. Keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until then.
+- Production Google OAuth client credentials and token-encryption key are configured, but the official channel is not connected. YouTube publishing is explicitly false in Production, Staging, and Preview.
+- Resend domain verification and final sender setup are intentionally postponed until last and are not a pre-launch owner task.
+- **No owner login, provider setup, authorization, business decision, live test, or other owner action is required before the soft launch.** All remaining owner participation is scheduled after soft launch and must be handled in the post-launch acceptance sequence.
+- After soft launch: complete live provider, browser/device, payment, media, email, OAuth/channel, security, and integrated acceptance; complete the agreed YouTube scope/permission review before channel authorization; verify Resend last after the other acceptance workstreams; decide archive retention/disclosure; and explicitly approve any release-gate changes only after their acceptance evidence is satisfactory.
+- Until those checks pass, preserve fail-closed controls: hosted uploads/billing off, Stripe webhooks disabled where recorded, livestream checkout fail-closed, RealtimeKit confirmation unset, YouTube publishing false. The durable in-app/admin inbox remains the notification source of truth until Resend is verified.
+- No live provider, payment, webhook-delivery, upload, streaming, email-delivery, OAuth authorization, browser/device, or integrated acceptance tests have been performed.
+
+The full-scope soft launch is the next milestone once the remaining automated/static checks are green and the source-level readiness review identifies no critical security, privacy, billing, or irreversible-data-loss defect. Do not convert post-launch owner tasks into pre-launch blockers.

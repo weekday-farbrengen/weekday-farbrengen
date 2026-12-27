@@ -2,7 +2,7 @@
 
 This checklist separates pre-launch account/configuration integration from post-soft-launch live acceptance. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
 
-**Timing rule:** Before soft launch, create/configure all provider accounts, provision resources, set credentials/secrets/webhooks, and complete code/configuration integration. Do not deploy a live acceptance environment, send test transactions, upload media, send test emails, exercise provider endpoints, or run browser/device end-to-end tests before the full-scope soft launch. All live acceptance tests in this checklist begin only after soft launch. Automated CI/unit/static checks and non-live configuration review may run before launch.
+**Timing rule:** Production provider resources and credentials are configured as recorded in the Operations & Environment Inventory; remaining owner-side authorization and decisions happen after soft launch. Do not deploy a live acceptance environment, send test transactions, upload media, send test emails, exercise provider endpoints, or run browser/device end-to-end tests before the full-scope soft launch. All live acceptance tests in this checklist begin only after soft launch. Automated CI/unit/static checks and non-live configuration review may run before launch.
 
 **Blocker rule:** Make a focused attempt to complete setup. If blocked, record the exact symptom, attempts, risk, required owner action, and next step in [mandatory post-soft-launch issues](mandatory-post-soft-launch-issues.md), then continue with other workstreams. Do not enter endless troubleshooting loops.
 
@@ -27,14 +27,14 @@ This checklist separates pre-launch account/configuration integration from post-
 
 ## 2. Provider account and credential readiness (pre-launch setup only)
 
-External provider accounts and configuration must be prepared before soft launch. This section is about account creation, resource provisioning, credential/webhook/OAuth configuration, and code integration—not live acceptance testing.
+Production provider resources and credentials are configured as recorded in the Operations & Environment Inventory. This section documents the integration model; remaining owner-side authorization and decisions happen after soft launch.
 
 1. **Stripe** — configure the intended account(s), separate test/live keys, hosted-storage monthly Price, hosted-storage webhook secret and restricted portal, plus livestream products/prices and webhook endpoints/secrets. Do not create live customer charges before launch.
 2. **Mux** — configure the project, API credentials, webhook signing secret, signing key pair, and playback policy.
 3. **Cloudflare RealtimeKit** — configure the app/API token and host preset. Keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until the post-launch interoperability test passes.
 4. **Resend** — configure sender identity/domain and API credentials. Do not treat a configured key as proof of successful delivery.
 5. **Cloudflare R2** — provision dedicated private Staging and Production buckets, bindings, credentials, CORS, and archive prefixes.
-6. **Google/YouTube** — configure OAuth client, encryption key, official channel authorization, playlist permissions, and callback URL before launch. Keep publishing behind its release control until post-launch live verification.
+6. **Google/YouTube** — configure the OAuth client, encryption key, and callback URL; complete official channel authorization and playlist permissions after soft launch. Keep publishing behind its release control until post-launch live verification.
 7. **Cloudflare Workers/D1** — prepare environment-specific bindings, migration deployment workflow, backup/restore procedure, cron, monitoring, and rollback configuration.
 
 If a provider account requires the owner's login, consent, or billing decision, record the exact action required and continue with other setup tracks. Never substitute guessed credentials or claim a provider is integrated when required secrets/resources are absent.
@@ -131,3 +131,16 @@ The notes below describe repository/CI state at that date. The current timing ru
 - The previous CI attempt exposed two incorrect regression assertions; those assertions were corrected and both latest runs are green.
 
 **Current state:** repository-side implementation and automated validation are at the provider-onboarding stage. Real provider tests, sender authorization, remote D1 migration application, and staging/production deployments remain release gates. No production operation is authorized by this checklist.
+
+
+## 8. Current owner-action sequencing — December 27, 2026
+
+This section supersedes older pre-launch account-setup and owner-action instructions in Sections 1, 2, and 7. Per the current launch plan, no owner login, provider setup, authorization, business decision, or live test is required before soft launch.
+
+- Production Stripe livestream and hosted-storage resources/secrets are configured. The hosted-storage Live product, $0.76 monthly Price per decimal 2 GB block, restricted Billing Portal configuration, dedicated webhook endpoint, and separate signing secret are configured.
+- Production Mux credentials/signing keys/webhook and RealtimeKit app/token/host preset are configured. Keep livestream checkout fail-closed and `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until post-launch interoperability acceptance passes.
+- YouTube OAuth client credentials and token-encryption key are configured; the official channel remains unconnected and publishing is explicitly disabled in Production, Staging, and Preview.
+- Resend domain verification and final sender setup are intentionally last and happen after the other post-launch acceptance workstreams.
+- Staging D1 migration state, R2 CORS, backup/restore, and provider/browser/device behavior remain unverified. These are post-launch acceptance items, not reasons to request owner action or perform live tests before soft launch.
+- After soft launch, execute the test matrix in this checklist. Then complete YouTube scope/channel authorization, Resend last, archive-retention decision, and release approvals only after evidence is recorded.
+- Preserve all existing release gates: no hosted uploads/billing, no live Stripe webhook events, no livestream charge/broadcast activation, no external RTMP confirmation, and no YouTube publishing before their respective post-launch checks pass.

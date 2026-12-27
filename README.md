@@ -64,14 +64,21 @@ The map uses Leaflet/OpenStreetMap tiles. Listings without coordinates remain vi
 
 ## Livestream and hosted media — implementation present, launch verification outstanding
 
-The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete. These features are part of the full-scope launch target. Create/configure every required provider account and complete code/configuration integration before soft launch; perform all live provider/device acceptance only after soft launch.
+The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete. These features are part of the full-scope launch target. Provider resources and credentials are configured as recorded in the Operations & Environment Inventory; remaining owner authorizations and decisions happen after soft launch. Perform all live provider/device acceptance only after soft launch.
 
-- Paid livestream checkout and provider start remain fail-closed until required Stripe/Mux/RealtimeKit configuration is present. Complete account setup and code integration before soft launch; set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` only after the post-launch live interoperability test passes. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
+- Paid livestream checkout and provider start remain fail-closed until required Stripe/Mux/RealtimeKit configuration is present. Production Stripe/Mux/RealtimeKit credentials are configured; set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` only after the post-launch live interoperability test passes. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
 - Hosted recording uploads and hosted-storage billing remain **disabled in Production**. Do not enable `MEDIA_UPLOADS_ENABLED` or configure live hosted-storage billing without the separate release gates and explicit approval.
 - Hosted-storage pricing is $0.76 per decimal 2 GB block per month; once subscribed, the full approved allocation including the first 2 GB is billed. One subscription line item uses the total block count.
-- Complete Google OAuth and official channel/playlist setup before soft launch; keep publishing behind a release control until post-launch live publishing/privacy/unpublish/retry checks pass.
+- Google OAuth client credentials are configured; official channel authorization and playlist setup happen after soft launch. Keep publishing behind a release control until post-launch live publishing/privacy/unpublish/retry checks pass.
 - Real Stripe test-mode flows, Mux/RealtimeKit interoperability, R2 upload/import/playback/archive drills, and Android/iOS/desktop media acceptance remain outstanding.
 
 ## Current release status
 
 A successful CI run or Worker deployment is not proof that live provider integrations, email delivery, browser behavior, or device compatibility have passed. The full-scope soft launch is not ready until every workstream in the [full-scope launch map](docs/full-scope-launch-map.md) has the required acceptance evidence. Keep the [soft-launch runbook](docs/soft-launch-runbook.md) and [operations inventory](docs/operations-environment-inventory.md) current after each verified change.
+
+
+## Current soft-launch sequencing — December 27, 2026
+
+The current [soft-launch runbook](docs/soft-launch-runbook.md) and [operations inventory](docs/operations-environment-inventory.md) supersede older pre-launch setup wording in this README. Production Stripe livestream/hosted-storage resources, Mux credentials/webhook, RealtimeKit app/token/preset, and YouTube OAuth client credentials are configured. No live acceptance has been performed.
+
+**No owner action is required before soft launch.** Owner login, YouTube channel authorization and scope review, archive-retention decision, and Resend domain/sender verification (last) all happen after soft launch. Until post-launch acceptance passes, keep hosted uploads/billing disabled, livestream checkout fail-closed, `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset, and YouTube publishing false in all environments. The durable in-app/admin inbox remains the notification source of truth until Resend is verified.
