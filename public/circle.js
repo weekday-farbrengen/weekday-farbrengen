@@ -2,11 +2,12 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api=async(path,opts={})=>{const r=await fetch(path,opts);const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d};
 let selectedLocation=null,areaTimer=null;
+async function locationSuggestions(input,kind,extra={}){
+ return api('/api/location/suggestions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({input,kind,...extra})});
+}
 function attachAddressAutocomplete(input,list){
  let timer,requestId=0;
- input.setAttribute('aria-autocomplete','list');
- input.setAttribute('aria-controls',list.id);
- input.setAttribute('aria-expanded','false');
+ input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',list.id);input.setAttribute('aria-expanded','false');
  const close=()=>{list.hidden=true;input.setAttribute('aria-expanded','false')};
  input.addEventListener('input',()=>{
   clearTimeout(timer);requestId++;list.replaceChildren();close();
@@ -14,28 +15,20 @@ function attachAddressAutocomplete(input,list){
   const current=++requestId;
   timer=setTimeout(async()=>{
    try{
-    const url=new URL('https://photon.komoot.io/api/');
-    url.searchParams.set('limit','8');url.searchParams.set('lang','en');url.searchParams.set('q',q);
-    const response=await fetch(url.toString(),{headers:{'Accept':'application/json'}});
-    if(!response.ok||current!==requestId)return;
-    const data=await response.json(),seen=new Set();
-    for(const feature of data.features||[]){
-     const p=feature.properties||{};
-     const street=p.street||((p.housenumber&&p.name)?p.name:'');
-     const first=[p.housenumber,street].filter(Boolean).join(' ')||p.name||street;
-     const value=[first,p.city||p.district,p.state,p.postcode,p.country].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(', ');
-     const key=value.toLowerCase();if(!value||seen.has(key))continue;seen.add(key);
-     const button=document.createElement('button');button.type='button';button.className='location-option';button.textContent=value;
-     button.addEventListener('click',()=>{input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));list.replaceChildren();close();});
-     list.appendChild(button);
+    const data=await locationSuggestions(q,'address');
+    if(current!==requestId)return;
+    for(const item of data.suggestions||[]){
+     const button=document.createElement('button');button.type='button';button.className='location-option';button.textContent=item.label;
+     button.addEventListener('click',()=>{input.value=item.label;input.dispatchEvent(new Event('change',{bubbles:true}));list.replaceChildren();close()});list.appendChild(button);
     }
-    if(current===requestId&&list.children.length){list.hidden=false;input.setAttribute('aria-expanded','true');}
-   }catch{if(current===requestId)close();}
+    if(current===requestId&&list.children.length){const attribution=document.createElement('small');attribution.textContent='Powered by Google';list.appendChild(attribution);list.hidden=false;input.setAttribute('aria-expanded','true')}
+   }catch{if(current===requestId)close()}
   },250);
  });
  input.addEventListener('focus',()=>{if(list.children.length){list.hidden=false;input.setAttribute('aria-expanded','true')}});
  input.addEventListener('blur',()=>setTimeout(close,250));
-}const privateAddress=$('#private-address');if(privateAddress)attachAddressAutocomplete(privateAddress,$('#private-address-suggestions'));
+}
+const privateAddress=$('#private-address');if(privateAddress)attachAddressAutocomplete(privateAddress,$('#private-address-suggestions'));
 const areaInput=$('#neighborhood-input'),areaList=$('#area-suggestions'),suggestions=$('#location-suggestions');
 function closeLocationSuggestions(){suggestions.innerHTML='';suggestions.hidden=true}
 let timezoneResolved=false,timezoneRequest=0;
