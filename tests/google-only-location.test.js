@@ -8,6 +8,7 @@ test("circle location search and verification use Google Maps only", async () =>
   const homeApp = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   assert.ok(worker.includes("maps.googleapis.com/maps/api/geocode/json"));
   assert.ok(worker.includes("places.googleapis.com/v1/places:autocomplete"));
+  assert.ok(worker.includes("kind===\'area\'?[\'(regions)\']"), "Neighborhood autocomplete must return geographic regions, not broad related places.");
   assert.ok(worker.includes("GOOGLE_MAPS_API_KEY"));
   assert.ok(worker.includes("Google Maps location verification is not configured"));
   for (const retiredProvider of ["TOMTOM_API_KEY", "tomtom.com", "HERE_API_KEY", "hereapi.com", "overpass-api", "private.coffee", "regionalOverpass", "lookupOverpass"]) {
