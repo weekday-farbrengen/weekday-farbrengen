@@ -135,3 +135,11 @@ The 12 live acceptance workstreams remain pending unless their own evidence is r
 - PR #127 merged public-directory privacy coverage: the API query and response expose the approximate public location only, stripping internal location metadata and excluding private street address, host email, and creator-token fields.
 - The resulting required CI suite passed **463 tests with zero failures**; Workers build, CodeQL, JavaScript analysis, and livestream checks also passed for PR #127.
 - These are automated regression checks only. Real Staging submission, moderation, approval, creator management, join request and applicant-email acceptance remain pending. Do not mark Community & Circles accepted based on CI.
+
+
+## Calendar & Discovery regression coverage update — 2026-12-27 02:28 UTC
+
+- PR #130 merged the existing circle-date validator export for direct tests and added coverage that admin-excluded dates are rejected.
+- Motzaei Shabbos date tests verify the admin toggle is honored, sessions before nightfall are rejected, and a permitted post-nightfall session passes.
+- Required automated security tests passed **465 tests with zero failures**; CodeQL, JavaScript analysis, and livestream checks passed.
+- Calendar & Discovery remains pending live acceptance: weekly/monthly recurrence, one-off/series end dates, overnight event times, Hebrew dates, timezones, filters, calendar feeds, and excluded-date administration still need end-to-end Staging verification. Automated date-rule tests do not close the workstream.
