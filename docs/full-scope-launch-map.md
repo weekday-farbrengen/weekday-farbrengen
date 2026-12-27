@@ -84,7 +84,7 @@ The older December 24 snapshot below is historical and is superseded by the curr
 The older dependency list and December 24 snapshot are historical. Use the current Operations & Environment Inventory, Section 12, the Mandatory Post-Soft-Launch Issues document, Section H, and this addendum as the current record.
 
 - Main includes PR #115 (documentation reconciliation) at `a4244e462677a12b3becc1afd8ad49964622c5f6`. Production deployment #313 (`52039402798`) completed successfully, including application verification, dependency audit, tests, remote D1 migrations, Worker/assets deployment, and configured secret-provisioning steps.
-- PR #115's Security checks passed. CodeQL run #576 was still in progress when this addendum was written; verify its final result before declaring the current CI set fully green.
+- PR #115's Security checks and CodeQL run #576 both completed successfully.
 - Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. No live acceptance has been performed.
 - The hosted-storage product, $0.76 monthly Price per decimal 2 GB block, restricted Billing Portal configuration, dedicated webhook endpoint, and separate webhook secret are configured. Production hosted uploads and hosted-storage billing remain disabled; the dedicated webhook remains disabled pending post-launch acceptance.
 - Livestream checkout remains fail-closed until the RealtimeKit-to-Mux live interoperability check passes. Keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until then.
