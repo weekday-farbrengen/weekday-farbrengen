@@ -83,8 +83,8 @@ The older December 24 snapshot below is historical and is superseded by the curr
 
 The older dependency list and December 24 snapshot are historical. Use the current Operations & Environment Inventory, Section 12, the Mandatory Post-Soft-Launch Issues document, Section H, and this addendum as the current record.
 
-- Main includes PR #115 (documentation reconciliation) at `a4244e462677a12b3becc1afd8ad49964622c5f6`. Production deployment #313 (`52039402798`) completed successfully, including application verification, dependency audit, tests, remote D1 migrations, Worker/assets deployment, and configured secret-provisioning steps.
-- PR #115's Security checks and CodeQL run #576 both completed successfully.
+- Current main commit is `0128c0b1d0165e9640951b091fdd4706a28ced1c`, including PR #115 (post-soft-launch owner-action sequencing) and PR #118 (explicit top-level Production Wrangler targeting). Production deployment #315 (`52040076993`) completed successfully: application verification, dependency audit, 460 automated tests, remote D1 migration check (no pending migrations), Worker/assets deployment, and Production secret provisioning all passed. Wrangler commands now explicitly target the top-level Production environment.
+- PR #115's Security checks and CodeQL run #576 both completed successfully. PR #118's required Security, Livestream, and CodeQL checks also passed (runs #690, #1273, and #584).
 - Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. No live acceptance has been performed.
 - The hosted-storage product, $0.76 monthly Price per decimal 2 GB block, restricted Billing Portal configuration, dedicated webhook endpoint, and separate webhook secret are configured. Production hosted uploads and hosted-storage billing remain disabled; the dedicated webhook remains disabled pending post-launch acceptance.
 - Livestream checkout remains fail-closed until the RealtimeKit-to-Mux live interoperability check passes. Keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until then.
