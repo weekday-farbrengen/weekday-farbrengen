@@ -200,3 +200,9 @@ This addendum supersedes earlier workflow and Staging Maps status statements abo
 
 - Private backup workflow run [#52079100587](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52079100587) completed successfully. Production D1 export, source snapshot, recovery-file validation, dated release/retention, manifest update, and short-term recovery bundle retention all passed.
 - This confirms the daily source + D1 backup pipeline remains healthy. It does not cover R2 media objects, Worker secret values, or prove a full application recovery. The enhanced isolated D1 restore remains passed separately in run #52042402719.
+
+### Staging deployment preflight hardening — 2026-12-27
+
+- PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The manual Staging workflow now requires both `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` before it applies remote migrations or deploys.
+- The previous successful Staging run #52102400425 did not include either secret in its atomic bundle. The owner must ensure both values exist in the GitHub Actions `staging` environment before the next Staging run. The Maps key previously configured directly in Cloudflare is not sufficient evidence that the GitHub environment secret is present.
+- No Production secrets or settings are used by this guard. The next Staging deployment will stop before any remote change if either value is missing.
