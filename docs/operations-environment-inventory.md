@@ -204,3 +204,27 @@ This addendum is the current status record and supersedes any conflicting older 
 4. **After soft launch:** authorize and participate in the mandatory live acceptance matrix. Do not activate billing, hosted uploads, publishing, or streaming before their release gates pass.
 
 No numeric completion percentage is asserted. Provider configuration, code completion, and acceptance evidence are tracked separately.
+
+
+## 13. Owner-action timing and latest deployment — December 27, 2026
+
+This section supersedes the “last pre-launch provider setup item” wording in Section 12 and any older pre-launch owner-action lists. Per the owner's current direction, **all remaining owner participation is post-soft-launch**.
+
+- Current main commit: `a4244e462677a12b3becc1afd8ad49964622c5f6` (PR #115 documentation reconciliation).
+- Production deployment #313 (`52039402798`) completed successfully. Application verification, dependency audit, tests, remote D1 migrations, Worker/assets deployment, admin-token provisioning step, and configured notification-secret provisioning step all completed successfully.
+- PR #115 Security checks passed. CodeQL run #576 was still in progress at the time of this record; confirm its final result before declaring the latest CI set completely green.
+- Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. Hosted-storage Live product, monthly Price, restricted Billing Portal configuration, dedicated webhook endpoint, and separate webhook secret are configured. Live acceptance remains pending.
+- YouTube OAuth client credentials and token-encryption key are configured; the official channel remains unconnected and publishing remains explicitly disabled in Production, Staging, and Preview.
+- Resend domain verification and final sender setup remain intentionally last and are deferred until after soft launch and after the other post-launch acceptance workstreams.
+- Production hosted uploads and hosted-storage billing remain disabled; hosted-storage webhook remains disabled; livestream checkout remains fail-closed; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset; YouTube publishing remains false in all environments.
+- No live provider, payment, webhook delivery, upload, streaming, email delivery, OAuth authorization, browser/device, or integrated acceptance test has been performed.
+
+### Owner actions after soft launch
+
+1. Participate in the mandatory live acceptance matrix.
+2. Review YouTube scopes and authorize the official channel; complete playlist and publishing acceptance before enabling publishing.
+3. Verify Resend domain/sender **last**, then test real delivery and failure/retry behavior.
+4. Decide and document long-term archive retention, retrieval, deletion, and user disclosure.
+5. Approve release-gate changes only after the affected feature's acceptance evidence is recorded.
+
+There is no remaining owner-side pre-launch setup task in the current plan. Continue code/static readiness work and correct any stale documentation; do not block the soft launch on the post-launch actions above. Live acceptance remains mandatory immediately after launch, and customer-impacting features stay safely gated until their checks pass.
