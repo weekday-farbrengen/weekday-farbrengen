@@ -86,3 +86,27 @@ This section records the Worker bindings and configuration names found in the cu
 | Core Cloudflare | Worker bindings `DB`, `ASSETS`, `API_RATE_LIMITER` | Confirm environment-specific D1, static asset, and rate-limiter bindings are declared and attached. Do not infer remote Staging readiness from `wrangler.jsonc` alone. |
 
 **Live-test boundary:** Account creation, billing setup, product/price creation, resource provisioning, OAuth app configuration, credential entry, webhook endpoint creation, and code/configuration integration are pre-launch preparation. Sending test transactions, verifying webhook delivery, testing real emails, uploading/playing media, running external RTMP, device/browser acceptance, and YouTube publish/unpublish are post-soft-launch live tests only.
+
+
+## H. Current provider setup reconciliation — December 27, 2026
+
+This section supersedes conflicting older provider-setup statements in Section F and the configuration notes in Section G. It records configuration only; it does not mark live acceptance as complete.
+
+| Provider / area | Current pre-launch configuration | Still gated / owner action |
+|---|---|---|
+| Stripe livestream | Production Live credentials and a dedicated Live webhook destination/secret are configured. | Keep the webhook disabled and checkout fail-closed. After soft launch, test payment intents, authentication, extensions, refunds, duplicate/out-of-order events, and retries. |
+| Stripe hosted storage | Production Live product, monthly Price, restricted Billing Portal configuration, dedicated webhook endpoint, and separate signing secret are configured. | Keep hosted uploads and billing disabled and the webhook disabled. After soft launch, test checkout, recurring invoices, payment failure/action required, cancellation, portal, refunds, and webhook retries. |
+| Mux | Production API credentials, signing key, webhook secret, and webhook endpoint are configured. | After soft launch, test webhook delivery, ingest, playback, recording completion/import, and failure/retry behavior. |
+| Cloudflare RealtimeKit | Production app, API token, and host preset are configured. | Keep `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until the post-soft-launch live interoperability test proves the RealtimeKit-to-Mux path. |
+| Google / YouTube | Production OAuth client ID/secret and token-encryption key are configured; callback is in source/configuration. | Official channel is not connected and publishing is explicitly disabled in Production, Staging, and Preview. After soft launch, review the requested YouTube scopes, authorize the channel, set up playlists, and test publish/privacy/unpublish/retry before enabling publishing. |
+| Resend | Final domain verification and sender setup are intentionally postponed until last. | Do not verify the domain or run email-delivery tests early. Complete the owner-side domain/sender step after other setup and testing workstreams are ready, consistent with the owner's instruction. |
+| Cloudflare Staging | Isolated Staging Worker/D1/R2 bindings and a manual Staging-only deployment workflow are present; provider secrets have been configured in the Staging environment where recorded. | Remote Staging migration state, R2 CORS, backup/restore readiness, and Staging feature behavior remain unverified. Static/configuration review is allowed; no live acceptance before soft launch. |
+
+### Current deployment evidence
+
+- Production deployment workflow #311 (`52038345296`) completed successfully on main commit `17c4452b2e54cf754a8c27b5a47a4f241d01f5a8`, including remote D1 migrations and Worker/assets deployment.
+- This successful deployment is not evidence of provider delivery, payment acceptance, media behavior, OAuth authorization, email delivery, or device compatibility.
+- PR #113 merged as commit `ae173fdc83dc131eeb727a6ef084553607b8d2d4`, explicitly keeping YouTube publishing disabled in all environments.
+- PR #104 and PR #114 are held/closed as historical documentation attempts; the latest provider setup status is maintained in the Operations & Environment Inventory.
+ 
+**Non-negotiable timing:** no live provider acceptance, payment transactions, webhook test events, OAuth channel authorization, email delivery tests, media uploads/playback, external RTMP, or browser/device acceptance before the full-scope soft launch.
