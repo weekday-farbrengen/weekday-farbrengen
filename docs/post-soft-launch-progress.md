@@ -45,6 +45,7 @@ The recovery automation lives in the separate private repository `ysero28/weekda
 - The backup retention step reported **9 releases kept, 0 removed** on that run. The configured policy is daily 30 days, Sunday weekly restore points 12 months, and first-of-month monthly restore points 5 years.
 - Isolated Cloudflare D1 restore run `50574879000` completed successfully on **2026-12-20 03:18 UTC**. It verified bundle checksums, imported the backup into a separate temporary D1 database, compared every table's row count (**9 tables in that older snapshot**), and successfully deleted the temporary database.
 - The restore workflow's cleanup step succeeded. The test did not change the Production D1 database or Worker.
+- Verification limitation: the remote restore workflow compares row counts for every table; it does not yet compare every row's contents or all schema objects/indexes/triggers. Treat this as a successful import-and-count restore drill, not a complete byte-for-byte database equivalence test.
 
 ### Still required
 
