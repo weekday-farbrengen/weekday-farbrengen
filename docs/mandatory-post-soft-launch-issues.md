@@ -191,3 +191,11 @@ This addendum supersedes earlier pre-launch timing language and stale provider-s
 - Configure and restrict `GOOGLE_MAPS_API_KEY` for both the Geocoding API and Places API (New) in Staging and Production. The application code path is shared; only environment-specific secret values differ.
 - Google Places (New) powers address, street, and neighborhood suggestions through Worker endpoints; selected place coordinates and public intersections are resolved with Google Geocoding. Photon is removed from the circle form.
 - Staging acceptance blocker remains open until the Google key is configured in Staging and a real intersection selection, time-zone lookup, calendar preview, and submission flow are verified. Repeat the same acceptance against Production before opening customer-facing gates.
+
+## Staging deployment evidence update — 2026-12-27
+
+- Owner-triggered manual Staging workflow run [#52102400425](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102400425) succeeded on main commit `4ace92e3fabfc06d2b1e5d1c6d4b42576b11afc2`; Staging D1 migrations and Worker/assets deployment succeeded. Worker version: `58a82892-3bab-4e39-8e60-b445bc4c1b2d`.
+- The workflow confirmed the Staging-specific Turnstile secret and isolated Cloudflare credentials. Bindings point to `weekday-farbrengen-staging-db` and `weekday-farbrengen-media-test`; YouTube publishing is false.
+- **Google Maps key not included:** `STAGING_GOOGLE_MAPS_API_KEY` was empty in the workflow run, so the atomic deployment did not provision `GOOGLE_MAPS_API_KEY`. Add the Staging-only key to the GitHub Actions `staging` environment and rerun the Staging workflow if it is not already provisioned directly in Cloudflare. Do not use the Production key. This remains an owner-dependent configuration item.
+- Wrangler warned that the remote Staging D1 dashboard configuration lacked `migrations_dir`; the migration step and deployment nevertheless succeeded with the repository configuration. Reconcile dashboard drift before future changes.
+- No live browser/device/provider acceptance is claimed by this deployment. The 12-workstream acceptance matrix remains pending. In particular, Staging intersection selection, timezone/calendar preview, and protected submission still need interactive verification.
