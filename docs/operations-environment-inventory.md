@@ -297,3 +297,7 @@ The recovery automation is maintained in the separate private repository `ysero2
 ### Daily recovery backup — 2026-12-27
 
 Private backup workflow run [#52079100587](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52079100587) succeeded. Production D1 export, source snapshot, file validation, release/retention, manifest update, and recovery bundle retention all passed. R2 media-object backup and Worker secret recovery remain outside this pipeline.
+
+### Staging preflight guard — PR #145
+
+PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The Staging workflow now fails before remote D1 migrations unless `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` are both present in the GitHub Actions `staging` environment. The last successful Staging run omitted both from its secret bundle. Configure the Staging-only GitHub environment values and rerun before relying on Staging admin moderation or Google Places/intersection lookup.
