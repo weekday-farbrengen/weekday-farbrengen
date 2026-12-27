@@ -182,3 +182,11 @@ This addendum supersedes earlier pre-launch timing language and stale provider-s
 - PR #130 added direct regression tests for the admin excluded-date list and Motzaei Shabbos toggle/nightfall rules using the existing circle-date validator.
 - Automated security tests passed 465 tests with zero failures; CodeQL, JavaScript analysis, and livestream checks passed.
 - Calendar & Discovery remains Pending until Staging acceptance covers weekly/monthly recurrence, one-off/series boundaries, overnight end times, Hebrew dates, timezone behavior, filters, feeds, and admin settings.
+
+
+### Latest Production deployment — 2026-12-27 02:30 UTC
+
+- Production deployment [run #52044590746](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52044590746) succeeded for main commit f27d917ece2c2bc4149a6a54ee2d919bc8d1d5b6.
+- Application verification passed; remote D1 had no pending migrations; Worker/assets deployed as version 3140b06b-0ae8-4536-9166-6a17f215c276.
+- Security checks passed. CodeQL was still running at the time of reconciliation.
+- YOUTUBE_PUBLISHING_ENABLED remains false and MEDIA_UPLOADS_ENABLED remains unset/false. Hosted uploads, billing, and YouTube publishing remain gated.
