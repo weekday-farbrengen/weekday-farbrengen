@@ -152,3 +152,36 @@ The 12 live acceptance workstreams remain pending unless their own evidence is r
 - Configure and restrict `GOOGLE_MAPS_API_KEY` for both the Geocoding API and Places API (New) in Staging and Production. The application code path is shared; only environment-specific secret values differ.
 - Google Places (New) powers address, street, and neighborhood suggestions through Worker endpoints; selected place coordinates and public intersections are resolved with Google Geocoding. Photon is removed from the circle form.
 - Staging acceptance blocker remains open until the Google key is configured in Staging and a real intersection selection, time-zone lookup, calendar preview, and submission flow are verified. Repeat the same acceptance against Production before opening customer-facing gates.
+
+
+## Execution update — 2026-12-27 06:38 UTC
+
+This addendum supersedes earlier workflow and Staging Maps status statements above.
+
+### Production deployment workflow — repaired and deployed
+
+- PR #142 merged as `0adc8d155478aa9e0fe36ba32d273a82c2ab0073`.
+- Production workflow run [#52069443901](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52069443901) completed successfully. Remote D1 migrations, secret-file preparation, and atomic Worker/assets/secrets deployment all passed.
+- Deployed Worker version: `a95f8b1e-42c0-408b-af2e-d3c411354dcf`.
+- The prior sequential secret-update race is resolved. Wrangler uploaded the Worker and deployed triggers successfully; the four GitHub-managed Production secrets were included in the same version operation.
+- All PR checks for #142 passed, including security tests, livestream tests, Workers build, JavaScript analysis, and CodeQL.
+
+### Staging Maps configuration and deployment workflow
+
+- The owner confirmed on 2026-12-27 that the Staging Google Maps key configuration had already been completed. Do not ask for it again or change Production as part of this item.
+- PR #143, [Deploy Staging secrets and variables atomically](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/143), is open. It replaces sequential Staging secret updates with a single atomic deploy, keeps provider IDs/publishable keys as Worker variables rather than secrets, includes the configured Google Maps key when supplied, and rejects Live-mode Stripe credentials in Staging.
+- Latest PR #143 validation: Security checks, livestream checks, and Workers build passed; CodeQL was still running at the time of this update. Do not merge until all required checks pass.
+- After merge, a user-triggered manual Staging deployment is still required. The workflow requires `STAGING_TURNSTILE_SECRET` in the GitHub `staging` environment before it will apply migrations or deploy. No Production credential or resource is used by the Staging workflow.
+
+### Recovery documentation prepared
+
+- The private backup repository now contains [Worker configuration and secret recovery](https://github.com/ysero28/weekday-farbrengen-backup/blob/main/docs/worker-configuration-and-secret-recovery.md), documenting environment-specific Worker/D1/R2 bindings, secret-name inventory, and safe reconstruction steps. It has not yet been rehearsed end to end.
+- The private backup repository now contains [R2 media recovery design](https://github.com/ysero28/weekday-farbrengen-backup/blob/main/docs/r2-media-recovery-design.md), specifying an independent append-only, checksum-verified media backup and isolated restore. Implementation remains blocked on the owner's destination/provider, recurring-cost and retention decisions, and scoped credentials.
+- The enhanced D1 recovery drill remains passed: 52 application tables matched by row-content SHA-256, all 130 application-owned schema objects matched, and the temporary D1 database was deleted. Do not list this D1 drill as outstanding.
+
+### Remaining work and boundaries
+
+- Keep Production hosted uploads/storage billing, livestream checkout, external RTMP confirmation, and YouTube publishing gated until their own acceptance evidence and release approvals exist.
+- The live acceptance matrix still requires real user/provider/browser/device participation; automated tests and successful deployments do not count as acceptance.
+- Owner-dependent items remain: trigger the manual Staging workflow after PR #143 merges (and supply `STAGING_TURNSTILE_SECRET` if it is absent), choose the R2 backup destination and retention/cost policy, authorize the official YouTube channel, complete Resend sender/domain verification last, decide long-term archive retention, and participate in live acceptance.
+- API token/key cleanup remains deferred until the site is fully in production, as previously requested.
