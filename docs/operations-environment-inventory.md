@@ -272,3 +272,15 @@ The recovery automation is maintained in the separate private repository `ysero2
 - Temporary D1 deletion succeeded. No Production D1 or Worker mutation occurred.
 - Remaining limits: no row-by-row content or complete schema-object equivalence comparison; no R2 media-object recovery, Worker configuration/binding reconstruction, or secret restoration drill.
 - Staging remains a separate post-launch workstream. Its manual-only deployment workflow has a previous successful run at commit `6be04fca74b81dafc4c63ea3c50c636fead24f8e`; no newer Staging deployment was found after soft launch. The next Staging step is to deploy the current main commit to the isolated Staging Worker/D1/R2, confirm migrations and secrets, then execute Staging acceptance without touching Production.
+
+
+## Current verified status superseding older inventory snapshots — 2026-12-27 02:05 UTC
+
+- Application main includes documentation-only PR #121 at `d0660b4cb6349a60a60bae2396bdd5625e17b1dc`. No Production Worker deployment was triggered by that docs-only merge. Latest verified Production deployment remains run `52040327518` / deployment #316 for app commit `679f2e11bf86845076ab258de61d2604ace9cf62`.
+- The current production hosted-storage product, monthly Price, dedicated webhook endpoint/signing secret, and restricted Billing Portal configuration are configured as recorded in the current project setup. This supersedes older inventory rows claiming those objects were not created. Hosted uploads and billing remain gated pending live acceptance and release approval.
+- Production livestream Stripe credentials/webhook, Mux credentials/webhook, and RealtimeKit app/token/preset are configured. The live RealtimeKit-to-Mux acceptance test is still outstanding; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset and livestream checkout remains fail-closed.
+- Production YouTube OAuth client credentials and token-encryption key are configured, but the official channel is not connected and publishing remains false in Production, Staging, and Preview.
+- Production `RESEND_API_KEY`, `ADMIN_EMAIL`, and `NOTIFICATION_FROM` were provisioned during deployment #316. Domain/sender verification and real delivery testing remain intentionally last.
+- Fresh isolated D1 restore run `52041151269` passed against `backup-20261226`; all 52 table row counts matched and temporary D1 cleanup succeeded. Private recovery runbook PR #2 is merged. R2 object recovery, Worker reconstruction, secret recovery exercise, and approved RPO/RTO remain open.
+- Current-main Staging deployment and verification remain outstanding. The workflow is manual-only; the latest verified Staging deployment is still the earlier run at commit `6be04fca74b81dafc4c63ea3c50c636fead24f8e`. Historical missing-secret log entries are not proof of current secret absence; current readiness must be checked during the next Staging run.
+- No Production uploads/billing, livestream checkout, external RTMP confirmation, or YouTube publishing gate was enabled by these documentation changes.
