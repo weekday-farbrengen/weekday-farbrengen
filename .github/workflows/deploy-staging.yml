@@ -62,6 +62,16 @@ jobs:
         env:
           STAGING_TURNSTILE_SECRET: ${{ secrets.STAGING_TURNSTILE_SECRET }}
 
+      - name: Require Staging admin and Google Maps credentials before deployment
+        shell: bash
+        env:
+          STAGING_ADMIN_TOKEN: ${{ secrets.STAGING_ADMIN_TOKEN }}
+          STAGING_GOOGLE_MAPS_API_KEY: ${{ secrets.STAGING_GOOGLE_MAPS_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_ADMIN_TOKEN" || { echo "::error::STAGING_ADMIN_TOKEN is required for the Staging admin portal and moderation workflow."; exit 1; }
+          test -n "$STAGING_GOOGLE_MAPS_API_KEY" || { echo "::error::STAGING_GOOGLE_MAPS_API_KEY is required for Google Places suggestions and verified public-intersection lookup in Staging."; exit 1; }
+
       - name: Validate optional Staging Stripe credentials are test-mode
         shell: bash
         env:
