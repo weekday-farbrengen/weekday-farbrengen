@@ -47,32 +47,24 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Deploy Worker and assets
-        run: npx wrangler deploy --env=""
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Set admin token
+      - name: Prepare production secrets
         run: |
-          if [ -n "$ADMIN_TOKEN" ]; then
-            printf '%s' "$ADMIN_TOKEN" | npx wrangler secret put ADMIN_TOKEN --env=""
-          else
-            echo "ADMIN_TOKEN GitHub secret is not set yet; skipping token provisioning."
-          fi
+          node <<'NODE'
+          const fs = require('node:fs');
+          const names = ['ADMIN_TOKEN', 'RESEND_API_KEY', 'ADMIN_EMAIL', 'NOTIFICATION_FROM'];
+          const secrets = Object.fromEntries(names
+            .filter((name) => process.env[name])
+            .map((name) => [name, process.env[name]]));
+          fs.writeFileSync('/tmp/weekday-farbrengen-secrets.json', JSON.stringify(secrets));
+          NODE
         env:
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Configure email notifications (when secrets are provided)
-        run: |
-          if [ -n "$RESEND_API_KEY" ]; then printf '%s' "$RESEND_API_KEY" | npx wrangler secret put RESEND_API_KEY --env=""; fi
-          if [ -n "$ADMIN_EMAIL" ]; then printf '%s' "$ADMIN_EMAIL" | npx wrangler secret put ADMIN_EMAIL --env=""; fi
-          if [ -n "$NOTIFICATION_FROM" ]; then printf '%s' "$NOTIFICATION_FROM" | npx wrangler secret put NOTIFICATION_FROM --env=""; fi
-        env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           NOTIFICATION_FROM: ${{ secrets.NOTIFICATION_FROM }}
+
+      - name: Deploy Worker, assets, and secrets atomically
+        run: npx wrangler deploy --env="" --secrets-file /tmp/weekday-farbrengen-secrets.json
+        env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
