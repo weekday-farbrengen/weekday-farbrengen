@@ -96,31 +96,25 @@ async function googlePlaceSuggestions(data,env){
  if(!response.ok)throw new Error('Google Places suggestions are unavailable (HTTP '+response.status+'). Check that Places API (New) is enabled for the Google key.');
  const suggestions=(payload.suggestions||[]).map(x=>x.placePrediction).filter(x=>x&&x.placeId).map(x=>({placeId:String(x.placeId),label:String(x.text&&x.text.text||x.structuredFormat&&x.structuredFormat.mainText&&x.structuredFormat.mainText.text||''),mainText:String(x.structuredFormat&&x.structuredFormat.mainText&&x.structuredFormat.mainText.text||x.text&&x.text.text||''),secondaryText:String(x.structuredFormat&&x.structuredFormat.secondaryText&&x.structuredFormat.secondaryText.text||'')})).filter(x=>x.label);
  if(suggestions.length||kind!=='area')return suggestions;
- // Places Autocomplete can omit neighborhood-only results for some queries.
- // Fall back to Geocoding results so a valid city/borough can still be selected.
- const fallbackUrl=new URL('https://maps.googleapis.com/maps/api/geocode/json');
- fallbackUrl.searchParams.set('address',input);fallbackUrl.searchParams.set('key',key);
- const fallback=await providerJson(fallbackUrl.toString());
- if(!fallback.response.ok)throw new Error('Google location search is unavailable (HTTP '+fallback.response.status+').');
- if(fallback.payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Maps Geocoding quota exceeded. Please try again later.');
- if(fallback.payload.status!=='OK'&&fallback.payload.status!=='ZERO_RESULTS')throw new Error('Google Maps Geocoding returned status '+String(fallback.payload.status||'unknown')+'.');
+ // If Autocomplete has no area match, use Places Text Search (New).
+ // This keeps neighborhood selection on the Places API and avoids requiring
+ // the separate legacy Geocoding API to be enabled on the key.
+ const searchResponse=await providerJson('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':key,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.types'},body:JSON.stringify({textQuery:input,languageCode:'en',maxResultCount:6})});
+ if(!searchResponse.response.ok)throw new Error('Google Places text search is unavailable (HTTP '+searchResponse.response.status+'). Check that Places API (New) is enabled and allowed for the key.');
  const areaTypes=new Set(['locality','neighborhood','sublocality','sublocality_level_1','postal_town','administrative_area_level_3','administrative_area_level_2']);
- return (fallback.payload.results||[]).filter(x=>(x.types||[]).some(t=>areaTypes.has(t))&&x.place_id&&x.formatted_address).slice(0,6).map(x=>({placeId:String(x.place_id),label:String(x.formatted_address),mainText:String(x.formatted_address),secondaryText:''}));
+ return (searchResponse.payload.places||[]).filter(x=>(x.types||[]).some(t=>areaTypes.has(t))&&x.id&&x.formattedAddress).slice(0,6).map(x=>({placeId:String(x.id),label:String(x.formattedAddress),mainText:String(x.displayName&&x.displayName.text||x.formattedAddress),secondaryText:String(x.formattedAddress)}));
 }
 async function googlePlaceCoordinates(data,env){
  const placeId=String(data.placeId||'').trim();
- if(!placeId||placeId.length>256)throw new Error('Choose a location from the Google suggestions.');
+ if(!placeId||placeId.length>256||!/^places\\//.test(placeId))throw new Error('Choose a location from the Google suggestions.');
  const key=String(env.GOOGLE_MAPS_API_KEY||'').trim();
  if(!key)throw new Error('Google Maps location search is not configured for this environment.');
- const url=new URL('https://maps.googleapis.com/maps/api/geocode/json');url.searchParams.set('place_id',placeId);url.searchParams.set('key',key);
- const {response,payload}=await providerJson(url.toString(),{headers:{'Accept':'application/json'}});
- if(!response.ok)throw new Error('Google Geocoding HTTP '+response.status+'.');
- if(payload.status==='REQUEST_DENIED')throw new Error('Google Maps Geocoding is unavailable. Check API enablement, billing, and key restrictions.');
- if(payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Maps Geocoding quota exceeded. Please try again later.');
- if(payload.status!=='OK'||!payload.results||!payload.results.length)throw new Error('Google could not resolve the selected location. Choose another suggestion.');
- const match=payload.results.find(x=>Number.isFinite(Number(x.geometry&&x.geometry.location&&x.geometry.location.lat))&&Number.isFinite(Number(x.geometry&&x.geometry.location&&x.geometry.location.lng)));
- if(!match)throw new Error('Google did not return coordinates for the selected location.');
- return {label:String(match.formatted_address||''),latitude:Number(match.geometry.location.lat),longitude:Number(match.geometry.location.lng)};
+ const url='https://places.googleapis.com/v1/'+placeId;
+ const {response,payload}=await providerJson(url,{headers:{'X-Goog-Api-Key':key,'X-Goog-FieldMask':'id,displayName,formattedAddress,location'}});
+ if(!response.ok)throw new Error('Google Places could not resolve the selected location (HTTP '+response.status+'). Check that Places API (New) is enabled and allowed for the key.');
+ const lat=Number(payload.location&&payload.location.latitude),lon=Number(payload.location&&payload.location.longitude);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon))throw new Error('Google did not return coordinates for that location. Choose another suggestion.');
+ return {label:String(payload.formattedAddress||payload.displayName&&payload.displayName.text||''),latitude:lat,longitude:lon};
 }
 async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
 function localTimeAsDate(dateStr,timeStr,tzid='America/New_York'){
