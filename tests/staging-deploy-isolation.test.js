@@ -10,7 +10,7 @@ test("Staging deployment is manual, explicitly confirmed, and isolated from Prod
   assert.match(workflow, /if: \$\{\{ inputs\.confirm_staging_only \}\}/);
   assert.match(workflow, /STAGING_CLOUDFLARE_API_TOKEN/);
   assert.match(workflow, /weekday-farbrengen-staging-db --remote --env staging/);
-  assert.match(workflow, /args=\(--env staging --secrets-file/);
+  assert.match(workflow, /args=\(--env staging --keep-vars --secrets-file/);
   assert.match(workflow, /npx wrangler deploy "\$\{args\[@\]\}"/);
   assert.doesNotMatch(workflow, /weekday-farbrengen-db/);
   assert.doesNotMatch(workflow, /npx wrangler deploy --env=""/);
@@ -43,6 +43,11 @@ test("Staging deployment requires its own admin token and Google Maps key before
 test("Staging Stripe credentials are rejected unless they are test-mode", () => {
   assert.match(workflow, /Staging publishable key must be a Stripe test-mode pk_test_/);
   assert.match(workflow, /Staging Stripe secret must be a test-mode sk_test_ or rk_test_/);
+});
+
+test("Staging automatic deployment preserves dashboard-injected non-secret variables", () => {
+  assert.ok(packageJson.scripts["deploy:staging"].includes("--keep-vars"));
+  assert.match(workflow, /args=\(--env staging --keep-vars --secrets-file/);
 });
 
 test("Staging-only non-secret provider settings are passed as Worker variables", () => {

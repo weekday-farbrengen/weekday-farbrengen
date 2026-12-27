@@ -175,7 +175,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          args=(--env staging --secrets-file /tmp/weekday-farbrengen-staging-secrets.json)
+          args=(--env staging --keep-vars --secrets-file /tmp/weekday-farbrengen-staging-secrets.json)
           while IFS='=' read -r name value; do
             [ -n "$name" ] || continue
             args+=(--var "$name:$value")
