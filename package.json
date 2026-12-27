@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler d1 migrations apply weekday-farbrengen-db --remote && wrangler deploy",
+    "deploy": "wrangler d1 migrations apply weekday-farbrengen-db --remote --env=\"\" && wrangler deploy --env=\"\"",
     "db:migrate:local": "wrangler d1 migrations apply weekday-farbrengen-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply weekday-farbrengen-db --remote",
+    "db:migrate:remote": "wrangler d1 migrations apply weekday-farbrengen-db --remote --env=\"\"",
     "test": "node --test",
     "deploy:staging": "wrangler d1 migrations apply weekday-farbrengen-staging-db --remote --env staging && wrangler deploy --env staging"
   },
