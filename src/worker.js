@@ -94,7 +94,18 @@ async function googlePlaceSuggestions(data,env){
  if(Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180)request.locationBias={circle:{center:{latitude:lat,longitude:lon},radius:50000}};
  const {response,payload}=await providerJson('https://places.googleapis.com/v1/places:autocomplete',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':key,'X-Goog-FieldMask':'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text,suggestions.placePrediction.structuredFormat.secondaryText.text'},body:JSON.stringify(request)});
  if(!response.ok)throw new Error('Google Places suggestions are unavailable (HTTP '+response.status+'). Check that Places API (New) is enabled for the Google key.');
- return (payload.suggestions||[]).map(x=>x.placePrediction).filter(x=>x&&x.placeId).map(x=>({placeId:String(x.placeId),label:String(x.text&&x.text.text||x.structuredFormat&&x.structuredFormat.mainText&&x.structuredFormat.mainText.text||''),mainText:String(x.structuredFormat&&x.structuredFormat.mainText&&x.structuredFormat.mainText.text||x.text&&x.text.text||''),secondaryText:String(x.structuredFormat&&x.structuredFormat.secondaryText&&x.structuredFormat.secondaryText.text||'')})).filter(x=>x.label);
+ const suggestions=(payload.suggestions||[]).map(x=>x.placePrediction).filter(x=>x&&x.placeId).map(x=>({placeId:String(x.placeId),label:String(x.text&&x.text.text||x.structuredFormat&&x.structuredFormat.mainText&&x.structuredFormat.mainText.text||''),mainText:String(x.structuredFormat&&x.structuredFormat.mainText&&x.structuredFormat.mainText.text||x.text&&x.text.text||''),secondaryText:String(x.structuredFormat&&x.structuredFormat.secondaryText&&x.structuredFormat.secondaryText.text||'')})).filter(x=>x.label);
+ if(suggestions.length||kind!=='area')return suggestions;
+ // Places Autocomplete can omit neighborhood-only results for some queries.
+ // Fall back to Geocoding results so a valid city/borough can still be selected.
+ const fallbackUrl=new URL('https://maps.googleapis.com/maps/api/geocode/json');
+ fallbackUrl.searchParams.set('address',input);fallbackUrl.searchParams.set('key',key);
+ const fallback=await providerJson(fallbackUrl.toString());
+ if(!fallback.response.ok)throw new Error('Google location search is unavailable (HTTP '+fallback.response.status+').');
+ if(fallback.payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Maps Geocoding quota exceeded. Please try again later.');
+ if(fallback.payload.status!=='OK'&&fallback.payload.status!=='ZERO_RESULTS')throw new Error('Google Maps Geocoding returned status '+String(fallback.payload.status||'unknown')+'.');
+ const areaTypes=new Set(['locality','neighborhood','sublocality','sublocality_level_1','postal_town','administrative_area_level_3','administrative_area_level_2']);
+ return (fallback.payload.results||[]).filter(x=>(x.types||[]).some(t=>areaTypes.has(t))&&x.place_id&&x.formatted_address).slice(0,6).map(x=>({placeId:String(x.place_id),label:String(x.formatted_address),mainText:String(x.formatted_address),secondaryText:''}));
 }
 async function googlePlaceCoordinates(data,env){
  const placeId=String(data.placeId||'').trim();

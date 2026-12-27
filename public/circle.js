@@ -53,8 +53,40 @@ async function resolveLocationTimezone(lat,lon){
 }
 function choosePublicLocation(label,lat,lon){selectedLocation={label,latitude:lat,longitude:lon};$('#public-location').value=label;$('#circle-form').querySelector('[name=latitude]').value=lat;$('#circle-form').querySelector('[name=longitude]').value=lon;closeLocationSuggestions();$('#circle-status').textContent='Public map location selected.';resolveLocationTimezone(lat,lon);updateHebrewPreview()}
 function showLocationMatches(matches){suggestions.innerHTML='';if(!matches.length){suggestions.innerHTML='<div class="location-empty">We could not confirm that crossing in the map data. Check the selected street names and neighborhood, or try a nearby cross street.</div>';suggestions.hidden=false;return}matches.forEach(m=>{const b=document.createElement('button');b.type='button';b.className='location-option';b.textContent=m.label;b.addEventListener('click',()=>choosePublicLocation(m.label,m.lat,m.lon));suggestions.appendChild(b)});suggestions.hidden=false}
-areaInput.addEventListener('input',()=>{delete areaInput.dataset.latitude;delete areaInput.dataset.longitude;clearTimeout(areaTimer);areaList.innerHTML='';areaList.hidden=true;const q=areaInput.value.trim();if(q.length<3)return;areaTimer=setTimeout(async()=>{try{const d=await locationSuggestions(q,'area');const areaSuggestions=d.suggestions||[];if(!areaSuggestions.length){const msg=document.createElement('small');msg.className='location-error';msg.textContent='No city or neighborhood matches found. Try adding the borough, city, or country.';areaList.appendChild(msg)}areaSuggestions.forEach(item=>{const b=document.createElement('button');b.type='button';b.className='location-option';b.textContent=item.label;b.addEventListener('click',async()=>{try{const place=await api('/api/location/place',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({placeId:item.placeId})});areaInput.value=place.label||item.label;areaInput.dataset.latitude=place.latitude;areaInput.dataset.longitude=place.longitude;areaList.hidden=true;areaList.innerHTML=''}catch(e){areaList.innerHTML='';const msg=document.createElement('small');msg.textContent=e.message;areaList.appendChild(msg)}});areaList.appendChild(b)});if(areaList.children.length){const attribution=document.createElement('small');attribution.textContent='Google Maps';attribution.setAttribute('translate','no');areaList.appendChild(attribution)}areaList.hidden=!areaList.children.length}catch(e){areaList.innerHTML='';const msg=document.createElement('small');msg.className='location-error';msg.textContent=e.message||'Google location suggestions are unavailable.';areaList.appendChild(msg);areaList.hidden=false}},300)});
-areaInput.addEventListener('blur',()=>setTimeout(()=>areaList.hidden=true,180));
+let areaRequestId=0;
+areaInput.setAttribute('aria-autocomplete','list');areaInput.setAttribute('aria-controls',areaList.id);areaInput.setAttribute('aria-expanded','false');
+areaInput.addEventListener('input',()=>{
+ delete areaInput.dataset.latitude;delete areaInput.dataset.longitude;clearTimeout(areaTimer);
+ const request=++areaRequestId;areaList.replaceChildren();areaList.hidden=true;areaInput.setAttribute('aria-expanded','false');
+ const q=areaInput.value.trim();if(q.length<3)return;
+ areaTimer=setTimeout(async()=>{
+  try{
+   const d=await locationSuggestions(q,'area');if(request!==areaRequestId)return;
+   const matches=d.suggestions||[];
+   matches.forEach(item=>{
+    const b=document.createElement('button');b.type='button';b.className='location-option';b.textContent=item.label;
+    b.addEventListener('click',async()=>{
+     try{
+      const place=await api('/api/location/place',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({placeId:item.placeId})});
+      areaInput.value=place.label||item.label;areaInput.dataset.latitude=place.latitude;areaInput.dataset.longitude=place.longitude;
+      areaList.replaceChildren();areaList.hidden=true;areaInput.setAttribute('aria-expanded','false');
+     }catch(e){
+      areaList.replaceChildren();const msg=document.createElement('small');msg.className='location-error';msg.textContent=e.message||'Could not select this location. Try another suggestion.';areaList.appendChild(msg);areaList.hidden=false;areaInput.setAttribute('aria-expanded','true');
+     }
+    });
+    areaList.appendChild(b);
+   });
+   if(matches.length){const attribution=document.createElement('small');attribution.className='location-attribution';attribution.textContent='Google Maps';attribution.setAttribute('translate','no');areaList.appendChild(attribution)}
+   else{const msg=document.createElement('small');msg.className='location-empty';msg.textContent='No matching city or neighborhood found. Try a nearby borough or city name.';areaList.appendChild(msg)}
+   areaList.hidden=false;areaInput.setAttribute('aria-expanded','true');
+  }catch(e){
+   if(request!==areaRequestId)return;
+   areaList.replaceChildren();const msg=document.createElement('small');msg.className='location-error';msg.textContent=e.message||'Location suggestions are temporarily unavailable.';areaList.appendChild(msg);areaList.hidden=false;areaInput.setAttribute('aria-expanded','true');
+  }
+ },250);
+});
+areaInput.addEventListener('focus',()=>{if(areaList.children.length){areaList.hidden=false;areaInput.setAttribute('aria-expanded','true')}});
+areaInput.addEventListener('blur',()=>setTimeout(()=>{areaList.hidden=true;areaInput.setAttribute('aria-expanded','false')},250));
 const streetTimers=new Map();
 document.querySelectorAll('.street-autocomplete').forEach(input=>{const list=document.querySelector('.street-suggestions[data-for="'+input.id+'"]');input.addEventListener('input',()=>{clearTimeout(streetTimers.get(input.id));list.innerHTML='';list.hidden=true;const typed=input.value.trim();if(typed.length<2)return;streetTimers.set(input.id,setTimeout(async()=>{try{const area=areaInput.value.trim(),lat=Number(areaInput.dataset.latitude),lon=Number(areaInput.dataset.longitude),d=await locationSuggestions([typed,area].filter(Boolean).join(', '),'street',{latitude:lat,longitude:lon});(d.suggestions||[]).forEach(item=>{const b=document.createElement('button');b.type='button';b.className='location-option';b.textContent=item.mainText+(item.secondaryText?' · '+item.secondaryText:'');b.addEventListener('click',()=>{input.value=item.mainText||item.label;list.hidden=true;list.innerHTML='';input.dispatchEvent(new Event('change',{bubbles:true}))});list.appendChild(b)});if(list.children.length){const attribution=document.createElement('small');attribution.textContent='Google Maps';attribution.setAttribute('translate','no');list.appendChild(attribution)}list.hidden=!list.children.length}catch(e){list.innerHTML='';const msg=document.createElement('small');msg.className='location-error';msg.textContent=e.message||'Google location suggestions are unavailable.';list.appendChild(msg);list.hidden=false}},300))});input.addEventListener('blur',()=>setTimeout(()=>list.hidden=true,180))});
 async function neighborhoodCenter(){const area=areaInput.value.trim();if(!area)throw Error('Enter the city or neighborhood first.');const lat=Number(areaInput.dataset.latitude),lon=Number(areaInput.dataset.longitude);if(Number.isFinite(lat)&&Number.isFinite(lon))return{lat,lon};throw Error('Choose the city or neighborhood from the Google suggestions first.')}async function findIntersections(a,b,center){const d=await api('/api/location/intersections',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({streetA:a,streetB:b,neighborhood:areaInput.value.trim(),latitude:center.lat,longitude:center.lon})});return d.points||[]}
