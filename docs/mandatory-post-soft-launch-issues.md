@@ -129,3 +129,8 @@ The backup workflow is in the separate private repository `ysero28/weekday-farbr
 - Backup/restore readiness remains **in progress**, not complete. Preserve verified archive copies pending the owner's long-term retention decision.
 
 The prior failure on commit `f59d649` was repaired; subsequent daily backup runs are succeeding. The fresh remote restore drill is now complete; remaining recovery work is deeper data/schema verification and full R2/configuration/secrets coverage, not reopening that fixed tag-format defect.
+
+
+## Current post-soft-launch status correction — 2026-12-27
+
+This addendum supersedes earlier pre-launch timing language and stale provider-setup rows above. The controlled soft launch has begun; live acceptance is now permitted. The fresh isolated remote D1 restore against `backup-20261226` passed in run `52041151269` (52 tables imported and all row counts matched; temporary database deleted). The recovery runbook is merged in the private backup repository. Remaining recovery gaps are R2 object backup/restore, row/schema equivalence assurance, Worker configuration reconstruction, secret recovery verification, and owner-approved recovery owner/RPO/RTO. Current-main Staging deployment and verification are the next operational milestone. Keep hosted uploads/billing, livestream checkout, external RTMP confirmation, and YouTube publishing gated until their respective acceptance and release approvals. Resend sender/domain verification and delivery testing remain last.
