@@ -124,3 +124,13 @@ The code's minimum-price guard now uses the working $0.10 Cloudflare allocation 
 - Test quota caps before and after an approved increment and only activate the increment after invoice-paid confirmation.
 - Test archive copy, SHA-256 verification, retries, restoration, and deletion safeguards with test objects. Verify resumable streaming SHA-256 progress and restoration on large test objects.
 - No Production enablement, customer charges, or data deletion without a separate release approval.
+
+## Current configuration and release status — 2026-12-27
+
+The older paragraph above beginning **Not yet configured** is historical and is superseded by the current operations inventory:
+
+- The Production Live hosted-storage product, active $0.76/month per decimal 2 GB block Price, restricted Billing Portal configuration, dedicated hosted-storage webhook endpoint, and separate signing secret are configured.
+- This does **not** mean the feature is released. Production hosted uploads, hosted-storage checkout/billing, and the dedicated webhook remain disabled until post-soft-launch acceptance passes and the owner approves activation.
+- Required acceptance includes Stripe checkout and recurring invoices, failure/action-required, cancellation/resubscription, consent, portal, duplicate/out-of-order/retry webhooks, quota enforcement, and the Day 88/89/90 archive lifecycle using isolated test objects.
+- Staging's 2026-12-27 deployment used the isolated test R2 bucket. Staging Stripe credentials were not supplied in that run; do not use Production Live credentials for Staging testing.
+- The independent R2 disaster-recovery backup is not implemented. Do not enable Production hosted uploads until R2 backup and isolated restore have passed.

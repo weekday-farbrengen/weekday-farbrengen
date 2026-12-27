@@ -96,3 +96,11 @@ The older dependency list and December 24 snapshot are historical. Use the curre
 - No live provider, payment, webhook-delivery, upload, streaming, email-delivery, OAuth authorization, browser/device, or integrated acceptance tests have been performed.
 
 The full-scope soft launch is the next milestone once the remaining automated/static checks are green and the source-level readiness review identifies no critical security, privacy, billing, or irreversible-data-loss defect. Do not convert post-launch owner tasks into pre-launch blockers.
+
+## Current deployment and release-gate status — 2026-12-27
+
+- Production deployment after PR #143 completed successfully; Production code, assets, D1 migrations, and configured secrets were deployed atomically.
+- The owner-triggered Staging deployment [#52102400425](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102400425) succeeded. It uses the isolated Staging D1 and test R2 bucket; Staging Turnstile is configured. The run did not receive `STAGING_GOOGLE_MAPS_API_KEY` or `STAGING_ADMIN_TOKEN`; PR #145 adds fail-before-migration guards so future Staging deployments cannot silently proceed without them.
+- Production hosted uploads/billing remain disabled, livestream checkout remains fail-closed, RealtimeKit external RTMP confirmation remains unset, and YouTube publishing remains disabled in all environments.
+- Daily Production source + D1 backup run [#52079100587](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52079100587) succeeded. Enhanced isolated D1 restore passed separately. Independent R2 media backup and restore remains unimplemented pending destination/cost/retention decisions.
+- Deployment and automated CI do not constitute live acceptance. All 12 workstreams still require evidence from the post-soft-launch acceptance matrix. Browser/device and provider acceptance cannot be completed by repository-only automation.

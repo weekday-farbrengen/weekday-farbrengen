@@ -144,3 +144,11 @@ This section supersedes older pre-launch account-setup and owner-action instruct
 - Staging D1 migration state, R2 CORS, backup/restore, and provider/browser/device behavior remain unverified. These are post-launch acceptance items, not reasons to request owner action or perform live tests before soft launch.
 - After soft launch, execute the test matrix in this checklist. Then complete YouTube scope/channel authorization, Resend last, archive-retention decision, and release approvals only after evidence is recorded.
 - Preserve all existing release gates: no hosted uploads/billing, no live Stripe webhook events, no livestream charge/broadcast activation, no external RTMP confirmation, and no YouTube publishing before their respective post-launch checks pass.
+
+## Current post-soft-launch configuration status — 2026-12-27
+
+- Production Live Stripe livestream credentials and webhook configuration, Mux credentials/signing keys/webhook, and RealtimeKit app/API token/host preset are configured.
+- Livestream checkout remains fail-closed. `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset until a real RealtimeKit-to-Mux broadcast/shutdown/playback acceptance test passes.
+- The official YouTube channel is not connected; publishing remains false in Production, Staging, and Preview. Complete scope review and channel authorization only when the owner participates in post-launch acceptance.
+- Staging Worker/D1/test-R2 deployment succeeded in run [#52102400425](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102400425). That deployment did not include Staging Stripe secret/publishable credentials, so it is not evidence of livestream checkout readiness.
+- No live Stripe transaction, provider webhook delivery, RealtimeKit-to-Mux broadcast, recording import, or YouTube publish test is claimed. Keep all release gates closed until evidence is recorded and the owner approves.

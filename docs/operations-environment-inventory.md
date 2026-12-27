@@ -284,3 +284,20 @@ The recovery automation is maintained in the separate private repository `ysero2
 - Fresh isolated D1 restore run `52041151269` passed against `backup-20261226`; all 52 table row counts matched and temporary D1 cleanup succeeded. Private recovery runbook PR #2 is merged. R2 object recovery, Worker reconstruction, secret recovery exercise, and approved RPO/RTO remain open.
 - Current-main Staging deployment and verification remain outstanding. The workflow is manual-only; the latest verified Staging deployment is still the earlier run at commit `6be04fca74b81dafc4c63ea3c50c636fead24f8e`. Historical missing-secret log entries are not proof of current secret absence; current readiness must be checked during the next Staging run.
 - No Production uploads/billing, livestream checkout, external RTMP confirmation, or YouTube publishing gate was enabled by these documentation changes.
+
+## Current Staging deployment evidence — 2026-12-27 11:35 UTC
+
+- Manual Staging workflow run [#52102400425](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102400425) succeeded on main commit `4ace92e3fabfc06d2b1e5d1c6d4b42576b11afc2`.
+- Staging D1 migrations applied; Worker/assets deployed as version `58a82892-3bab-4e39-8e60-b445bc4c1b2d`.
+- Verified deployment bindings: `weekday-farbrengen-staging-db`, `weekday-farbrengen-media-test`, and Staging rate-limit namespace. Staging Turnstile secret was present. Staging `MEDIA_UPLOADS_ENABLED=true` is isolated to the test R2 bucket; Production is not affected. YouTube publishing remains false.
+- `STAGING_GOOGLE_MAPS_API_KEY` was empty in the workflow run, so `GOOGLE_MAPS_API_KEY` was omitted from the atomic secret bundle. Add the correct Staging-only key to the GitHub Actions `staging` environment and redeploy if not already provisioned directly in Cloudflare. Do not copy the Production key.
+- Wrangler reported that the pre-existing remote Staging D1 dashboard config lacked `migrations_dir`; repository config includes it and the migration step completed. Review this remote config drift.
+- This is deployment evidence only. Live feature acceptance remains pending. A successful deploy does not verify browser flows, provider delivery, billing, uploads, or device compatibility.
+
+### Daily recovery backup — 2026-12-27
+
+Private backup workflow run [#52079100587](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52079100587) succeeded. Production D1 export, source snapshot, file validation, release/retention, manifest update, and recovery bundle retention all passed. R2 media-object backup and Worker secret recovery remain outside this pipeline.
+
+### Staging preflight guard — PR #145
+
+PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The Staging workflow now fails before remote D1 migrations unless `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` are both present in the GitHub Actions `staging` environment. The last successful Staging run omitted both from its secret bundle. Configure the Staging-only GitHub environment values and rerun before relying on Staging admin moderation or Google Places/intersection lookup.

@@ -193,3 +193,11 @@ This addendum supersedes conflicting pre-launch owner-setup wording in Sections 
 5. Give explicit approval for any production release-gate changes only after the corresponding acceptance evidence is recorded.
 
 No owner action is a pre-launch task. The launch decision depends on our code/static readiness review, green automated checks, safe release gates, and absence of known critical source-level risks—not on completing live acceptance early.
+
+## Staging deployment evidence — 2026-12-27
+
+Manual Staging deployment run [#52102400425](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102400425) succeeded on main commit `4ace92e3fabfc06d2b1e5d1c6d4b42576b11afc2`. Staging D1 migrations and Worker/assets deployment succeeded; Worker version `58a82892-3bab-4e39-8e60-b445bc4c1b2d`. Bindings point to the isolated Staging D1 and test R2 bucket. Staging Turnstile is configured.
+
+**Outstanding configuration:** the run did not receive `STAGING_GOOGLE_MAPS_API_KEY`, so the key was not included in the atomic secret bundle. If it is not already present directly on the Staging Worker, add the Staging-only value to the GitHub Actions `staging` environment and rerun. Never use the Production key.
+
+The run is not live acceptance. Complete the interactive map/intersection, calendar, submission, moderation, upload, and other acceptance steps below using Staging-only test data. Do not enable Production feature gates based on this deployment.

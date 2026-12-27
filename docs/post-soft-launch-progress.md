@@ -185,3 +185,30 @@ This addendum supersedes earlier workflow and Staging Maps status statements abo
 - The live acceptance matrix still requires real user/provider/browser/device participation; automated tests and successful deployments do not count as acceptance.
 - Owner-dependent items remain: trigger the manual Staging workflow after PR #143 merges (and supply `STAGING_TURNSTILE_SECRET` if it is absent), choose the R2 backup destination and retention/cost policy, authorize the official YouTube channel, complete Resend sender/domain verification last, decide long-term archive retention, and participate in live acceptance.
 - API token/key cleanup remains deferred until the site is fully in production, as previously requested.
+
+## Staging deployment verification — 2026-12-27 11:35 UTC
+
+- Owner-triggered Staging-only workflow run [#52102400425](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102400425) completed successfully against main commit `4ace92e3fabfc06d2b1e5d1c6d4b42576b11afc2`.
+- Staging D1 migrations applied successfully; the Worker and assets deployed successfully. Worker version: `58a82892-3bab-4e39-8e60-b445bc4c1b2d`.
+- Confirmed bindings in deployment output: Staging D1 `weekday-farbrengen-staging-db`, test R2 bucket `weekday-farbrengen-media-test`, and Staging rate limiter namespace. Staging Turnstile secret was present. YouTube publishing remains false. Hosted uploads are enabled only in the Staging environment and point to the isolated test bucket; Production settings were not changed by this run.
+- **Google Maps key was not supplied to this workflow.** The run log shows `STAGING_GOOGLE_MAPS_API_KEY` empty and the prepared Worker secret list does not include `GOOGLE_MAPS_API_KEY`. This does not prove the key is absent from Cloudflare if it was previously entered there, but the current atomic deployment workflow cannot guarantee it. For repeatable deployment, the GitHub Actions `staging` environment needs the Staging-only `STAGING_GOOGLE_MAPS_API_KEY` secret; never use the Production key.
+- Wrangler reported a remote configuration difference: the existing remote Staging D1 declaration lacked the `migrations_dir` property. The workflow applied migrations successfully using the repository configuration and deployed the declared configuration. Review the dashboard-created configuration drift before the next Staging deployment.
+- Live browser/API acceptance could not be performed from this execution environment. Deployment success is not acceptance evidence. All 12 live acceptance workstreams remain pending until the runbook's user/provider/device checks are recorded.
+- The next independent work is static review, security/privacy regression coverage, and reconciliation of the stale operations/runbook records. Owner-dependent items are the Staging Maps secret if not already present in the GitHub staging environment, live browser/device acceptance, R2 backup destination/retention decisions, YouTube channel authorization, and final Resend sender verification.
+
+### Daily recovery backup verification — 2026-12-27 08:06 UTC
+
+- Private backup workflow run [#52079100587](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52079100587) completed successfully. Production D1 export, source snapshot, recovery-file validation, dated release/retention, manifest update, and short-term recovery bundle retention all passed.
+- This confirms the daily source + D1 backup pipeline remains healthy. It does not cover R2 media objects, Worker secret values, or prove a full application recovery. The enhanced isolated D1 restore remains passed separately in run #52042402719.
+
+### Staging deployment preflight hardening — 2026-12-27
+
+- PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The manual Staging workflow now requires both `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` before it applies remote migrations or deploys.
+- The previous successful Staging run #52102400425 did not include either secret in its atomic bundle. The owner must ensure both values exist in the GitHub Actions `staging` environment before the next Staging run. The Maps key previously configured directly in Cloudflare is not sufficient evidence that the GitHub environment secret is present.
+- No Production secrets or settings are used by this guard. The next Staging deployment will stop before any remote change if either value is missing.
+
+### Staging preflight guard and subsequent Production redeploy — 2026-12-27 11:40 UTC
+
+- PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. Staging deployment now fails before remote D1 migrations unless both `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` are present in the GitHub Actions `staging` environment.
+- The merge triggered the normal Production deployment, run [#52102905132](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102905132), which succeeded. No D1 migrations were pending; Worker/assets/secrets deployed atomically. Worker version: `351e2138-8d97-46e7-9f09-13a5f3c5a01f`.
+- Production verification passed 470 automated tests, dependency audit (0 vulnerabilities), and the deployment workflow. Production feature gates were not changed by this Staging-only guard.
