@@ -47,14 +47,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Deploy Worker and assets
-        run: npx wrangler deploy --env=""
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
       - name: Prepare Worker secrets
-        id: worker-secrets
         env:
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
@@ -67,9 +60,7 @@ jobs:
           const secrets = Object.fromEntries(names.filter((name) => process.env[name]).map((name) => [name, process.env[name]]));
           if (Object.keys(secrets).length) {
             fs.writeFileSync('/tmp/worker-secrets.json', JSON.stringify(secrets), { mode: 0o600 });
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'secrets_file=/tmp/worker-secrets.json\\n');
           } else {
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'secrets_file=\\n');
             console.log('No optional Worker secrets were provided.');
           }
           NODE
@@ -79,8 +70,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -n "${{ steps.worker-secrets.outputs.secrets_file }}" ]; then
-            npx wrangler deploy --env="" --secrets-file "${{ steps.worker-secrets.outputs.secrets_file }}"
+          if [ -f /tmp/worker-secrets.json ]; then
+            npx wrangler deploy --env="" --secrets-file /tmp/worker-secrets.json
             rm -f /tmp/worker-secrets.json
           else
             npx wrangler deploy --env=""
