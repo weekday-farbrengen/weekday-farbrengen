@@ -9,7 +9,7 @@
     "db:migrate:local": "wrangler d1 migrations apply weekday-farbrengen-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply weekday-farbrengen-db --remote --env=\"\"",
     "test": "node --test",
-    "deploy:staging": "wrangler d1 migrations apply weekday-farbrengen-staging-db --remote --env staging && wrangler deploy --env staging"
+    "deploy:staging": "wrangler d1 migrations apply weekday-farbrengen-staging-db --remote --env staging && wrangler deploy --env staging --keep-vars"
   },
   "dependencies": {
     "@hebcal/core": "^6.17.2"
