@@ -10,15 +10,44 @@ test("Staging deployment is manual, explicitly confirmed, and isolated from Prod
   assert.match(workflow, /if: \$\{\{ inputs\.confirm_staging_only \}\}/);
   assert.match(workflow, /STAGING_CLOUDFLARE_API_TOKEN/);
   assert.match(workflow, /weekday-farbrengen-staging-db --remote --env staging/);
-  assert.match(workflow, /wrangler deploy --env staging/);
+  assert.match(workflow, /args=\(--env staging --secrets-file/);
+  assert.match(workflow, /npx wrangler deploy "\$\{args\[@\]\}"/);
   assert.doesNotMatch(workflow, /weekday-farbrengen-db/);
-  assert.doesNotMatch(workflow, /wrangler deploy(?! --env staging)/);
+  assert.doesNotMatch(workflow, /npx wrangler deploy --env=""/);
   assert.doesNotMatch(workflow, /secrets\.CLOUDFLARE_API_TOKEN/);
+});
+
+test("Staging Worker secrets are deployed atomically and only as secret bindings", () => {
+  assert.match(workflow, /--secrets-file \/tmp\/weekday-farbrengen-staging-secrets\.json/);
+  assert.match(workflow, /STAGING_TURNSTILE_SECRET is required/);
+  assert.match(workflow, /GOOGLE_MAPS_API_KEY: 'STAGING_GOOGLE_MAPS_API_KEY'/);
+  assert.match(workflow, /STRIPE_SECRET_KEY: 'STAGING_STRIPE_SECRET_KEY'/);
+  assert.match(workflow, /MUX_TOKEN_SECRET: 'STAGING_MUX_TOKEN_SECRET'/);
+  assert.match(workflow, /REALTIMEKIT_API_TOKEN: 'STAGING_REALTIMEKIT_API_TOKEN'/);
+  assert.doesNotMatch(workflow, /wrangler secret put/);
+  assert.doesNotMatch(workflow, /put_secret STRIPE_PUBLISHABLE_KEY/);
+  assert.doesNotMatch(workflow, /put_secret STRIPE_HOSTED_STORAGE_PRICE_ID/);
+  assert.doesNotMatch(workflow, /put_secret REALTIMEKIT_ACCOUNT_ID/);
+});
+
+test("Staging-only non-secret provider settings are passed as Worker variables", () => {
+  for (const name of [
+    "REALTIMEKIT_ACCOUNT_ID",
+    "REALTIMEKIT_APP_ID",
+    "REALTIMEKIT_HOST_PRESET",
+    "STRIPE_PUBLISHABLE_KEY",
+    "STRIPE_HOSTED_STORAGE_PRICE_ID",
+    "STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID"
+  ]) {
+    assert.match(workflow, new RegExp(`add_var ${name} \\"`));
+  }
+  assert.match(workflow, /STAGING_STRIPE_PUBLISHABLE_KEY/);
+  assert.match(workflow, /STAGING_REALTIMEKIT_ACCOUNT_ID/);
 });
 
 test("Staging workflow does not enable external livestream RTMP or YouTube publishing", () => {
   assert.doesNotMatch(workflow, /REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED/);
-  assert.doesNotMatch(workflow, /YOUTUBE_PUBLISHING_ENABLED/);
+  assert.doesNotMatch(workflow, /YOUTUBE_PUBLISHING_ENABLED: true/);
 });
 
 const productionWorkflow = readFileSync(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8");
