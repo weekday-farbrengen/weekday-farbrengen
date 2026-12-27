@@ -586,7 +586,7 @@ test('creator join-request inbox is scoped to the circle and requires its privat
   const expectedHash=createHash('sha256').update('circle-private-token').digest('hex');
   let inboxQuery='';
   const db={prepare(sql){return{args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return{count:1};if(sql.includes('FROM circles WHERE id=? AND host_token_hash=?'))return this.args[0]===circle.id&&this.args[1]===expectedHash?circle:null;return null},async all(){inboxQuery=sql;return{results:[privateRequest]}}}}};
-  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
   const denied=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1/join-requests',{headers:{authorization:'Bearer wrong-token'}}),env);
   assert.equal(denied.status,403);
   const allowed=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1/join-requests',{headers:{authorization:'Bearer circle-private-token'}}),env);
