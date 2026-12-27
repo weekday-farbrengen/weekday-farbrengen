@@ -62,6 +62,22 @@ jobs:
         env:
           STAGING_TURNSTILE_SECRET: ${{ secrets.STAGING_TURNSTILE_SECRET }}
 
+      - name: Validate optional Staging Stripe credentials are test-mode
+        shell: bash
+        env:
+          STAGING_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STAGING_STRIPE_PUBLISHABLE_KEY }}
+          STAGING_STRIPE_SECRET_KEY: ${{ secrets.STAGING_STRIPE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$STAGING_STRIPE_PUBLISHABLE_KEY" ] && [[ "$STAGING_STRIPE_PUBLISHABLE_KEY" != pk_test_* ]]; then
+            echo "::error::Staging publishable key must be a Stripe test-mode pk_test_ key."
+            exit 1
+          fi
+          if [ -n "$STAGING_STRIPE_SECRET_KEY" ] && [[ "$STAGING_STRIPE_SECRET_KEY" != sk_test_* && "$STAGING_STRIPE_SECRET_KEY" != rk_test_* ]]; then
+            echo "::error::Staging Stripe secret must be a test-mode sk_test_ or rk_test_ key."
+            exit 1
+          fi
+
       - name: Prepare Staging secrets and environment variables
         shell: bash
         env:
