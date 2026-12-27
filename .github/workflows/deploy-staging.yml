@@ -161,7 +161,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Deploy Worker, assets, Staging variables, and secrets atomically
+      - name: Deploy Worker and assets to Staging only
         shell: bash
         run: |
           set -euo pipefail
