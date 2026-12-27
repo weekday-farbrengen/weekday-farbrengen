@@ -182,3 +182,12 @@ This addendum supersedes earlier pre-launch timing language and stale provider-s
 - PR #130 added direct regression tests for the admin excluded-date list and Motzaei Shabbos toggle/nightfall rules using the existing circle-date validator.
 - Automated security tests passed 465 tests with zero failures; CodeQL, JavaScript analysis, and livestream checks passed.
 - Calendar & Discovery remains Pending until Staging acceptance covers weekly/monthly recurrence, one-off/series boundaries, overnight end times, Hebrew dates, timezone behavior, filters, feeds, and admin settings.
+
+
+### Google-only public intersection verification
+
+- Decision: Google Maps Geocoding is the sole provider for confirming public intersections. TomTom Orbis, HERE, and public OpenStreetMap Overpass geocoding fallbacks are removed. The existing Leaflet/OpenStreetMap map tiles are unchanged.
+- The lookup fails closed when the Google key is missing, Google denies the request, quota is exceeded, or no verified intersection is returned. No alternate provider may silently create a pin.
+- Configure and restrict `GOOGLE_MAPS_API_KEY` for the Geocoding API in both Staging and Production. The application code path is shared; only environment-specific secret values differ.
+- Photon remains limited to street/neighborhood type-ahead suggestions for now; those suggestions are not treated as verified coordinates. Replacing that separate autocomplete source with Google Places is a separate follow-up if desired.
+- Staging acceptance blocker remains open until the Google key is configured in Staging and a real intersection selection, time-zone lookup, calendar preview, and submission flow are verified. Repeat the same acceptance against Production before opening customer-facing gates.
