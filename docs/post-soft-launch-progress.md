@@ -149,6 +149,6 @@ The 12 live acceptance workstreams remain pending unless their own evidence is r
 
 - Decision: Google Maps Geocoding is the sole provider for confirming public intersections. TomTom Orbis, HERE, and public OpenStreetMap Overpass geocoding fallbacks are removed. The existing Leaflet/OpenStreetMap map tiles are unchanged.
 - The lookup fails closed when the Google key is missing, Google denies the request, quota is exceeded, or no verified intersection is returned. No alternate provider may silently create a pin.
-- Configure and restrict `GOOGLE_MAPS_API_KEY` for the Geocoding API in both Staging and Production. The application code path is shared; only environment-specific secret values differ.
+- Configure and restrict `GOOGLE_MAPS_API_KEY` for both the Geocoding API and Places API (New) in Staging and Production. The application code path is shared; only environment-specific secret values differ.
 - Google Places (New) powers address, street, and neighborhood suggestions through Worker endpoints; selected place coordinates and public intersections are resolved with Google Geocoding. Photon is removed from the circle form.
 - Staging acceptance blocker remains open until the Google key is configured in Staging and a real intersection selection, time-zone lookup, calendar preview, and submission flow are verified. Repeat the same acceptance against Production before opening customer-facing gates.
