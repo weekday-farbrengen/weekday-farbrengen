@@ -30,6 +30,11 @@ test("Staging Worker secrets are deployed atomically and only as secret bindings
   assert.doesNotMatch(workflow, /put_secret REALTIMEKIT_ACCOUNT_ID/);
 });
 
+test("Staging Stripe credentials are rejected unless they are test-mode", () => {
+  assert.match(workflow, /Staging publishable key must be a Stripe test-mode pk_test_/);
+  assert.match(workflow, /Staging Stripe secret must be a test-mode sk_test_ or rk_test_/);
+});
+
 test("Staging-only non-secret provider settings are passed as Worker variables", () => {
   for (const name of [
     "REALTIMEKIT_ACCOUNT_ID",
