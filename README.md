@@ -64,12 +64,12 @@ The map uses Leaflet/OpenStreetMap tiles. Listings without coordinates remain vi
 
 ## Livestream and hosted media — implementation present, launch verification outstanding
 
-The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete. These features are part of the full-scope launch target. Create/configure every required provider account and complete code/configuration integration before soft launch; perform all live provider/device acceptance only after soft launch.
+The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete. These features are part of the full-scope launch target. Provider resources and credentials are configured as recorded in the Operations & Environment Inventory; remaining owner authorizations and decisions happen after soft launch. Perform all live provider/device acceptance only after soft launch.
 
-- Paid livestream checkout and provider start remain fail-closed until required Stripe/Mux/RealtimeKit configuration is present. Complete account setup and code integration before soft launch; set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` only after the post-launch live interoperability test passes. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
+- Paid livestream checkout and provider start remain fail-closed until required Stripe/Mux/RealtimeKit configuration is present. Production Stripe/Mux/RealtimeKit credentials are configured; set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` only after the post-launch live interoperability test passes. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
 - Hosted recording uploads and hosted-storage billing remain **disabled in Production**. Do not enable `MEDIA_UPLOADS_ENABLED` or configure live hosted-storage billing without the separate release gates and explicit approval.
 - Hosted-storage pricing is $0.76 per decimal 2 GB block per month; once subscribed, the full approved allocation including the first 2 GB is billed. One subscription line item uses the total block count.
-- Complete Google OAuth and official channel/playlist setup before soft launch; keep publishing behind a release control until post-launch live publishing/privacy/unpublish/retry checks pass.
+- Google OAuth client credentials are configured; official channel authorization and playlist setup happen after soft launch. Keep publishing behind a release control until post-launch live publishing/privacy/unpublish/retry checks pass.
 - Real Stripe test-mode flows, Mux/RealtimeKit interoperability, R2 upload/import/playback/archive drills, and Android/iOS/desktop media acceptance remain outstanding.
 
 ## Current release status
