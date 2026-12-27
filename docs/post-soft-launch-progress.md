@@ -195,3 +195,8 @@ This addendum supersedes earlier workflow and Staging Maps status statements abo
 - Wrangler reported a remote configuration difference: the existing remote Staging D1 declaration lacked the `migrations_dir` property. The workflow applied migrations successfully using the repository configuration and deployed the declared configuration. Review the dashboard-created configuration drift before the next Staging deployment.
 - Live browser/API acceptance could not be performed from this execution environment. Deployment success is not acceptance evidence. All 12 live acceptance workstreams remain pending until the runbook's user/provider/device checks are recorded.
 - The next independent work is static review, security/privacy regression coverage, and reconciliation of the stale operations/runbook records. Owner-dependent items are the Staging Maps secret if not already present in the GitHub staging environment, live browser/device acceptance, R2 backup destination/retention decisions, YouTube channel authorization, and final Resend sender verification.
+
+### Daily recovery backup verification — 2026-12-27 08:06 UTC
+
+- Private backup workflow run [#52079100587](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52079100587) completed successfully. Production D1 export, source snapshot, recovery-file validation, dated release/retention, manifest update, and short-term recovery bundle retention all passed.
+- This confirms the daily source + D1 backup pipeline remains healthy. It does not cover R2 media objects, Worker secret values, or prove a full application recovery. The enhanced isolated D1 restore remains passed separately in run #52042402719.
