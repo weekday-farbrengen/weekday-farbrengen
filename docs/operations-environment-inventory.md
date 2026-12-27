@@ -293,3 +293,7 @@ The recovery automation is maintained in the separate private repository `ysero2
 - `STAGING_GOOGLE_MAPS_API_KEY` was empty in the workflow run, so `GOOGLE_MAPS_API_KEY` was omitted from the atomic secret bundle. Add the correct Staging-only key to the GitHub Actions `staging` environment and redeploy if not already provisioned directly in Cloudflare. Do not copy the Production key.
 - Wrangler reported that the pre-existing remote Staging D1 dashboard config lacked `migrations_dir`; repository config includes it and the migration step completed. Review this remote config drift.
 - This is deployment evidence only. Live feature acceptance remains pending. A successful deploy does not verify browser flows, provider delivery, billing, uploads, or device compatibility.
+
+### Daily recovery backup — 2026-12-27
+
+Private backup workflow run [#52079100587](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52079100587) succeeded. Production D1 export, source snapshot, file validation, release/retention, manifest update, and recovery bundle retention all passed. R2 media-object backup and Worker secret recovery remain outside this pipeline.
