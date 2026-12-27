@@ -212,7 +212,7 @@ This section supersedes the “last pre-launch provider setup item” wording in
 
 - Current main commit: `a4244e462677a12b3becc1afd8ad49964622c5f6` (PR #115 documentation reconciliation).
 - Production deployment #313 (`52039402798`) completed successfully. Application verification, dependency audit, tests, remote D1 migrations, Worker/assets deployment, admin-token provisioning step, and configured notification-secret provisioning step all completed successfully.
-- PR #115 Security checks passed. CodeQL run #576 was still in progress at the time of this record; confirm its final result before declaring the latest CI set completely green.
+- PR #115 Security checks and CodeQL run #576 both completed successfully.
 - Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. Hosted-storage Live product, monthly Price, restricted Billing Portal configuration, dedicated webhook endpoint, and separate webhook secret are configured. Live acceptance remains pending.
 - YouTube OAuth client credentials and token-encryption key are configured; the official channel remains unconnected and publishing remains explicitly disabled in Production, Staging, and Preview.
 - Resend domain verification and final sender setup remain intentionally last and are deferred until after soft launch and after the other post-launch acceptance workstreams.
