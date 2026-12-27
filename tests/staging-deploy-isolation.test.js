@@ -30,6 +30,16 @@ test("Staging Worker secrets are deployed atomically and only as secret bindings
   assert.doesNotMatch(workflow, /put_secret REALTIMEKIT_ACCOUNT_ID/);
 });
 
+test("Staging deployment requires its own admin token and Google Maps key before migrations", () => {
+  const adminGuard = workflow.indexOf("STAGING_ADMIN_TOKEN is required");
+  const mapsGuard = workflow.indexOf("STAGING_GOOGLE_MAPS_API_KEY is required");
+  const migrations = workflow.indexOf("Apply remote Staging D1 migrations");
+  assert.ok(adminGuard > 0 && adminGuard < migrations);
+  assert.ok(mapsGuard > 0 && mapsGuard < migrations);
+  assert.ok(workflow.includes("STAGING_ADMIN_TOKEN: ${{ secrets.STAGING_ADMIN_TOKEN }}"));
+  assert.ok(workflow.includes("STAGING_GOOGLE_MAPS_API_KEY: ${{ secrets.STAGING_GOOGLE_MAPS_API_KEY }}"));
+});
+
 test("Staging Stripe credentials are rejected unless they are test-mode", () => {
   assert.match(workflow, /Staging publishable key must be a Stripe test-mode pk_test_/);
   assert.match(workflow, /Staging Stripe secret must be a test-mode sk_test_ or rk_test_/);
