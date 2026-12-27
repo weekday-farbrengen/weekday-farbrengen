@@ -606,3 +606,19 @@ test('Staging deployment requires its own Turnstile secret before remote migrati
   assert.match(preflight,/test -n "\$STAGING_TURNSTILE_SECRET"/);
   assert.match(preflight,/secrets\.STAGING_TURNSTILE_SECRET/);
 });
+
+test('public circle directory returns only public location fields and never private host data',async()=>{
+  const circle={id:'circle-public',name:'Community learning',neighborhood:'Brooklyn, NY',place_type:'Shul',public_location:'Main Street & First Avenue · possible block 1',latitude:40.65,longitude:-73.95,timezone:'America/New_York',first_date:'2027-01-04',day:'Monday',time:'19:00',end_time:null,event_type:'one_off',end_date:null,cadence:null,format:'Learning',audience:'Men',language:'English',separate_gender:1,description:'Weekly learning',status:'open',creator_status:'active',address:'99 Private Home Street',host_email:'host@example.com',host_token_hash:'private-hash'};
+  let directoryQuery='';
+  const db={prepare(sql){return{args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return{count:1};return null},async all(){directoryQuery=sql;const {address,host_email,host_token_hash,host_name,...publicCircle}=circle;return{results:[publicCircle]}}}}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+  const response=await worker.fetch(new Request('https://example.test/api/circles'),env);
+  assert.equal(response.status,200);
+  const payload=await response.json();
+  assert.equal(payload.circles.length,1);
+  const listed=payload.circles[0];
+  assert.doesNotMatch(directoryQuery,/address|host_email|host_token_hash|host_name/);
+  assert.equal(listed.public_location,'Main Street & First Avenue');
+  for(const key of ['address','host_email','host_token_hash','host_name'])assert.equal(Object.hasOwn(listed,key),false);
+  assert.equal(listed.neighborhood,'Brooklyn, NY');
+});
