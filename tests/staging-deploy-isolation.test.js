@@ -21,7 +21,6 @@ test("Staging workflow does not enable external livestream RTMP or YouTube publi
   assert.doesNotMatch(workflow, /YOUTUBE_PUBLISHING_ENABLED/);
 });
 
-
 const productionWorkflow = readFileSync(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8");
 const securityWorkflow = readFileSync(new URL("../.github/workflows/security-checks.yml", import.meta.url), "utf8");
 const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -29,9 +28,13 @@ const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.me
 test("Production Wrangler operations explicitly target the top-level environment", () => {
   assert.match(productionWorkflow, /weekday-farbrengen-db --remote --env=""/);
   assert.match(productionWorkflow, /run: npx wrangler deploy --env=""/);
+  assert.match(productionWorkflow, /Prepare production secrets/);
+  assert.match(productionWorkflow, /--secrets-file \/tmp\/weekday-farbrengen-secrets\.json/);
   for (const secret of ["ADMIN_TOKEN", "RESEND_API_KEY", "ADMIN_EMAIL", "NOTIFICATION_FROM"]) {
-    assert.ok(productionWorkflow.includes(`wrangler secret put ${secret} --env=""`));
+    assert.ok(productionWorkflow.includes(`'${secret}'`));
+    assert.ok(productionWorkflow.includes(`${secret}: \${{ secrets.${secret} }}`));
   }
+  assert.doesNotMatch(productionWorkflow, /wrangler secret put/);
   assert.match(securityWorkflow, /wrangler deploy --dry-run --env=""/);
   assert.ok(packageJson.scripts.deploy.includes('wrangler deploy --env=""'));
   assert.ok(packageJson.scripts["db:migrate:remote"].includes('--env=""'));
