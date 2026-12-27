@@ -63,3 +63,17 @@ CI green or a successful Worker deployment alone is not READY. When a required s
 - Staging remote migration state and backup/restore readiness remain unverified. The manual Staging workflow exists and is explicitly Staging-scoped; do not run it or apply remote migrations without authorization.
 - No live provider, payment, media, browser/device, email-delivery, or integrated acceptance tests have been performed. All such acceptance testing remains post-soft-launch only.
 - Archive-retention duration, retrieval/deletion process, and user-facing disclosure remain a mandatory owner decision after launch. Preserve verified archive copies until that decision is made.
+
+
+## Current snapshot addendum — 2026-12-27
+
+The older December 24 snapshot below is historical and is superseded by the current Operations & Environment Inventory, Section 12.
+
+- Current main commit: `ae173fdc83dc131eeb727a6ef084553607b8d2d4` (PR #113; YouTube publishing explicitly disabled in all environments).
+- Production deployment workflow #311 (`52038345296`) completed successfully, including application checks, remote D1 migrations, and Worker/assets deployment.
+- Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. Their live acceptance tests remain deliberately pending.
+- Production hosted uploads and hosted-storage billing remain disabled; livestream external RTMP confirmation remains unset; YouTube publishing is explicitly disabled in all environments and the official channel is not connected.
+- Resend domain verification remains intentionally last.
+- PR #113 merged the configuration-only safeguard for YouTube publishing. PR #107 was closed as superseded.
+- PR #104 and PR #114 are held/closed as historical documentation attempts; the current provider setup record is in the Operations & Environment Inventory addendum.
+- No live provider, payment, webhook, media, OAuth, email-delivery, browser/device, or integrated acceptance tests have been performed. All remain post-soft-launch work.
