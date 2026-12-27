@@ -131,3 +131,16 @@ The notes below describe repository/CI state at that date. The current timing ru
 - The previous CI attempt exposed two incorrect regression assertions; those assertions were corrected and both latest runs are green.
 
 **Current state:** repository-side implementation and automated validation are at the provider-onboarding stage. Real provider tests, sender authorization, remote D1 migration application, and staging/production deployments remain release gates. No production operation is authorized by this checklist.
+
+
+## 8. Current owner-action sequencing — December 27, 2026
+
+This section supersedes older pre-launch account-setup and owner-action instructions in Sections 1, 2, and 7. Per the current launch plan, no owner login, provider setup, authorization, business decision, or live test is required before soft launch.
+
+- Production Stripe livestream and hosted-storage resources/secrets are configured. The hosted-storage Live product, $0.76 monthly Price per decimal 2 GB block, restricted Billing Portal configuration, dedicated webhook endpoint, and separate signing secret are configured.
+- Production Mux credentials/signing keys/webhook and RealtimeKit app/token/host preset are configured. Keep livestream checkout fail-closed and `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset until post-launch interoperability acceptance passes.
+- YouTube OAuth client credentials and token-encryption key are configured; the official channel remains unconnected and publishing is explicitly disabled in Production, Staging, and Preview.
+- Resend domain verification and final sender setup are intentionally last and happen after the other post-launch acceptance workstreams.
+- Staging D1 migration state, R2 CORS, backup/restore, and provider/browser/device behavior remain unverified. These are post-launch acceptance items, not reasons to request owner action or perform live tests before soft launch.
+- After soft launch, execute the test matrix in this checklist. Then complete YouTube scope/channel authorization, Resend last, archive-retention decision, and release approvals only after evidence is recorded.
+- Preserve all existing release gates: no hosted uploads/billing, no live Stripe webhook events, no livestream charge/broadcast activation, no external RTMP confirmation, and no YouTube publishing before their respective post-launch checks pass.
