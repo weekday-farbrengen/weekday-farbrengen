@@ -89,7 +89,7 @@ async function googlePlaceSuggestions(data,env){
  if(!key)throw new Error('Google Maps location search is not configured for this environment.');
  const types={street:['route'],area:['locality','neighborhood','sublocality'],address:['street_address','premise','subpremise']};
  if(!types[kind])throw new Error('Invalid location search type.');
- const request={input,languageCode:'en',includedPrimaryTypes:types[kind]};
+ const request={input,languageCode:'en'};if(kind!=='area')request.includedPrimaryTypes=types[kind];
  const lat=Number(data.latitude),lon=Number(data.longitude);
  if(Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180)request.locationBias={circle:{center:{latitude:lat,longitude:lon},radius:50000}};
  const {response,payload}=await providerJson('https://places.googleapis.com/v1/places:autocomplete',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':key,'X-Goog-FieldMask':'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text,suggestions.placePrediction.structuredFormat.secondaryText.text'},body:JSON.stringify(request)});
