@@ -1,8 +1,8 @@
 # Weekday Farbrengen — Post-Soft-Launch Progress
 
-**Last reconciled:** 2026-12-27 02:00 UTC  
+**Last reconciled:** 2026-12-27 02:05 UTC  
 **Current Production:** https://weekday-farbrengen.farbrengen.workers.dev  
-**Main commit at reconciliation:** `b1ebb0a10ab9793c946adbadd16ee6b1673d3cce`
+**Main commit at reconciliation:** `d0660b4cb6349a60a60bae2396bdd5625e17b1dc`
 
 This tracker is the current post-soft-launch execution snapshot. It supplements (and does not replace) the detailed acceptance steps in [Mandatory Post-Soft-Launch Issues](mandatory-post-soft-launch-issues.md), the [Full-Scope Launch Map](full-scope-launch-map.md), and the provider-specific release checklists.
 
@@ -76,3 +76,16 @@ The recovery automation lives in the separate private repository `ysero28/weekda
 - The workflow created an isolated temporary Cloudflare D1 database, imported 387 SQL queries (52 tables; 1,101 rows written), and verified that every one of the 52 restored table row counts matched the source dump.
 - The isolated temporary D1 database was deleted successfully. Production D1 and Worker were not modified.
 - This is a successful fresh remote import-and-count restore drill. It does not compare every row's contents or all schema objects/indexes/triggers, and it does not test R2 object recovery, Worker configuration reconstruction, or secret restoration. Those remain open before full recovery sign-off and before enabling Production hosted uploads.
+
+
+## Reconciliation update — 2026-12-27 02:05 UTC
+
+This addendum supersedes older status statements above where they conflict with the following verified state:
+
+- Main now includes PR #121 at merge commit `d0660b4cb6349a60a60bae2396bdd5625e17b1dc`. This was a documentation-only merge; it did not trigger a Production Worker deployment. The latest verified Production Worker deployment remains run `52040327518` (deployment #316) for application commit `679f2e11bf86845076ab258de61d2604ace9cf62`.
+- PR #121 security checks, livestream checks, and CodeQL all passed before merge. The post-merge Security checks run `52041671444` was queued when checked; do not call it passed until completed.
+- Fresh isolated remote D1 restore run `52041151269` is complete and successful against `backup-20261226`: checksums, local SQLite integrity, all 52 table imports and row-count comparisons, and temporary D1 cleanup passed. Do not list the fresh restore itself as outstanding.
+- The private recovery runbook is merged in `ysero28/weekday-farbrengen-backup` at `94488509eca83d8db227d0431676bb337690297a`. Source/D1 restore steps and current assurance limits are documented.
+- Remaining recovery work: row-content/full schema-object equivalence or explicit acceptance of current assurance; independent R2 object backup/restore; isolated Worker configuration/binding reconstruction; secret restoration/rotation verification; owner-approved recovery owner, RPO/RTO, escalation, and cutover validation. Keep hosted uploads disabled until R2 recovery is tested and approved.
+- Staging remains the next concrete deployment milestone. The workflow is manual-only; latest verified Staging deployment is still the earlier run at commit `6be04fca74b81dafc4c63ea3c50c636fead24f8e`. A current-main Staging deployment and its isolated D1/R2/secrets verification have not yet been completed.
+- All 12 live acceptance workstreams remain open. Automated CI is not user/provider acceptance. Production hosted uploads/billing, livestream checkout, external RTMP confirmation, and YouTube publishing remain gated; Resend stays last.
