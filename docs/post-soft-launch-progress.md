@@ -239,3 +239,12 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 - Worker configuration/binding and secret recovery rehearsal, approved RPO/RTO, and cutover validation remain open.
 - YouTube channel authorization and Resend sender/domain verification (last) remain owner-dependent.
 - API token/key/credential cleanup remains deferred until the site is fully in production, per owner direction.
+
+
+## Staging variable-preservation fix and deployment verification — 2026-12-27 12:27 UTC
+
+- PR #149, “Preserve Staging Worker variables during automatic builds,” merged into `main` as `8e88cd1c08ae472153442762c420632a1bde21ea`.
+- The Staging deployment commands now use Wrangler `--keep-vars` in both Cloudflare Workers Builds and the manual GitHub Actions Staging workflow. This prevents deploys from silently deleting dashboard-configured non-secret Worker variables that are not represented in `wrangler.jsonc`.
+- Post-merge Cloudflare Workers Builds passed for both Production (build `a18ded55-8805-42f1-a45d-354eb511db0a`) and Staging (build `98fc1209-9a58-4ac1-ac25-2838a034dc8a`).
+- GitHub Production deployment run [#52108228198](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52108228198) completed successfully. Security checks [#52108228200](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52108228200) and CodeQL [#52108228327](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52108228327) also passed.
+- This verifies the merged code and deployment pipelines only. It does not establish live Staging browser/provider acceptance, nor does it supply the missing Staging Stripe test credentials/publishable key. All customer-facing release gates remain unchanged.
