@@ -251,6 +251,7 @@ The recovery automation is maintained in the separate private repository `ysero2
 - The run published `backup-20261226`, updated the latest-backup pointer, and retained a 476,746-byte Actions artifact for 30 days (through 2027-01-25 08:07 UTC).
 - Retention cleanup reported 9 releases kept and 0 removed. Configured policy: daily 30 days, Sunday weekly restore points 12 months, and first-of-month monthly restore points 5 years.
 - Prior remote restore run `50574879000` succeeded on 2026-12-20. It verified checksums, imported the SQL into an isolated temporary D1 database, compared every table's row count across all 9 tables in that older snapshot, and deleted the temporary database successfully.
+- Verification limitation: the remote restore workflow compares per-table row counts, not every row's contents or all schema objects/indexes/triggers. Treat the prior run as an import-and-count drill rather than byte-for-byte database equivalence.
 - The 2026-12-20 restore drill predates the latest 52-table backup. A fresh remote restore against `backup-20261226` is still required before backup/restore can be signed off.
 
 ### Recovery coverage gaps and release controls
