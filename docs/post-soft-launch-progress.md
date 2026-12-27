@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Post-Soft-Launch Progress
 
-**Last reconciled:** 2026-12-27 02:05 UTC  
+**Last reconciled:** 2026-12-27 02:10 UTC  
 **Current Production:** https://weekday-farbrengen.farbrengen.workers.dev  
 **Main commit at reconciliation:** `d0660b4cb6349a60a60bae2396bdd5625e17b1dc`
 
@@ -30,7 +30,7 @@ This tracker is the current post-soft-launch execution snapshot. It supplements 
 | 9 | Admin & financial actuals | Pending live acceptance | Admin/ordinary-user boundaries, durable inbox, moderation, and actuals reconciliation against real transactions/costs remain. Actuals must not include estimates. |
 | 10 | YouTube publishing | Pending owner authorization and live acceptance; gated | Official channel is not connected; review scopes and authorize channel/playlists, then test privacy/publish/unpublish/retry. Publishing remains false in all environments. |
 | 11 | Email / notifications / abuse | Pending live acceptance; Resend last | Turnstile/rate limits and durable inbox require live checks. Resend sender/domain and delivery testing remain intentionally last. |
-| 12 | Operations / security / recovery | In progress | CI/deployment are green and the separate private D1/source backup pipeline is running. A prior isolated D1 restore passed, but it predates the latest backup; fresh restore and broader recovery coverage remain outstanding. |
+| 12 | Operations / security / recovery | In progress — D1 restore drill verified | Fresh enhanced remote restore passed: all 52 tables matched by row-content SHA-256, all 130 application schema objects matched, and temporary D1 cleanup succeeded. R2 object recovery, Worker configuration/bindings reconstruction, secrets recovery, and RPO/RTO/cutover procedures remain open. |
 
 ## Backup and restore — evidence and remaining work
 
@@ -49,14 +49,14 @@ The recovery automation lives in the separate private repository `ysero28/weekda
 
 ### Still required
 
-1. Strengthen restore verification to compare row contents and schema objects (or document an explicit accepted assurance level). The fresh `backup-20261226` remote import-and-count test has now passed.
-2. Confirm the fresh restore compares all current application tables and the temporary D1 database is deleted even if a verification step fails.
+1. **Completed 2026-12-27:** enhanced remote restore verified all 52 table row contents by SHA-256 and all 130 application schema objects; temporary D1 cleanup succeeded.
+2. Continue periodic restore drills and verify failure-path cleanup on a controlled test when appropriate.
 3. Record a recovery procedure for restoring source, D1, Worker configuration/bindings, and secrets without exposing secret values.
 4. Confirm a separate R2 object recovery/versioning strategy before enabling hosted uploads. The current backup bundle contains source and D1 SQL; it does **not** include R2 media objects or Cloudflare Worker secret values.
 5. Document recovery ownership, recovery-point objective, recovery-time objective, and the process for validating the restored application before any traffic cutover.
 6. Preserve verified archive copies until the owner decides the long-term archive retention/retrieval/deletion policy.
 
-**Important boundary:** The private backup pipeline and fresh remote D1 import/count restore are healthy. Backup/restore readiness is not fully signed off until row/schema verification coverage is strengthened or explicitly accepted, R2/configuration/secrets recovery gaps are documented and addressed, and a recovery runbook with RPO/RTO is recorded. Do not enable Production hosted uploads or billing as a side effect of this work.
+**Important boundary:** The private backup pipeline and enhanced remote D1 content/schema restore drill are healthy. Backup/restore readiness is not fully signed off until R2/configuration/secrets recovery gaps are addressed and a recovery runbook with RPO/RTO and cutover validation is recorded. Do not enable Production hosted uploads or billing as a side effect of this work. Do not enable Production hosted uploads or billing as a side effect of this work.
 
 ## Next execution order
 
@@ -89,3 +89,33 @@ This addendum supersedes older status statements above where they conflict with 
 - Remaining recovery work: row-content/full schema-object equivalence or explicit acceptance of current assurance; independent R2 object backup/restore; isolated Worker configuration/binding reconstruction; secret restoration/rotation verification; owner-approved recovery owner, RPO/RTO, escalation, and cutover validation. Keep hosted uploads disabled until R2 recovery is tested and approved.
 - Staging remains the next concrete deployment milestone. The workflow is manual-only; latest verified Staging deployment is still the earlier run at commit `6be04fca74b81dafc4c63ea3c50c636fead24f8e`. A current-main Staging deployment and its isolated D1/R2/secrets verification have not yet been completed.
 - All 12 live acceptance workstreams remain open. Automated CI is not user/provider acceptance. Production hosted uploads/billing, livestream checkout, external RTMP confirmation, and YouTube publishing remain gated; Resend stays last.
+
+
+## Latest post-soft-launch verification — 2026-12-27 02:10 UTC
+
+### Enhanced D1 restore — passed
+
+- Backup workflow run [#52042402719](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52042402719) completed successfully against the merged restore-verification fix.
+- SHA-256 bundle checks, local SQLite integrity, and isolated remote D1 import passed.
+- All **52 application tables** matched the source row counts and row-content SHA-256 digests.
+- All **130 application-owned schema objects** matched. Cloudflare-reserved `_cf_` metadata is excluded from the application schema comparison.
+- Temporary restore D1 database deletion succeeded. Production D1 and Worker were not modified.
+- The earlier failed comparison run #52042206050 also cleaned up its temporary database; its mismatch was the platform-reserved D1 metadata object, corrected by backup-repository PR #5.
+
+### Staging deployment — passed, configuration follow-up required
+
+- Staging-only workflow run [#52042159283](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52042159283) completed successfully. It verified the application, applied Staging D1 migrations, deployed the Staging Worker/assets, and ran the Staging secret-configuration step.
+- The workflow reported `TURNSTILE_SECRET` and `GOOGLE_MAPS_API_KEY` were not supplied and left existing values unchanged. Their presence/readiness is therefore unverified.
+- Wrangler warned that these top-level vars are not inherited by `env.staging.vars`: `REALTIMEKIT_ACCOUNT_ID`, `REALTIMEKIT_APP_ID`, `REALTIMEKIT_HOST_PRESET`, `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`, `STRIPE_HOSTED_STORAGE_PRICE_ID`, and `STRIPE_PUBLISHABLE_KEY`.
+- Do not copy Production Stripe or RealtimeKit credentials/identifiers into Staging as a shortcut. Add only correct Staging-specific values and confirm the Staging publishable key is a Stripe test-mode key before any billing acceptance. Keep YouTube publishing disabled. Staging uploads are isolated to the test R2 bucket; this deployment is not live feature acceptance.
+- Staging live acceptance remains pending. Resolve the missing/ambiguous configuration, then test against Staging-only accounts and resources.
+
+### Recovery work still open
+
+1. Design and test independent R2 media-object backup/recovery before enabling hosted uploads.
+2. Document and rehearse Worker configuration/bindings reconstruction.
+3. Document secure secret recovery/rotation via Bitwarden and provider consoles; never store secret values in Git.
+4. Set recovery owner, RPO, RTO, escalation, validation, and cutover/rollback procedure.
+5. Preserve verified archives until the owner decides long-term retention/retrieval/deletion policy.
+
+The 12 live acceptance workstreams remain pending unless their own evidence is recorded. CI, deployment, and D1 restore success do not count as user/provider acceptance.
