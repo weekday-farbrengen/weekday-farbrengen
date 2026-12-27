@@ -119,3 +119,19 @@ This addendum supersedes older status statements above where they conflict with 
 5. Preserve verified archives until the owner decides long-term retention/retrieval/deletion policy.
 
 The 12 live acceptance workstreams remain pending unless their own evidence is recorded. CI, deployment, and D1 restore success do not count as user/provider acceptance.
+
+## Staging configuration guard update — 2026-12-27 02:24 UTC
+
+- The latest Staging deployment log showed STAGING_TURNSTILE_SECRET was not supplied. Public submissions are deliberately fail-closed with HTTP 503 when the Worker has no Turnstile secret; a deployment can otherwise succeed while circle submissions remain unusable.
+- Application PR #125 merged as b9446addc0bcc88137cda826d3b50f25142b2b9c. The Staging workflow now requires the Staging-specific STAGING_TURNSTILE_SECRET before applying remote Staging D1 migrations or deploying the Worker. It fails before infrastructure changes if the GitHub Staging environment secret is absent.
+- Owner action remains: configure STAGING_TURNSTILE_SECRET in the GitHub Actions staging environment, then run the manual Staging deployment again. Do not use the Production Turnstile secret.
+- GOOGLE_MAPS_API_KEY was also not supplied in the prior run. Google is the preferred intersection provider, but the code has TomTom/HERE/OSM fallbacks; keep the missing Google key recorded as a configuration follow-up rather than treating the prior deploy as geocoder acceptance.
+- This workflow guard does not verify the existing deployed Worker secret. Until a new Staging deployment completes with the required Staging secret and a real submission passes Turnstile, Community & Circles live acceptance remains pending.
+
+
+## Community & Circles regression coverage update — 2026-12-27 02:26 UTC
+
+- PR #124 merged the creator join-request inbox isolation regression test: the matching circle-specific private token is required and the inbox query is scoped to pending requests for that circle.
+- PR #127 merged public-directory privacy coverage: the API query and response expose the approximate public location only, stripping internal location metadata and excluding private street address, host email, and creator-token fields.
+- The resulting required CI suite passed **463 tests with zero failures**; Workers build, CodeQL, JavaScript analysis, and livestream checks also passed for PR #127.
+- These are automated regression checks only. Real Staging submission, moderation, approval, creator management, join request and applicant-email acceptance remain pending. Do not mark Community & Circles accepted based on CI.

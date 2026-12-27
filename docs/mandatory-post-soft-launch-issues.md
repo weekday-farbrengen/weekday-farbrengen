@@ -160,3 +160,18 @@ This addendum supersedes earlier pre-launch timing language and stale provider-s
 - Secret recovery/rotation procedure using secure vault/provider consoles.
 - Named recovery owner, RPO/RTO, escalation, validation, and cutover/rollback procedure.
 - Owner decision on long-term verified-archive retention.
+
+### Staging Turnstile configuration guard — 2026-12-27
+
+- The latest Staging workflow log showed the Staging Turnstile secret was not supplied. Since public submission endpoints return HTTP 503 when TURNSTILE_SECRET is absent, this would leave circle submissions unusable even if deployment succeeds.
+- PR #125 merged. Future Staging deployments now fail before remote D1 migrations or Worker deployment unless the GitHub Actions staging environment provides STAGING_TURNSTILE_SECRET.
+- Owner action: add the Staging-specific Turnstile secret to the GitHub Actions staging environment and rerun the manual Staging deployment. Never substitute the Production secret.
+- The prior missing Google Maps key remains a follow-up; intersection lookup has alternative providers, but Google remains preferred. No geocoder or public-submission live acceptance is claimed.
+
+
+### Community & Circles automated regression coverage — 2026-12-27
+
+- PR #124 added creator join-request inbox token/scope regression coverage.
+- PR #127 added public-directory privacy regression coverage, including the SQL projection and removal of internal location metadata.
+- CI passed 463 tests with zero failures, alongside Worker build, CodeQL, JavaScript analysis, and livestream checks.
+- These checks do not replace live Staging acceptance of submission, moderation, approval, creator management, join requests, applicant email, and private-address isolation. Keep the workstream Pending until that evidence is recorded.
