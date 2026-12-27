@@ -1,8 +1,8 @@
 # Weekday Farbrengen — Post-Soft-Launch Progress
 
-**Last reconciled:** 2026-12-27 01:50 UTC  
+**Last reconciled:** 2026-12-27 02:00 UTC  
 **Current Production:** https://weekday-farbrengen.farbrengen.workers.dev  
-**Main commit at reconciliation:** `679f2e11bf86845076ab258de61d2604ace9cf62`
+**Main commit at reconciliation:** `b1ebb0a10ab9793c946adbadd16ee6b1673d3cce`
 
 This tracker is the current post-soft-launch execution snapshot. It supplements (and does not replace) the detailed acceptance steps in [Mandatory Post-Soft-Launch Issues](mandatory-post-soft-launch-issues.md), the [Full-Scope Launch Map](full-scope-launch-map.md), and the provider-specific release checklists.
 
@@ -49,14 +49,14 @@ The recovery automation lives in the separate private repository `ysero28/weekda
 
 ### Still required
 
-1. Run the isolated restore workflow again against the latest `backup-20261226` release. The last successful remote restore test predates the current 52-table snapshot.
+1. Strengthen restore verification to compare row contents and schema objects (or document an explicit accepted assurance level). The fresh `backup-20261226` remote import-and-count test has now passed.
 2. Confirm the fresh restore compares all current application tables and the temporary D1 database is deleted even if a verification step fails.
 3. Record a recovery procedure for restoring source, D1, Worker configuration/bindings, and secrets without exposing secret values.
 4. Confirm a separate R2 object recovery/versioning strategy before enabling hosted uploads. The current backup bundle contains source and D1 SQL; it does **not** include R2 media objects or Cloudflare Worker secret values.
 5. Document recovery ownership, recovery-point objective, recovery-time objective, and the process for validating the restored application before any traffic cutover.
 6. Preserve verified archive copies until the owner decides the long-term archive retention/retrieval/deletion policy.
 
-**Important boundary:** The private backup pipeline is healthy, but backup/restore readiness is not fully signed off until a fresh remote D1 restore test passes against the latest snapshot and the R2/configuration/secrets recovery gaps are documented and addressed. Do not enable Production hosted uploads or billing as a side effect of this work.
+**Important boundary:** The private backup pipeline and fresh remote D1 import/count restore are healthy. Backup/restore readiness is not fully signed off until row/schema verification coverage is strengthened or explicitly accepted, R2/configuration/secrets recovery gaps are documented and addressed, and a recovery runbook with RPO/RTO is recorded. Do not enable Production hosted uploads or billing as a side effect of this work.
 
 ## Next execution order
 
@@ -66,3 +66,13 @@ The recovery automation lives in the separate private repository `ysero28/weekda
 4. Complete the YouTube scope/permission review and channel authorization at its scheduled point.
 5. Complete Resend sender/domain verification and real delivery testing last.
 6. Decide archive retention and approve each customer-impacting release gate only after its acceptance evidence is recorded.
+
+
+## Backup restore verification update — 2026-12-27 01:58 UTC
+
+- Manual restore workflow run [#52041151269](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52041151269) completed successfully against the latest verified recovery release, `backup-20261226`.
+- SHA-256 checksums passed for both the D1 SQL dump and source archive.
+- The D1 dump passed local SQLite `PRAGMA integrity_check`; 52 application tables were discovered and prepared for comparison.
+- The workflow created an isolated temporary Cloudflare D1 database, imported 387 SQL queries (52 tables; 1,101 rows written), and verified that every one of the 52 restored table row counts matched the source dump.
+- The isolated temporary D1 database was deleted successfully. Production D1 and Worker were not modified.
+- This is a successful fresh remote import-and-count restore drill. It does not compare every row's contents or all schema objects/indexes/triggers, and it does not test R2 object recovery, Worker configuration reconstruction, or secret restoration. Those remain open before full recovery sign-off and before enabling Production hosted uploads.
