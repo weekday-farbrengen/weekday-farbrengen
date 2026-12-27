@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 
 test("circle location search and verification use Google Maps only", async () => {
   const worker = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
-  const circleForm = await readFile(new URL("../public/circle.js", import.meta.url), "utf8");\n  const homeApp = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const circleForm = await readFile(new URL("../public/circle.js", import.meta.url), "utf8");
+  const homeApp = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   assert.ok(worker.includes("maps.googleapis.com/maps/api/geocode/json"));
   assert.ok(worker.includes("places.googleapis.com/v1/places:autocomplete"));
   assert.ok(worker.includes("GOOGLE_MAPS_API_KEY"));
@@ -13,6 +14,7 @@ test("circle location search and verification use Google Maps only", async () =>
     assert.ok(!worker.includes(retiredProvider), "Worker must not use " + retiredProvider);
   }
   assert.ok(!circleForm.includes("photon.komoot.io"));
-  assert.ok(!circleForm.includes("nominatim"));\n  assert.ok(!homeApp.includes("photon.komoot.io"));
+  assert.ok(!circleForm.includes("nominatim"));
+  assert.ok(!homeApp.includes("photon.komoot.io"));
   assert.ok(circleForm.includes("/api/location/suggestions"));
 });
