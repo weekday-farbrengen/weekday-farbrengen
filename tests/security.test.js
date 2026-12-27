@@ -578,3 +578,20 @@ test('admin circle deletion preserves circles referenced by livestream records',
   assert.match((await response.json()).error,/livestream record/i);
   assert.equal(batches,0);
 });
+
+
+test('creator join-request inbox is scoped to the circle and requires its private token',async()=>{
+  const circle={id:'circle-1',name:'Test circle',host_email:'host@example.com',host_name:'Host',creator_status:'active',status:'open',address:'Private address'};
+  const privateRequest={id:'join-1',name:'Applicant',email:'applicant@example.com',message:'Please let me join.',created_at:'2026-12-27T12:00:00.000Z'};
+  const expectedHash=createHash('sha256').update('circle-private-token').digest('hex');
+  let inboxQuery='';
+  const db={prepare(sql){return{args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes('api_rate_limits'))return{count:1};if(sql.includes('FROM circles WHERE id=? AND host_token_hash=?'))return this.args[0]===circle.id&&this.args[1]===expectedHash?circle:null;return null},async all(){inboxQuery=sql;return{results:[privateRequest]}}}}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+  const denied=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1/join-requests',{headers:{authorization:'Bearer wrong-token'}}),env);
+  assert.equal(denied.status,403);
+  const allowed=await worker.fetch(new Request('https://example.test/api/host/circles/circle-1/join-requests',{headers:{authorization:'Bearer circle-private-token'}}),env);
+  assert.equal(allowed.status,200);
+  assert.match(inboxQuery,/WHERE circle_id=\? AND status='pending'/);
+  const payload=await allowed.json();
+  assert.deepEqual(payload.requests,[privateRequest]);
+});
