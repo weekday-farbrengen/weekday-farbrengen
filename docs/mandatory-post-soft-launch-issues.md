@@ -26,7 +26,7 @@
 | Admin & financial tools | Admin vs ordinary-user access, moderation permissions, durable inbox, actuals-only financial reconciliation | Pending |
 | YouTube publishing | OAuth, official channel, user-specific playlists, publish/privacy/unpublish/retry | Pending |
 | Email & abuse protection | Resend delivery, retries/outbox, preferences/unsubscribe, Turnstile, rate limits | Pending |
-| Operations/security/recovery | Backup/restore, migrations, cron, rollback, monitoring, account isolation, privacy, accessibility, supported devices | Pending |
+| Operations/security/recovery | Backup/restore, migrations, cron, rollback, monitoring, account isolation, privacy, accessibility, supported devices | In progress — daily source/D1 backups pass; isolated D1 restore passed on 2026-12-20; fresh restore against 2026-12-26 snapshot and broader R2/configuration recovery remain outstanding |
 
 ## B. Blockers deferred from pre-launch
 
@@ -110,3 +110,21 @@ This section supersedes conflicting older provider-setup statements in Section F
 - PR #104 and PR #114 are held/closed as historical documentation attempts; the latest provider setup status is maintained in the Operations & Environment Inventory.
  
 **Non-negotiable timing:** no live provider acceptance, payment transactions, webhook test events, OAuth channel authorization, email delivery tests, media uploads/playback, external RTMP, or browser/device acceptance before the full-scope soft launch.
+
+
+## I. Post-soft-launch execution snapshot — 2026-12-27
+
+The current progress tracker is [Post-Soft-Launch Progress](post-soft-launch-progress.md). It records the latest Production deployment and CI results, the status of all 12 workstreams, and the exact backup/restore evidence.
+
+### Backup/restore status correction
+
+The backup workflow is in the separate private repository `ysero28/weekday-farbrengen-backup`, not in this application repository.
+
+- Daily Production source + D1 backup run `51919510277` succeeded on 2026-12-26. The SQL dump passed local SQLite restore/integrity validation with 52 application tables; the dated recovery release is `backup-20261226`.
+- The backup workflow's retention step reported 9 recovery releases kept and 0 removed. Its configured retention is daily 30 days, weekly 12 months, and monthly 5 years. The latest Actions artifact is retained for 30 days.
+- The separate temporary D1 restore workflow run `50574879000` succeeded on 2026-12-20: checksums passed, the SQL was imported into an isolated temporary Cloudflare D1 database, every table's row count matched for that older 9-table snapshot, and the temporary database was deleted successfully.
+- The 2026-12-20 remote restore test is not evidence that the newer 2026-12-26 52-table snapshot has passed a remote restore. Re-run the restore workflow against the latest release.
+- The current backup bundle contains source and D1 SQL; it does not include R2 media objects or Worker secret values. Document and verify R2 object recovery, Worker configuration/bindings recovery, and secure secret restoration before hosted uploads are enabled.
+- Backup/restore readiness remains **in progress**, not complete. Preserve verified archive copies pending the owner's long-term retention decision.
+
+The prior failure on commit `f59d649` was repaired; subsequent daily backup runs are succeeding. The current task is fresh restore verification and full recovery coverage, not reopening that fixed tag-format defect.
