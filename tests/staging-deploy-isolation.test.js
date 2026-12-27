@@ -36,8 +36,8 @@ test("Staging deployment requires its own admin token and Google Maps key before
   const migrations = workflow.indexOf("Apply remote Staging D1 migrations");
   assert.ok(adminGuard > 0 && adminGuard < migrations);
   assert.ok(mapsGuard > 0 && mapsGuard < migrations);
-  assert.match(workflow, /STAGING_ADMIN_TOKEN: \\${\\{ secrets\.STAGING_ADMIN_TOKEN \\}\\}/);
-  assert.match(workflow, /STAGING_GOOGLE_MAPS_API_KEY: \\${\\{ secrets\.STAGING_GOOGLE_MAPS_API_KEY \\}\\}/);
+  assert.ok(workflow.includes("STAGING_ADMIN_TOKEN: ${{ secrets.STAGING_ADMIN_TOKEN }}"));
+  assert.ok(workflow.includes("STAGING_GOOGLE_MAPS_API_KEY: ${{ secrets.STAGING_GOOGLE_MAPS_API_KEY }}"));
 });
 
 test("Staging Stripe credentials are rejected unless they are test-mode", () => {
