@@ -206,3 +206,9 @@ This addendum supersedes earlier workflow and Staging Maps status statements abo
 - PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The manual Staging workflow now requires both `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` before it applies remote migrations or deploys.
 - The previous successful Staging run #52102400425 did not include either secret in its atomic bundle. The owner must ensure both values exist in the GitHub Actions `staging` environment before the next Staging run. The Maps key previously configured directly in Cloudflare is not sufficient evidence that the GitHub environment secret is present.
 - No Production secrets or settings are used by this guard. The next Staging deployment will stop before any remote change if either value is missing.
+
+### Staging preflight guard and subsequent Production redeploy — 2026-12-27 11:40 UTC
+
+- PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. Staging deployment now fails before remote D1 migrations unless both `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` are present in the GitHub Actions `staging` environment.
+- The merge triggered the normal Production deployment, run [#52102905132](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102905132), which succeeded. No D1 migrations were pending; Worker/assets/secrets deployed atomically. Worker version: `351e2138-8d97-46e7-9f09-13a5f3c5a01f`.
+- Production verification passed 470 automated tests, dependency audit (0 vulnerabilities), and the deployment workflow. Production feature gates were not changed by this Staging-only guard.
