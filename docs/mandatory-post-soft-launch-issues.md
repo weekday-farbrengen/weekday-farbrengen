@@ -175,3 +175,10 @@ This addendum supersedes earlier pre-launch timing language and stale provider-s
 - PR #127 added public-directory privacy regression coverage, including the SQL projection and removal of internal location metadata.
 - CI passed 463 tests with zero failures, alongside Worker build, CodeQL, JavaScript analysis, and livestream checks.
 - These checks do not replace live Staging acceptance of submission, moderation, approval, creator management, join requests, applicant email, and private-address isolation. Keep the workstream Pending until that evidence is recorded.
+
+
+### Calendar & Discovery regression coverage — 2026-12-27
+
+- PR #130 added direct regression tests for the admin excluded-date list and Motzaei Shabbos toggle/nightfall rules using the existing circle-date validator.
+- Automated security tests passed 465 tests with zero failures; CodeQL, JavaScript analysis, and livestream checks passed.
+- Calendar & Discovery remains Pending until Staging acceptance covers weekly/monthly recurrence, one-off/series boundaries, overnight end times, Hebrew dates, timezone behavior, filters, feeds, and admin settings.
