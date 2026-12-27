@@ -58,7 +58,7 @@ Cloudflare configuration is in `wrangler.jsonc`. The D1 binding must remain name
 
 ## Map lookup
 
-Intersection geocoding tries Google first, then TomTom Orbis, HERE, and finally public OpenStreetMap Overpass instances as a best-effort fallback. Street suggestions use Photon. Provider availability and coverage vary; ambiguous or failed matches must not silently create an unverified pin. API keys belong only in Worker secrets, never in frontend code or Git.
+Intersection verification uses Google Maps Geocoding only. There are no TomTom, HERE, or OpenStreetMap geocoding fallbacks: if Google is unavailable, misconfigured, over quota, or cannot confirm an intersection, the form fails closed instead of silently switching providers. Street and neighborhood type-ahead suggestions remain a separate convenience feature and do not confirm a map location. The Google API key belongs only in Worker secrets, never in frontend code or Git. Configure the same Google Geocoding API access in Staging and Production.
 
 The map uses Leaflet/OpenStreetMap tiles. Listings without coordinates remain visible in list views but do not receive a map pin.
 
