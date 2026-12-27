@@ -212,3 +212,30 @@ This addendum supersedes earlier workflow and Staging Maps status statements abo
 - PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. Staging deployment now fails before remote D1 migrations unless both `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` are present in the GitHub Actions `staging` environment.
 - The merge triggered the normal Production deployment, run [#52102905132](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52102905132), which succeeded. No D1 migrations were pending; Worker/assets/secrets deployed atomically. Worker version: `351e2138-8d97-46e7-9f09-13a5f3c5a01f`.
 - Production verification passed 470 automated tests, dependency audit (0 vulnerabilities), and the deployment workflow. Production feature gates were not changed by this Staging-only guard.
+
+
+## Deployment and dependency maintenance reconciliation — 2026-12-27 12:08 UTC
+
+This addendum supersedes earlier deployment and Staging credential status notes above.
+
+### Current Production deployment — passed
+
+- Dependabot PR #146 upgraded `@hebcal/core` to 6.17.2 and merged as `91cadaa2352153c6b8c3d7754e1cc94c4be71d7a`. Its five required checks passed. Production deployment run [#52105961655](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52105961655) succeeded; Worker version `6e799979-55ea-49f9-bead-f24d8c143b1f`.
+- Dependabot PR #147 upgraded Wrangler to 4.177.0 and merged as `9cac3322ae8159a81422e52f9d8402a5cb072055`. Its five required checks passed. Final Production deployment run [#52105972170](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52105972170) succeeded with Wrangler 4.177.0; Worker version `50ff9a8f-93a3-490a-8916-135e0cfe032b`.
+- Final deployment verified all 470 automated tests passed, dependency audit reported 0 vulnerabilities, no D1 migrations were pending, and the Worker/assets/secrets deployed atomically.
+- Post-merge Security checks and CodeQL for the final commit both passed. No Production feature-release gates were changed by these dependency updates.
+
+### Current Staging deployment — passed
+
+- Owner-triggered Staging run [#52104792825](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52104792825) succeeded on commit `2d6648d706761114fcaa5e755d6adc77cfc992da`; Worker version `09ca21f2-2089-4bd2-8fc8-06619130131d`.
+- The required Staging admin token, Google Maps key, and Turnstile secret passed preflight and were included in the atomic deployment. D1, R2, and rate-limit bindings point to the isolated Staging resources. The deployment log confirms the Staging RealtimeKit IDs/preset and hosted-storage price/portal identifiers were supplied as Staging-only variables.
+- Staging media uploads are enabled only against the test R2 bucket; YouTube publishing remains false. Staging Stripe credentials and publishable key were not supplied, so Staging checkout/billing acceptance is not ready and is not claimed.
+- Wrangler emitted the known warning that top-level variables are not inherited by `env.staging.vars`. The workflow supplied the available Staging-specific variables explicitly; the warning is not proof of Production values leaking into Staging. Review the optional Staging Stripe publishable key/configuration before any Stripe test-mode acceptance.
+- These deployment results are not browser/device or live provider acceptance. All 12 live acceptance workstreams remain pending until their own evidence is recorded.
+
+### Still open
+
+- R2 media-object backup/recovery destination, cost, retention, and credentials require owner decision; do not enable Production hosted uploads before isolated recovery is implemented and verified.
+- Worker configuration/binding and secret recovery rehearsal, approved RPO/RTO, and cutover validation remain open.
+- YouTube channel authorization and Resend sender/domain verification (last) remain owner-dependent.
+- API token/key/credential cleanup remains deferred until the site is fully in production, per owner direction.
