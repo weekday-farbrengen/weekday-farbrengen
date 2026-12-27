@@ -163,3 +163,44 @@ Not yet completed (post-soft-launch live tests):
 - PR #60's fail-closed livestream checkout readiness safeguard and PR #61's Nigunim content correction remain included in main.
 - PRs #94, #97, #99 and #100 add refund reconciliation, partial livestream refund accounting, hosted-storage refund cancellation handling, and explicit canceled-refund audit explanations. PR #101 adds hosted-media account issue requests and migration `0045`. Their automated tests passed in CI; live Stripe/provider acceptance remains outstanding.
 - The livestream and hosted-storage release checklists must follow the PR #65 timing rule: provider account setup and code/configuration integration before soft launch; all live staging/provider/payment/device acceptance tests after soft launch.
+
+
+## 12. Verified Production status addendum — December 27, 2026
+
+This addendum is the current status record and supersedes any conflicting older snapshots above. It distinguishes provider configuration from live acceptance: configured credentials/endpoints do **not** mean a provider has been tested.
+
+### Deployment and repository
+
+- Current main commit before this documentation change: `ae173fdc83dc131eeb727a6ef084553607b8d2d4` (PR #113; YouTube publishing explicitly disabled in all environments).
+- Production deployment workflow #311 (`52038345296`) completed successfully after PR #28. Application verification, dependency audit, tests, remote D1 migrations, Worker/assets deployment, admin-token step, and notification-secret configuration step all completed successfully.
+- PR #112's Production configuration deployment #310 also completed successfully before PR #28.
+- PR #113 has now merged, explicitly setting `YOUTUBE_PUBLISHING_ENABLED=false` in Production, Staging, and Preview.
+- PR #107 was closed as superseded. PRs #104 and #114 are historical documentation attempts and must not be merged; their provider records are superseded by this addendum.
+
+### Production provider configuration
+
+| Provider / feature | Current verified configuration | Release boundary |
+|---|---|---|
+| Stripe livestream | Live publishable key is in Wrangler configuration; restricted Live secret and separate livestream webhook secret are Worker secrets. Dedicated Live webhook destination is configured at `/api/webhooks/stripe` with the required payment/refund events. | Webhook destination remains disabled; no live payment, refund, or webhook acceptance tests. |
+| Stripe hosted storage | Live product `prod_VspLdSDvJXCSMT`; monthly Price `price_1Ur3h5Il5zzXQNuoMNPIgMHy`; restricted Billing Portal configuration `bpc_1Ur3ojIl5zzXQNuomXs92Dmn`; separate hosted-storage webhook secret and dedicated endpoint at `/api/webhooks/stripe/hosted-storage`. | Hosted uploads and billing remain disabled. Dedicated webhook remains disabled. No checkout, invoice, portal, or webhook acceptance tests. |
+| Mux | Production API token, signing key, webhook signing secret, and Worker secrets are configured. Webhook endpoint is `/api/webhooks/mux`. | No webhook delivery, ingest, playback, recording-import, or device tests. |
+| Cloudflare RealtimeKit | Production app and API token are configured; host preset is `group_call_host`. | `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset until post-soft-launch RealtimeKit-to-Mux interoperability testing. |
+| YouTube | Production OAuth client credentials and token-encryption key are configured; callback is `/api/admin/youtube/oauth/callback`. | Official channel is not connected; publishing is explicitly disabled in Production, Staging, and Preview. |
+| Resend | Domain verification and final sender setup are intentionally postponed until last, per owner instruction. | No real email-delivery tests before soft launch. |
+
+### Feature gates and outstanding environment evidence
+
+- Production `MEDIA_UPLOADS_ENABLED` remains unset/disabled. Hosted-storage billing remains gated.
+- Livestream checkout remains fail-closed until the RealtimeKit-to-Mux confirmation flag is deliberately set after the post-soft-launch test.
+- Staging and Preview are isolated from Production in their D1/R2 bindings. Staging remote migration state, R2 CORS, backup/restore readiness, and live feature behavior remain unverified; do not infer readiness from source configuration alone.
+- No live provider, payment, webhook-delivery, upload, streaming, email-delivery, OAuth authorization, browser/device, or end-to-end acceptance tests have been performed.
+- Automated CI/security checks and non-live code/configuration verification are permitted before soft launch; live acceptance remains post-soft-launch only.
+
+### Remaining owner actions
+
+1. **Last pre-launch provider setup item:** verify the Resend sending domain and finalize the Production sender/admin configuration when the rest of setup is complete.
+2. **After soft launch:** authorize the official YouTube channel and complete the agreed permission review before enabling publishing.
+3. **After soft launch:** choose the long-term retention, retrieval, deletion, and user-disclosure policy for verified archive copies.
+4. **After soft launch:** authorize and participate in the mandatory live acceptance matrix. Do not activate billing, hosted uploads, publishing, or streaming before their release gates pass.
+
+No numeric completion percentage is asserted. Provider configuration, code completion, and acceptance evidence are tracked separately.
