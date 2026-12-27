@@ -595,3 +595,14 @@ test('creator join-request inbox is scoped to the circle and requires its privat
   const payload=await allowed.json();
   assert.deepEqual(payload.requests,[privateRequest]);
 });
+
+test('Staging deployment requires its own Turnstile secret before remote migrations',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/deploy-staging.yml',import.meta.url),'utf8');
+  const guard=workflow.indexOf('Require Staging Turnstile verification before deployment');
+  const migration=workflow.indexOf('Apply remote Staging D1 migrations');
+  const deploy=workflow.indexOf('Deploy Worker and assets to Staging only');
+  assert.ok(guard>=0&&migration>guard&&deploy>migration);
+  const preflight=workflow.slice(guard,migration);
+  assert.match(preflight,/test -n "\$STAGING_TURNSTILE_SECRET"/);
+  assert.match(preflight,/secrets\.STAGING_TURNSTILE_SECRET/);
+});
