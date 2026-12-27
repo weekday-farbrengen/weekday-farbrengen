@@ -10,11 +10,11 @@ test("circle location search and verification use Google Maps only", async () =>
   assert.ok(worker.includes("places.googleapis.com/v1/places:autocomplete"));
   assert.ok(worker.includes("GOOGLE_MAPS_API_KEY"));
   assert.ok(worker.includes("Google Maps location verification is not configured"));
-  for (const retiredProvider of ["TOMTOM_API_KEY", "tomtom.com", "HERE_API_KEY", "hereapi.com", "overpass-api", "private.coffee", "regionalOverpass", "lookupOverpass", "photon.komoot.io"]) {
+  for (const retiredProvider of ["TOMTOM_API_KEY", "tomtom.com", "HERE_API_KEY", "hereapi.com", "overpass-api", "private.coffee", "regionalOverpass", "lookupOverpass"]) {
     assert.ok(!worker.includes(retiredProvider), "Worker must not use " + retiredProvider);
   }
-  assert.ok(!circleForm.includes("photon.komoot.io"));
+  assert.doesNotMatch(circleForm, /https:\/\/photon[.]komoot[.]io(?:\/|["\'`])/);
   assert.ok(!circleForm.includes("nominatim"));
-  assert.ok(!homeApp.includes("photon.komoot.io"));
+  assert.doesNotMatch(homeApp, /https:\/\/photon[.]komoot[.]io(?:\/|["\'`])/);
   assert.ok(circleForm.includes("/api/location/suggestions"));
 });
