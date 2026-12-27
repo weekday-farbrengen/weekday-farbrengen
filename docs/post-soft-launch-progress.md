@@ -143,3 +143,13 @@ The 12 live acceptance workstreams remain pending unless their own evidence is r
 - Motzaei Shabbos date tests verify the admin toggle is honored, sessions before nightfall are rejected, and a permitted post-nightfall session passes.
 - Required automated security tests passed **465 tests with zero failures**; CodeQL, JavaScript analysis, and livestream checks passed.
 - Calendar & Discovery remains pending live acceptance: weekly/monthly recurrence, one-off/series end dates, overnight event times, Hebrew dates, timezones, filters, calendar feeds, and excluded-date administration still need end-to-end Staging verification. Automated date-rule tests do not close the workstream.
+
+
+## Production deployment reconciliation — 2026-12-27 02:30 UTC
+
+- Latest main commit: f27d917ece2c2bc4149a6a54ee2d919bc8d1d5b6 (Calendar date guardrail test evidence and documentation).
+- Production deployment run [#52044590746](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52044590746) completed successfully. Application verification passed, remote D1 reported “No migrations to apply,” and Worker/assets deployed successfully.
+- Deployed Worker version: 3140b06b-0ae8-4536-9166-6a17f215c276.
+- Production admin and Resend secrets were provisioned by the deployment workflow without exposing values. Security checks run [#52044590699](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52044590699) passed. CodeQL for this commit was still running at reconciliation; do not mark it passed until completed.
+- The deployment output retained YOUTUBE_PUBLISHING_ENABLED=false and did not set MEDIA_UPLOADS_ENABLED, so hosted uploads remain disabled by the fail-closed default. No feature gate was opened by this deployment.
+- The private backup repository's recovery documentation was reconciled in PR #6, merged at 784a48ff5f0fe1df0e2803c8197de57cc366cc03, to record the already-passed enhanced restore run #52042402719.
