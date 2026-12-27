@@ -210,8 +210,9 @@ No numeric completion percentage is asserted. Provider configuration, code compl
 
 This section supersedes the “last pre-launch provider setup item” wording in Section 12 and any older pre-launch owner-action lists. Per the owner's current direction, **all remaining owner participation is post-soft-launch**.
 
-- Current main commit: `a4244e462677a12b3becc1afd8ad49964622c5f6` (PR #115 documentation reconciliation).
-- Production deployment #313 (`52039402798`) completed successfully. Application verification, dependency audit, tests, remote D1 migrations, Worker/assets deployment, admin-token provisioning step, and configured notification-secret provisioning step all completed successfully.
+- Current main commit: `0128c0b1d0165e9640951b091fdd4706a28ced1c` (PR #118; explicit top-level Production Wrangler targeting, following PR #115 launch-sequencing reconciliation).
+- Production deployment #315 (`52040076993`) completed successfully. Application verification, dependency audit, 460 automated tests, remote D1 migration check (no pending migrations), Worker/assets deployment, admin-token provisioning, and notification-secret provisioning all completed successfully.
+- PR #118's Security, Livestream, and CodeQL checks passed (runs #690, #1273, and #584). Wrangler deployment, D1 migration, and secret commands now explicitly select the top-level Production environment; the previous multi-environment warnings are gone.
 - PR #115 Security checks and CodeQL run #576 both completed successfully.
 - Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. Hosted-storage Live product, monthly Price, restricted Billing Portal configuration, dedicated webhook endpoint, and separate webhook secret are configured. Live acceptance remains pending.
 - YouTube OAuth client credentials and token-encryption key are configured; the official channel remains unconnected and publishing remains explicitly disabled in Production, Staging, and Preview.

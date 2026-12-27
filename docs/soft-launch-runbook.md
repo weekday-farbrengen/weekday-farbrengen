@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Soft Launch Runbook
 
-**Target:** Thursday night, December 24, 2026 (America/New_York)  
+**Target:** The next controlled soft-launch window after code/static readiness is confirmed. No calendar date is fixed in this runbook.  
 **Purpose:** Invite a limited first group to use the complete Weekday Farbrengen product and collect real feedback across every workstream.  
 **Release type:** Full-scope controlled soft launch. Community, content, browser recording, hosted media/storage subscriptions, livestreaming, admin/financial tools, notifications, and YouTube publishing are all part of this launch target. No major product area is intentionally deferred. **All live testing happens after the soft launch.** Current provider resources and credentials are recorded in the Operations & Environment Inventory; remaining owner authorizations and decisions happen after soft launch. Live provider, browser, device, payment, media, and end-to-end acceptance testing must not be performed before launch. Automated CI/unit tests and non-live code/configuration checks may run before launch.
 
