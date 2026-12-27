@@ -229,3 +229,36 @@ This section supersedes the “last pre-launch provider setup item” wording in
 5. Approve release-gate changes only after the affected feature's acceptance evidence is recorded.
 
 There is no remaining owner-side pre-launch setup task in the current plan. Continue code/static readiness work and correct any stale documentation; do not block the soft launch on the post-launch actions above. Live acceptance remains mandatory immediately after launch, and customer-impacting features stay safely gated until their checks pass.
+
+
+## 13. Post-soft-launch operational status — 2026-12-27
+
+This addendum supersedes older deployment and backup/restore status snapshots above. It records evidence, not live feature acceptance.
+
+### Production and CI
+
+- Current main commit at reconciliation: `679f2e11bf86845076ab258de61d2604ace9cf62`.
+- Production deployment #316 (workflow run `52040327518`) completed successfully. The workflow completed application verification, remote D1 migration check, Worker/assets deployment, and Production secret provisioning.
+- Security checks #693 (run `52040327558`) passed.
+- CodeQL #587 (run `52040327529`) passed.
+- These results do not prove live provider delivery, user flows, billing, media upload/playback, streaming, OAuth, email delivery, or browser/device compatibility. All such acceptance remains tracked in `docs/mandatory-post-soft-launch-issues.md`.
+
+### Private source and D1 recovery pipeline
+
+The recovery automation is maintained in the separate private repository `ysero28/weekday-farbrengen-backup`.
+
+- Latest daily backup run `51919510277` succeeded on 2026-12-26 at 08:06–08:07 UTC. It exported the Production D1 database, captured the source snapshot, restored the SQL dump into local SQLite, and passed `PRAGMA integrity_check` with 52 application tables.
+- The run published `backup-20261226`, updated the latest-backup pointer, and retained a 476,746-byte Actions artifact for 30 days (through 2027-01-25 08:07 UTC).
+- Retention cleanup reported 9 releases kept and 0 removed. Configured policy: daily 30 days, Sunday weekly restore points 12 months, and first-of-month monthly restore points 5 years.
+- Prior remote restore run `50574879000` succeeded on 2026-12-20. It verified checksums, imported the SQL into an isolated temporary D1 database, compared every table's row count across all 9 tables in that older snapshot, and deleted the temporary database successfully.
+- Verification limitation: the remote restore workflow compares per-table row counts, not every row's contents or all schema objects/indexes/triggers. Treat the prior run as an import-and-count drill rather than byte-for-byte database equivalence.
+- The 2026-12-20 restore drill predates the latest 52-table backup. A fresh remote restore against `backup-20261226` is still required before backup/restore can be signed off.
+
+### Recovery coverage gaps and release controls
+
+- The current private recovery bundle contains application source and D1 SQL. It does not contain R2 media objects or Cloudflare Worker secret values.
+- Before Production hosted uploads are enabled, document and verify R2 object recovery/versioning and archive restoration. Document Worker bindings/configuration reconstruction and secure secret restoration separately; never put secret values in source control or this inventory.
+- Record recovery ownership, RPO, RTO, and the validation/cutover process.
+- Production hosted uploads and hosted-storage billing remain disabled; livestream checkout remains fail-closed; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset; YouTube publishing remains false in all environments.
+- Preserve verified archive copies until the owner decides long-term archive retention, retrieval, deletion, and user disclosure.
+- Overall backup/restore readiness is **in progress**, not complete. The historical tag-format failure on commit `f59d649` was fixed; subsequent scheduled backups have succeeded.
