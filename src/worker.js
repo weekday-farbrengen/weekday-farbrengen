@@ -351,8 +351,9 @@ export default {async scheduled(event,env,ctx){
  if(cron==="17 4 * * *"){
   jobs.push(['expired_record_cleanup',()=>purgeExpiredRecords(env)]);
   jobs.push(['expired_upload_reservation_cleanup',()=>purgeExpiredUploadReservations(env)]);
+  jobs.push(['scheduled_job_history_retention',()=>env.DB.prepare("DELETE FROM scheduled_job_runs WHERE created_at < datetime('now','-90 days')").run()]);
  }else{
-  jobs.push(['expired_record_cleanup',null],['expired_upload_reservation_cleanup',null]);
+  jobs.push(['expired_record_cleanup',null],['expired_upload_reservation_cleanup',null],['scheduled_job_history_retention',null]);
  }
  const task=(async()=>{
   let inserted=false;
