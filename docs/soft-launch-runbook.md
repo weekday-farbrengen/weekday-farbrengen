@@ -163,3 +163,33 @@ Before launch, update only account-setup and integration readiness; leave all li
 | Live signed-in regular-user security test | Pending — perform only after soft launch | |
 
 **Important:** CI passing proves the automated checks passed. A successful Worker deployment proves the deployment workflow completed. Neither proves the live user experience or third-party providers have passed the tests above.
+
+
+## 7. Current launch sequencing addendum — December 27, 2026
+
+This addendum supersedes conflicting pre-launch owner-setup wording in Sections 2 and 3 above. The owner has directed that all remaining owner participation happen **after** the soft launch. Do not ask for provider setup, logins, authorizations, decisions, or live tests before then.
+
+### Pre-soft-launch work we can complete without owner participation
+
+- Complete source-level review and focused code fixes; run automated CI, dependency/security checks, unit tests, schema/migration validation, and non-live configuration review.
+- Confirm production/staging isolation, release flags, migrations, and deployment workflow results.
+- Keep unverified customer-impacting operations fail-closed. A successful deploy is not proof of live provider acceptance.
+- Do not run live provider, payment, webhook, media, OAuth, email-delivery, browser/device, or integrated acceptance tests.
+
+### Current provider and release-gate status
+
+- Production Stripe livestream and hosted-storage resources/secrets are configured. Hosted storage has its Live product, $0.76 monthly Price per decimal 2 GB block, restricted Billing Portal configuration, dedicated endpoint, and separate webhook secret. Hosted uploads/billing and the dedicated webhook remain disabled pending post-launch acceptance.
+- Production Mux credentials/signing keys/webhook and RealtimeKit app/token/host preset are configured. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` until the post-launch RealtimeKit-to-Mux interoperability check passes; livestream checkout remains fail-closed.
+- Google OAuth client credentials and token-encryption key are configured. The official channel is not connected; publishing remains explicitly disabled in all environments. Channel authorization and permission review happen after soft launch.
+- Resend domain verification and final sender setup are intentionally last and happen after the other post-launch acceptance workstreams. Until then, use the durable in-app/admin inbox as the source of truth; do not claim email delivery is verified.
+- Production hosted uploads remain disabled. Do not enable billing, uploads, livestream charging/broadcast, or YouTube publishing merely because a page or provider resource exists.
+
+### Owner actions — post-soft-launch only
+
+1. Participate in the live acceptance matrix using controlled accounts and low-risk test data.
+2. Review the exact YouTube OAuth scopes, authorize the official channel, and prepare user-specific playlists; publishing stays disabled until publish/privacy/unpublish/retry acceptance passes.
+3. Complete Resend domain/sender verification **last**, then test actual delivery, failure/retry, and outbox behavior.
+4. Decide the long-term retention, retrieval, deletion, and user-facing disclosure for verified archive copies.
+5. Give explicit approval for any production release-gate changes only after the corresponding acceptance evidence is recorded.
+
+No owner action is a pre-launch task. The launch decision depends on our code/static readiness review, green automated checks, safe release gates, and absence of known critical source-level risks—not on completing live acceptance early.
