@@ -45,7 +45,12 @@ test("Staging Stripe credentials are rejected unless they are test-mode", () => 
   assert.match(workflow, /Staging Stripe secret must be a test-mode sk_test_ or rk_test_/);
 });
 
-test("Staging automatic deployment preserves dashboard-injected non-secret variables", () => {\n  assert.ok(packageJson.scripts["deploy:staging"].includes("--keep-vars"));\n  assert.match(workflow, /args=\\(\-\-env staging \-\-keep-vars/);\n});\n\ntest("Staging-only non-secret provider settings are passed as Worker variables", () => {
+test("Staging automatic deployment preserves dashboard-injected non-secret variables", () => {
+  assert.ok(packageJson.scripts["deploy:staging"].includes("--keep-vars"));
+  assert.match(workflow, /args=\(--env staging --keep-vars --secrets-file/);
+});
+
+test("Staging-only non-secret provider settings are passed as Worker variables", () => {
   for (const name of [
     "REALTIMEKIT_ACCOUNT_ID",
     "REALTIMEKIT_APP_ID",
