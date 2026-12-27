@@ -127,3 +127,11 @@ The 12 live acceptance workstreams remain pending unless their own evidence is r
 - Owner action remains: configure STAGING_TURNSTILE_SECRET in the GitHub Actions staging environment, then run the manual Staging deployment again. Do not use the Production Turnstile secret.
 - GOOGLE_MAPS_API_KEY was also not supplied in the prior run. Google is the preferred intersection provider, but the code has TomTom/HERE/OSM fallbacks; keep the missing Google key recorded as a configuration follow-up rather than treating the prior deploy as geocoder acceptance.
 - This workflow guard does not verify the existing deployed Worker secret. Until a new Staging deployment completes with the required Staging secret and a real submission passes Turnstile, Community & Circles live acceptance remains pending.
+
+
+## Community & Circles regression coverage update — 2026-12-27 02:26 UTC
+
+- PR #124 merged the creator join-request inbox isolation regression test: the matching circle-specific private token is required and the inbox query is scoped to pending requests for that circle.
+- PR #127 merged public-directory privacy coverage: the API query and response expose the approximate public location only, stripping internal location metadata and excluding private street address, host email, and creator-token fields.
+- The resulting required CI suite passed **463 tests with zero failures**; Workers build, CodeQL, JavaScript analysis, and livestream checks also passed for PR #127.
+- These are automated regression checks only. Real Staging submission, moderation, approval, creator management, join request and applicant-email acceptance remain pending. Do not mark Community & Circles accepted based on CI.
