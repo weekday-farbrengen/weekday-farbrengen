@@ -26,7 +26,7 @@
 | Admin & financial tools | Admin vs ordinary-user access, moderation permissions, durable inbox, actuals-only financial reconciliation | Pending |
 | YouTube publishing | OAuth, official channel, user-specific playlists, publish/privacy/unpublish/retry | Pending |
 | Email & abuse protection | Resend delivery, retries/outbox, preferences/unsubscribe, Turnstile, rate limits | Pending |
-| Operations/security/recovery | Backup/restore, migrations, cron, rollback, monitoring, account isolation, privacy, accessibility, supported devices | In progress — daily source/D1 backups pass; isolated D1 restore passed on 2026-12-20; fresh restore against 2026-12-26 snapshot and broader R2/configuration recovery remain outstanding |
+| Operations/security/recovery | Backup/restore, migrations, cron, rollback, monitoring, account isolation, privacy, accessibility, supported devices | In progress — enhanced remote D1 restore passed 2026-12-27 (52 tables, row-content SHA-256, 130 schema objects, temporary D1 cleanup); R2/configuration/secrets recovery and RPO/RTO remain open |
 
 ## B. Blockers deferred from pre-launch
 
@@ -134,3 +134,29 @@ The prior failure on commit `f59d649` was repaired; subsequent daily backup runs
 ## Current post-soft-launch status correction — 2026-12-27
 
 This addendum supersedes earlier pre-launch timing language and stale provider-setup rows above. The controlled soft launch has begun; live acceptance is now permitted. The fresh isolated remote D1 restore against `backup-20261226` passed in run `52041151269` (52 tables imported and all row counts matched; temporary database deleted). The recovery runbook is merged in the private backup repository. Remaining recovery gaps are R2 object backup/restore, row/schema equivalence assurance, Worker configuration reconstruction, secret recovery verification, and owner-approved recovery owner/RPO/RTO. Current-main Staging deployment and verification are the next operational milestone. Keep hosted uploads/billing, livestream checkout, external RTMP confirmation, and YouTube publishing gated until their respective acceptance and release approvals. Resend sender/domain verification and delivery testing remain last.
+
+
+## G. Post-soft-launch verification updates — 2026-12-27
+
+### Completed: enhanced D1 restore drill
+
+- Backup workflow run [#52042402719](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52042402719) passed after merging the reserved-metadata comparison fix.
+- Verified all 52 application tables by row count and row-content SHA-256; all 130 application-owned schema objects matched.
+- The temporary D1 database was deleted successfully. Production D1/Worker were not modified.
+- This closes the enhanced D1 row-content/schema-comparison gap for this restore drill, but does not close the broader recovery workstream.
+
+### Staging deployment findings
+
+- Staging-only workflow run [#52042159283](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52042159283) succeeded, including application verification, Staging D1 migrations, Worker/assets deployment, and secret-configuration step.
+- `TURNSTILE_SECRET` and `GOOGLE_MAPS_API_KEY` were not supplied by the workflow and were left unchanged; confirm whether each is intentionally absent or configure the correct Staging secret.
+- Wrangler warned that top-level values are not inherited into `env.staging.vars`: `REALTIMEKIT_ACCOUNT_ID`, `REALTIMEKIT_APP_ID`, `REALTIMEKIT_HOST_PRESET`, `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`, `STRIPE_HOSTED_STORAGE_PRICE_ID`, and `STRIPE_PUBLISHABLE_KEY`.
+- Do not reuse Production Stripe or RealtimeKit configuration in Staging. Populate only correct Staging-specific non-secret vars/secrets, with Stripe test-mode credentials where applicable. Keep YouTube publishing disabled and all Staging tests isolated from Production resources.
+- No live provider/device acceptance is implied by this successful deployment.
+
+### Remaining recovery acceptance
+
+- R2 media-object backup and restore test.
+- Worker configuration/binding reconstruction procedure.
+- Secret recovery/rotation procedure using secure vault/provider consoles.
+- Named recovery owner, RPO/RTO, escalation, validation, and cutover/rollback procedure.
+- Owner decision on long-term verified-archive retention.
