@@ -206,7 +206,7 @@ export function isValidLocalDateTime(dateStr,timeStr,tzid='America/New_York'){
   return false;
  }catch{return false}
 }
-async function validDate(dateStr,env,day,time,latitude,longitude,tzid='America/New_York'){
+export async function validDate(dateStr,env,day,time,latitude,longitude,tzid='America/New_York'){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)||!/^\d{2}:\d{2}$/.test(time||''))return false;
  if(!isValidLocalDateTime(dateStr,time,tzid))return false;
  const [y,m,d]=dateStr.split('-').map(Number),date=new Date(Date.UTC(y,m-1,d,12));
