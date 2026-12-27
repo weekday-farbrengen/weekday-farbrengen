@@ -43,21 +43,6 @@ async function receiveCspReport(req){
 
 const MAX_JSON_BODY_BYTES=64*1024;
 const body=async r=>{const contentType=String(r.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();if(contentType!=='application/json')throw Object.assign(new Error('JSON content type required'),{status:415});const declared=Number(r.headers.get('content-length')||0);if(declared>MAX_JSON_BODY_BYTES)throw Object.assign(new Error('Request body too large'),{status:413});if(!r.body)return {};const reader=r.body.getReader(),chunks=[];let total=0;try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_JSON_BODY_BYTES){await reader.cancel();throw Object.assign(new Error('Request body too large'),{status:413})}chunks.push(value)}}finally{reader.releaseLock()}const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}const raw=new TextDecoder().decode(bytes);if(!raw.trim())return {};try{return JSON.parse(raw)}catch{throw Object.assign(new Error('Invalid JSON'),{status:400})}};
-function streetPattern(value){
- const escaped=String(value||'').trim().replace(/([\\^$.*+?()[\]{}|])/g,'\\$1').replace(/\s+/g,'\\s+');
- const suffixes=[[/\bStreet$/i,'(?:Street|St)'],[/\bAvenue$/i,'(?:Avenue|Ave)'],[/\bBoulevard$/i,'(?:Boulevard|Blvd)'],[/\bRoad$/i,'(?:Road|Rd)'],[/\bDrive$/i,'(?:Drive|Dr)'],[/\bPlace$/i,'(?:Place|Pl)'],[/\bLane$/i,'(?:Lane|Ln)']];
- for(const [re,alt] of suffixes)if(re.test(escaped))return '^'+escaped.replace(re,alt)+'$';
- return '^'+escaped+'$';
-}
-function regionalOverpass(lat,lon){
- if(lat>=-5&&lat<=35&&lon>=-120&&lon<=-60)return 'https://ovp.dresel.systems/api-ca/interpreter';
- if(lat< -5&&lat>=-60&&lon>=-100&&lon<=-30)return 'https://ovp.dresel.systems/api-sa/interpreter';
- if(lat>=-40&&lat<=40&&lon>=-25&&lon<=55)return 'https://ovp.dresel.systems/api-af/interpreter';
- if(lat>=-50&&lat< -10&&lon>=110&&lon<=180)return 'https://ovp.dresel.systems/api-oc/interpreter';
- if(lat>=34&&lat<=85&&lon>=-25&&lon<45)return 'https://ovp.dresel.systems/api/interpreter';
- if(lat>=-15&&lat<=80&&lon>=45&&lon<=180)return 'https://ovp.dresel.systems/api-as/interpreter';
- return 'https://ovp.dresel.systems/api-na/interpreter';
-}
 async function providerJson(url,options={},timeoutMs=9000){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
  try{
@@ -73,101 +58,28 @@ function validPoint(lat,lon,anchorLat,anchorLon){
  const h=Math.sin(dLat/2)**2+Math.cos(rad(anchorLat))*Math.cos(rad(lat))*Math.sin(dLon/2)**2;
  return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h))<=100000;
 }
-async function googleIntersection(data,a,b,lat,lon,env){
- const key=String(env.GOOGLE_MAPS_API_KEY||'').trim();if(!key)return null;
+async function lookupIntersections(data,env){
+ const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
+ const lat=Number(data.latitude),lon=Number(data.longitude);
+ if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
+ const key=String(env.GOOGLE_MAPS_API_KEY||'').trim();
+ if(!key)throw new Error('Google Maps location verification is not configured for this environment. Please contact the site administrator.');
  const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
  const queries=[a+' & '+b,a+' and '+b,a+', '+b].map(q=>[q,context].filter(Boolean).join(', '));
  for(const query of [...new Set(queries)]){
   const url=new URL('https://maps.googleapis.com/maps/api/geocode/json');
   url.searchParams.set('address',query);
   url.searchParams.set('key',key);
-  // Bias results toward the selected area without excluding valid nearby matches.
   url.searchParams.set('bounds',(lat-.25)+','+(lon-.25)+'|'+(lat+.25)+','+(lon+.25));
   const {response,payload}=await providerJson(url.toString(),{headers:{'Accept':'application/json'}});
   if(!response.ok)throw new Error('Google Geocoding HTTP '+response.status);
-  if(payload.status==='REQUEST_DENIED')throw new Error('Google Geocoding request denied; check API enablement, key restrictions, and billing.');
-  if(payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Geocoding quota exceeded.');
-  if(payload.status!=='OK'&&payload.status!=='ZERO_RESULTS')throw new Error('Google Geocoding status '+String(payload.status||'unknown'));
+  if(payload.status==='REQUEST_DENIED')throw new Error('Google Maps Geocoding is unavailable. Check that the Geocoding API is enabled, billing is active, and the key permits this API.');
+  if(payload.status==='OVER_QUERY_LIMIT')throw new Error('Google Maps Geocoding quota exceeded. Please try again later.');
+  if(payload.status!=='OK'&&payload.status!=='ZERO_RESULTS')throw new Error('Google Maps Geocoding returned status '+String(payload.status||'unknown')+'.');
   const results=Array.isArray(payload.results)?payload.results:[];
   const match=results.find(x=>(x.types||[]).includes('intersection')&&validPoint(Number(x.geometry?.location?.lat),Number(x.geometry?.location?.lng),lat,lon));
   if(match)return [{lat:Number(match.geometry.location.lat),lon:Number(match.geometry.location.lng)}];
  }
- return null;
-}
-async function tomtomIntersection(data,a,b,lat,lon,env){
- const key=String(env.TOMTOM_API_KEY||'').trim();if(!key)return null;
- const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
- // TomTom accepts natural-language intersection queries. Try common conjunctions
- // because street naming and punctuation conventions vary between countries.
- const queries=[a+' & '+b,a+' and '+b,a+', '+b].map(q=>[q,context].filter(Boolean).join(', '));
- for(const query of [...new Set(queries)]){
-  const url=new URL('https://api.tomtom.com/maps/orbis/places/geocode');
-  url.searchParams.set('query',query);
-  url.searchParams.set('position',lon+','+lat);
-  url.searchParams.set('radiusInMeters','100000');
-  url.searchParams.set('types','intersection');
-  url.searchParams.set('maxResults','10');
-  const {response,payload}=await providerJson(url.toString(),{headers:{'TomTom-Api-Key':key,'TomTom-Api-Version':'2','Attributes':'results(title,position,type)','Accept':'application/json'}});
-  if(!response.ok)throw new Error('TomTom HTTP '+response.status);
-  const results=Array.isArray(payload.results)?payload.results:[];
-  const match=results.find(x=>x.type==='intersection'&&Array.isArray(x.position?.coordinates)&&validPoint(Number(x.position.coordinates[1]),Number(x.position.coordinates[0]),lat,lon));
-  if(match)return [{lat:Number(match.position.coordinates[1]),lon:Number(match.position.coordinates[0])}];
- }
- return null;
-}
-async function hereIntersection(data,a,b,lat,lon,env){
- const key=String(env.HERE_API_KEY||'').trim();if(!key)return null;
- const context=String(data.locationLabel||data.neighborhood||data.city||data.region||data.country||'').trim();
- const query=[a+' & '+b,context].filter(Boolean).join(', ');
- const url=new URL('https://geocode.search.hereapi.com/v1/geocode');
- url.searchParams.set('q',query);
- url.searchParams.set('at',lat+','+lon);
- url.searchParams.set('types','address');
- url.searchParams.set('limit','5');
- url.searchParams.set('apiKey',key);
- const {response,payload}=await providerJson(url.toString(),{headers:{'Accept':'application/json'}});
- if(!response.ok)throw new Error('HERE HTTP '+response.status);
- const results=Array.isArray(payload.items)?payload.items:[];
- const match=results.find(x=>x.resultType==='intersection'&&validPoint(Number(x.position?.lat),Number(x.position?.lng),lat,lon));
- if(!match)return null;
- return [{lat:Number(match.position.lat),lon:Number(match.position.lng)}];
-}
-async function lookupOverpass(data,a,b,lat,lon){
- const bbox=[lat-.02,lon-.025,lat+.02,lon+.025].join(',');
- const query='[out:json][timeout:8];way( '+bbox+' )["highway"]["name"~"^'+streetPattern(a)+'$",i]->.a;way( '+bbox+' )["highway"]["name"~"^'+streetPattern(b)+'$",i]->.b;node(w.a)(w.b);out body;';
- const endpoints=[...new Set([regionalOverpass(lat,lon),'https://overpass.private.coffee/api/interpreter','https://overpass-api.de/api/interpreter'])];
- let rateLimited=false,answered=false;
- for(const endpoint of endpoints){
-  try{
-   const {response,payload}=await providerJson(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'},body:'data='+encodeURIComponent(query)},11000);
-   if(response.status===429){rateLimited=true;continue}
-   if(!response.ok)continue;
-   answered=true;
-   const points=(payload.elements||[]).filter(x=>x.type==='node'&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)).map(x=>({lat:x.lat,lon:x.lon}));
-   if(points.length)return points;
-  }catch{}
- }
- if(answered)return [];
- if(rateLimited)throw new Error('The backup open map service is busy. Please try again in a moment.');
- throw new Error('All intersection lookup services are temporarily unavailable.');
-}
-async function lookupIntersections(data,env){
- const a=String(data.streetA||'').trim(),b=String(data.streetB||'').trim();
- const lat=Number(data.latitude),lon=Number(data.longitude);
- if(!a||!b||a.length>120||b.length>120||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw new Error('Please select two streets and a valid city or neighborhood.');
- const failures=[];
- for(const [name,lookup] of [
-  ['Google',()=>googleIntersection(data,a,b,lat,lon,env)],
-  ['TomTom',()=>tomtomIntersection(data,a,b,lat,lon,env)],
-  ['HERE',()=>hereIntersection(data,a,b,lat,lon,env)]
- ]){
-  try{const points=await lookup();if(points?.length)return points}
-  catch(error){failures.push(name+': '+String(error.message||error))}
- }
- // Public OSM instances are retained only as a best-effort last resort.
- try{const points=await lookupOverpass(data,a,b,lat,lon);if(points.length)return points}
- catch(error){failures.push('OSM: '+String(error.message||error))}
- if(failures.length)throw new Error('We could not verify this intersection right now. Please check the street names and try again shortly.');
  return [];
 }
 async function setting(env,key,fallback){const row=await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();return row?JSON.parse(row.value):fallback}
