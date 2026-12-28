@@ -402,3 +402,26 @@ This addendum supersedes conflicting earlier status statements in this inventory
 ### Remaining release boundary
 - Hosted uploads/storage billing, livestream checkout/broadcast, external RTMP confirmation, and YouTube publishing remain gated pending their own live acceptance evidence and explicit owner release approval.
 - Still outstanding: hosted-media upload/playback/quota/billing acceptance; Stripe test-mode webhook/payment/refund/cancel/retry checks; RealtimeKit-to-Mux RTMP and recording-import acceptance; Android/iOS/desktop checks; YouTube per-recording publish/privacy/retry acceptance; Resend sender verification and real delivery (last); archive-retention decision; Worker configuration/secrets recovery rehearsal and approved RPO/RTO.
+
+
+## 14. Current verified post-soft-launch state — December 28, 2026 (latest)
+
+This addendum supersedes conflicting status snapshots above. Historical records are retained for audit context; use this section and the progress tracker for the current state.
+
+### Hosted-storage lifecycle regression coverage
+- PR [#164](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/164) merged as `bf45f1065ad132298900aed4a90d1c3014a0a889` and Production deployment [#52306629673](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629673) succeeded.
+- Its Security checks [#52306629681](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629681) and CodeQL [#52306629763](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629763) passed; PR CodeQL [#52298777944](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52298777944), Security [#52298777947](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52298777947), and Livestream feature checks [#52298778202](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52298778202) also passed.
+- Five automated cases now cover matching checkout completion/consent linkage, mismatched-customer rejection, expired checkout/consent revocation, cancellation and 90-day archive grace, and subscription reactivation superseding archive work.
+- This is automated regression coverage only. It does not establish live Stripe checkout, invoice, portal, refund, retry, or archive acceptance. Production hosted uploads, billing, and the dedicated webhook remain disabled pending the relevant acceptance and explicit release approval.
+
+### Documentation reconciliation PR #165
+- PR [#165](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/165) merged as `349975f900977d9e61315d81ad60c287f58d4810`. It records PR #164's test evidence and deployment state in the progress tracker.
+- Its Production deployment [#52307260423](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52307260423) and Security checks [#52307260431](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52307260431) succeeded. Post-merge CodeQL [#52307260531](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52307260531) was still in progress at the time of this addendum. No application behavior, secrets, configuration, migrations, or feature gates changed.
+
+### Other confirmed current evidence
+- YouTube OAuth Production refresh and official channel identity were confirmed by the owner through the deployed read-only Test connection action. No videos or playlists changed. Publishing remains disabled.
+- The Production R2 backup/restore workflow successfully backed up and verified the owner's harmless source object `weekday-farbrengen-restore-test.txt` (137,468 bytes) in `weekday-farbrengen-media`, including the restore self-test. This verifies the source-object backup path for that fixture, not hosted recording upload/playback acceptance.
+- The approved R2 backup retention remains daily 30 days, weekly 12 months, monthly 5 years. Preserve the test object until cleanup is deliberately scheduled; do not delete customer media.
+- Google OAuth publishing status is In production / External; Data Access verification is not required according to the owner's Google Console. Branding/domain verification is deferred until after hard launch. Do not describe the OAuth app as Testing.
+- Production hosted uploads/storage billing, livestream checkout/broadcast, external RTMP confirmation, and YouTube publishing remain gated. Resend sender verification/delivery remains last. Archive retention decision, Worker configuration/secret recovery rehearsal, approved RPO/RTO, and post-full-production credential audit remain outstanding.
+- Staging deployment and end-to-end acceptance remain a separate workstream. Do not infer Staging readiness from Production deployment success. Staging Stripe checkout acceptance requires isolated Stripe test-mode credentials; never use Production Live credentials in Staging.
