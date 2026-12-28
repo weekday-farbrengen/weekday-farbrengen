@@ -105,6 +105,8 @@ async function startOAuth({ request, env, json }) {
 }
 
 async function completeOAuth({ request, env, fetchImpl = fetch }) {
+  let stage = "validating the authorization response";
+  try {
   const url = new URL(request.url);
   const state = url.searchParams.get("state") || "";
   const cookieState = readCookie(request, STATE_COOKIE);
@@ -114,6 +116,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
       status: 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "set-cookie": clearCookie }
     });
   }
+  stage = "checking the one-time authorization state";
   const stateHash = await hashOpaqueToken(state);
   const nowIso = new Date().toISOString();
   const stored = await env.DB.prepare(
@@ -137,6 +140,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     return response;
   }
   const redirectUri = new URL("/api/admin/youtube/oauth/callback", request.url).toString();
+  stage = "exchanging the Google authorization code";
   const tokenResponse = await fetchImpl("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -154,6 +158,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     response.headers.set("set-cookie", clearCookie);
     return response;
   }
+  stage = "verifying the YouTube channel with Google";
   const channelResponse = await fetchImpl("https://www.googleapis.com/youtube/v3/channels?part=id%2Csnippet&mine=true", {
     headers: { authorization: "Bearer " + tokens.access_token }
   });
@@ -164,6 +169,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     response.headers.set("set-cookie", clearCookie);
     return response;
   }
+  stage = "checking the existing channel connection";
   const existing = await env.DB.prepare("SELECT channel_id,refresh_token_ciphertext,refresh_token_iv FROM youtube_channel_connection WHERE id='primary'").first();
   if (existing && existing.channel_id !== channel.id) {
     const response = callbackPage("A different YouTube channel is already connected. The existing channel was left unchanged; contact the administrator before changing the official channel.");
@@ -184,9 +190,11 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     response.headers.set("set-cookie", clearCookie);
     return response;
   }
+  stage = "encrypting the YouTube credentials";
   const encryptedRefresh = await encryptSecret(refreshToken, env);
   const encryptedAccess = await encryptSecret(tokens.access_token, env);
   const expiresAt = new Date(Date.now() + Math.max(60, Number(tokens.expires_in || 3600)) * 1000).toISOString();
+  stage = "saving the encrypted channel connection";
   await env.DB.prepare(
     "INSERT INTO youtube_channel_connection(id,channel_id,channel_title,refresh_token_ciphertext,refresh_token_iv,access_token_ciphertext,access_token_iv,access_token_expires_at,connected_at,updated_at) " +
     "VALUES('primary',?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET channel_id=excluded.channel_id,channel_title=excluded.channel_title," +
@@ -198,6 +206,12 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
   const response = callbackPage("The official channel \"" + channel.snippet.title + "\" is now connected.", true);
   response.headers.set("set-cookie", clearCookie);
   return response;
+  } catch (error) {
+    console.error("YouTube OAuth callback failed while " + stage, { name: error?.name || "Error" });
+    const response = callbackPage("The connection could not be completed while " + stage + ". No publishing was enabled. Please share this message with the administrator.");
+    response.headers.set("set-cookie", clearCookie);
+    return response;
+  }
 }
 
 async function youtubeStatus({ env, json }) {
