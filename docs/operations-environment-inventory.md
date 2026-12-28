@@ -1,6 +1,6 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-24 (after PR #101 merge; Production deployment of the new main commit is not yet confirmed)  
+**Last reconciled:** 2026-12-28 (after PR #101 merge; Production deployment of the new main commit is not yet confirmed)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
 
@@ -450,3 +450,13 @@ This addendum supersedes conflicting status snapshots above. Historical records 
 - Private backup repository PR [#13](https://github.com/ysero28/weekday-farbrengen-backup/pull/13) now automatically triggers this remote restore workflow whenever `LATEST_BACKUP.txt` changes on `main` after a daily release. Manual dispatch remains available. The first automatic run on merge passed.
 - This closes the latest-snapshot remote D1 restore gap. Overall recovery readiness remains in progress because Worker configuration/bindings reconstruction, secure secret restoration, approved recovery owner/RPO/RTO, and a full hosted-media library/pointer-reconciliation drill remain open.
 - The separate R2 backup continues to verify the actual harmless 137,468-byte Production source fixture; this does not substitute for hosted recording upload/playback or full media-library restore acceptance.
+
+## 17. Current Staging deployment and acceptance boundary — December 28, 2026
+
+- The current-main manual Staging deployment [#52317800149](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52317800149) completed successfully on December 28, 2026. The isolated Staging application preflight, required Staging credential checks, secret/configuration preparation, remote D1 migration step, and Staging Worker/assets deployment all passed.
+- The workflow confirmed isolated Staging deployment only. The Staging Worker remains bound to the Staging D1 database and test R2 bucket; this deployment did not modify Production.
+- Staging Turnstile, Google Maps, admin, Mux, RealtimeKit, and YouTube credentials were supplied to the deployment. `YOUTUBE_PUBLISHING_ENABLED` remains `false`.
+- Staging Stripe test-mode publishable/secret keys and both billing webhook signing secrets were absent from this run. Hosted-storage price and portal configuration identifiers were supplied, but that is not sufficient for checkout/webhook acceptance. Add only Staging Stripe test-mode credentials before billing acceptance; never copy Production Live credentials into Staging.
+- No live feature acceptance is implied by a successful deployment. Community, calendar, map, content, notifications, media, livestream, billing, YouTube publishing, device, and signed-in security acceptance remain separately tracked. Do not open customer-facing gates on deployment evidence alone.
+- Production main commit at the time of this reconciliation is `5e9d4efbfc651cd8d1f9f012698ec608708de5b7`. Production deployment [#52309003375](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003375), Security [#52309003298](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003298), and CodeQL [#52309003320](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003320) all completed successfully.
+- Latest isolated remote D1 restore [#52308313280](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52308313280) remains passed for all 53 application tables and 133 application-owned schema objects. Full hosted-media library/pointer reconciliation, Worker reconstruction, secret recovery rehearsal, and approved RPO/RTO remain open.
