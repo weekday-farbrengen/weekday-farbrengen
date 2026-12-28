@@ -369,7 +369,7 @@ form.addEventListener("submit",async event=>{
    result.classList.add("error");
    saveDraftButton.classList.add("hidden");
   }
-  result.textContent=reviewLines.join("\\n");
+  result.textContent=reviewLines.join("\n");
  }catch(error){result.classList.add("error");result.textContent=error.message||"Could not validate setup."}
  finally{preflightButton.disabled=false}
 });
