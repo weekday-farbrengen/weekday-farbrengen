@@ -56,21 +56,6 @@ if(nigunSearch){
   tracks.push([title,'Nichoach · Volume '+volume,url,'nichoach niggun nigun chabad volume '+volume+' '+title]);
   nichoachCount++;
  }));
- const nichoachIndex=document.getElementById('nichoach-track-index-list');
- if(nichoachIndex){
-  nichoachVolumes.forEach(([volume,firstAid,titles])=>{
-   const group=document.createElement('section');group.className='nichoach-volume-list';
-   const heading=document.createElement('h4');heading.textContent='Volume '+volume;group.append(heading);
-   const list=document.createElement('ol');
-   titles.forEach((title,index)=>{
-    const aid=(volume===5&&index===14)?163817:firstAid+index;
-    const path=(volume===1&&index===0)?'library/article_cdo':'multimedia/music_cdo';
-    const url='https://www.chabad.org/'+path+'/aid/'+aid+'/jewish/'+nichoachSlug(title)+'.htm';
-    const li=document.createElement('li'),a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=title;li.append(a);list.append(li);
-   });
-   group.append(list);nichoachIndex.append(group);
-  });
- }
 
  const collectionResults=()=>cards.filter(card=>card.querySelector('.nigunim-links a')).map(card=>({title:card.querySelector('h3')?.textContent.trim()||'Collection',source:card.querySelector('.blog-meta')?.textContent.trim()||'Collection',url:card.querySelector('.nigunim-links a').href,terms:normalize(card.innerText+' '+card.dataset.search),kind:'collection'}));
  const render=()=>{

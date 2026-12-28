@@ -96,9 +96,10 @@ test('Nigunim page restores the Nichoach archive, volume index, and individual s
  assert.match(page,/Heichal Haneginah – Niggunei Chassidim/);
  assert.match(page,/id="nichoach-archive"/);
  assert.match(page,/Chabad.org Nichoach Chabad Melodies archive/);
- assert.match(page,/Browse all 172 Nichoach tracks by volume/);
+ assert.doesNotMatch(page,/nichoach-track-index|Browse all 172 Nichoach tracks by volume/);
  assert.match(script,/const nichoachVolumes=/);
  assert.match(script,/Nichoach · Volume/);
+ assert.match(script,/tracks\.push\(\[title,'Nichoach · Volume '\+volume,url/);
  assert.match(script,/Nigun Hisvaadus/);
  assert.doesNotMatch(page,/Lyrics collection coming soon/);
 });
