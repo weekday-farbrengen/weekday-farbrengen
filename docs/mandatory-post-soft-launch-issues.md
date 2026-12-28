@@ -224,7 +224,7 @@ PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The Staging workfl
 - Android/iOS Safari/desktop acceptance; Resend sender verification and real delivery/failure/retry (last); Worker configuration/secret recovery rehearsal; approved RPO/RTO; archive retention/retrieval/deletion decision.
 
 
-## F. Automated hosted-storage lifecycle coverage — December 28, 2026
+## J. Automated hosted-storage lifecycle coverage — December 28, 2026
 
 PR [#164](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/164) is merged and Production deployed. Its five automated webhook lifecycle cases cover checkout activation and consent linkage, customer mismatch rejection, expired checkout and consent revocation, cancellation starting the 90-day archive grace period, and subscription reactivation superseding pending archive work. PR CodeQL, Security, and Livestream checks passed; post-merge Production deployment, Security, and CodeQL passed for the PR #164 commit.
 
