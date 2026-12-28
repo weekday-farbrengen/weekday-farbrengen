@@ -203,3 +203,22 @@ This addendum supersedes earlier pre-launch timing language and stale provider-s
 ### Staging admin and Maps secret preflight — 2026-12-27
 
 PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The Staging workflow now requires the GitHub Actions `staging` environment to supply both `STAGING_ADMIN_TOKEN` and `STAGING_GOOGLE_MAPS_API_KEY` before remote D1 migrations or Worker deployment. The previous run #52102400425 omitted both. Owner action: ensure both Staging-only secrets are present in GitHub Actions, then rerun the Staging workflow. Do not use Production credentials. If the Google key was previously configured only in Cloudflare, copy the same Staging-specific key into the GitHub staging environment (not the Production key); the admin token must also be Staging-specific.
+
+
+## H. December 28, 2026 — verified progress and corrected status
+
+### Closed: YouTube saved-authorization health check
+- PR #161 merged as `90dceaf12924981edbf010d05371f73353e21e92`; Production deployment [#52288913279](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913279), Security [#52288913418](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913418), and CodeQL [#52288913341](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913341) passed.
+- Owner completed the read-only Test connection check. Google refreshed the saved authorization and verified the official channel identity **Weekday Farbrengen**; the UI confirmed no videos or playlists were changed.
+- The owner confirmed Google's OAuth publishing status is **In production**, External user type. Data Access verification is not required per the current Google Console. Branding verification remains deferred until after hard launch.
+- This closes only OAuth refresh/channel-identity health. Per-recording consent, admin review, test upload, playlist, privacy, and retry/recovery acceptance remain open. Publishing remains disabled.
+
+### Closed: actual Production R2 source-object backup and restore check
+- Backup workflow [#52232211701](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52232211701) found one real test object in `weekday-farbrengen-media`, backed up 137,468 bytes, verified the backup, and passed the restore self-test.
+- This supersedes earlier empty-source-bucket-only notes. It validates the backup/restore path for the safe text fixture, but does not replace a hosted recording upload/playback/archive acceptance test.
+
+### Still mandatory
+- Hosted-media upload/playback/quota/sharing/download and Stripe hosted-storage checkout, invoice, failure, cancellation, refund, and webhook retry/reconciliation.
+- RealtimeKit-to-Mux external RTMP interoperability, provider reconnect/shutdown, recording import, signed playback and device acceptance.
+- YouTube publish lifecycle acceptance (keep publishing disabled until separately accepted and explicitly approved).
+- Android/iOS Safari/desktop acceptance; Resend sender verification and real delivery/failure/retry (last); Worker configuration/secret recovery rehearsal; approved RPO/RTO; archive retention/retrieval/deletion decision.

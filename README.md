@@ -82,3 +82,8 @@ A successful CI run or Worker deployment is not proof that live provider integra
 The current [soft-launch runbook](docs/soft-launch-runbook.md) and [operations inventory](docs/operations-environment-inventory.md) supersede older pre-launch setup wording in this README. Production Stripe livestream/hosted-storage resources, Mux credentials/webhook, RealtimeKit app/token/preset, and YouTube OAuth client credentials are configured. No live acceptance has been performed.
 
 **No owner action is required before soft launch.** Owner login, YouTube channel authorization and scope review, archive-retention decision, and Resend domain/sender verification (last) all happen after soft launch. Until post-launch acceptance passes, keep hosted uploads/billing disabled, livestream checkout fail-closed, `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` unset, and YouTube publishing false in all environments. The durable in-app/admin inbox remains the notification source of truth until Resend is verified.
+
+
+## Soft-launch verification update — December 28, 2026
+
+The controlled soft launch is active. Live acceptance is permitted, but customer-impacting feature gates remain closed until each workstream passes its acceptance checks and the owner approves release. The official YouTube channel's saved OAuth authorization has passed a read-only refresh/channel-identity check; publishing remains disabled. The Production R2 backup/restore workflow has also passed against one actual harmless source-bucket test object. These checks do not constitute YouTube publishing or hosted-media product acceptance. See the current [post-soft-launch progress tracker](docs/post-soft-launch-progress.md) and [operations inventory](docs/operations-environment-inventory.md) for the remaining work.
