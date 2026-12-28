@@ -104,3 +104,15 @@ The full-scope soft launch is the next milestone once the remaining automated/st
 - Production hosted uploads/billing remain disabled, livestream checkout remains fail-closed, RealtimeKit external RTMP confirmation remains unset, and YouTube publishing remains disabled in all environments.
 - Daily Production source + D1 backup run [#52079100587](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52079100587) succeeded. Enhanced isolated D1 restore passed separately. Independent R2 media backup and restore remains unimplemented pending destination/cost/retention decisions.
 - Deployment and automated CI do not constitute live acceptance. All 12 workstreams still require evidence from the post-soft-launch acceptance matrix. Browser/device and provider acceptance cannot be completed by repository-only automation.
+
+
+## Verified state correction — December 28, 2026
+
+This addendum supersedes stale status statements in this document that say the official YouTube channel is not connected, that Production R2 has no source objects, or that remote deployment/migrations require separate owner authorization.
+
+- **YouTube OAuth:** Production connection health passed. The owner ran the read-only test and confirmed Google refreshed the saved authorization and verified the official **Weekday Farbrengen** channel. No videos or playlists were changed. This is not publishing acceptance; publishing remains disabled.
+- **Google OAuth Console:** the owner confirmed the app's publishing status is **In production** (External). Google says Data Access verification is not required for the current scopes. Branding verification is separate and deferred until after hard launch.
+- **R2 backup:** workflow [#52232211701](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52232211701) successfully backed up, verified, and restored the actual Production source-bucket test object (137,468 bytes). This supersedes the earlier empty-source-bucket note. It does not replace hosted recording upload/playback/archive acceptance.
+- **Deployments/migrations:** separate explicit authorization is no longer required for normal Production deployments, remote D1 migrations, or Staging deployments. Continue the existing deployment safeguards and environment separation.
+- **Feature releases:** hosted uploads/storage billing, livestream charging/broadcast, and YouTube publishing remain gated until their own live acceptance evidence is recorded and the owner explicitly approves the relevant release.
+- **Remaining acceptance:** community/calendar/map/privacy, hosted-media/Stripe, livestream/RTMP/Mux, YouTube publish lifecycle, supported-device checks, Resend delivery (last), Worker configuration/secret recovery, RPO/RTO, and archive-retention decision remain tracked in the post-soft-launch progress and mandatory-issues documents.
