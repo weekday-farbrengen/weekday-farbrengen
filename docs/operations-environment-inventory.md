@@ -433,3 +433,11 @@ This addendum supersedes conflicting status snapshots above. Historical records 
 - It found and backed up one object totaling 137,468 bytes in the Production source bucket, wrote a new snapshot, verified the snapshot, passed the restore self-test, and reported the snapshot as restore-tested. Five snapshots were retained; no expired snapshots or unreferenced blobs were removed.
 - This confirms the recurring backup path continued to include the real source-bucket fixture after the initial drill. It does not establish full hosted-recording upload/playback/archive acceptance, Worker configuration reconstruction, or secret restoration.
 - Keep the test object until cleanup is deliberately scheduled. Continue the approved daily 30-day / weekly 12-month / monthly 5-year retention policy.
+
+
+### Daily Production D1/source recovery snapshot — December 28, 2026
+
+- Private recovery workflow run [#52258237803](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52258237803) succeeded. It exported Production D1 and the source archive, validated the SQL export, restored the dump into local SQLite, and passed `PRAGMA integrity_check` with **53 application tables**.
+- The daily release `backup-20261228` was published, with 11 recovery releases retained and none removed. The 567,517-byte workflow artifact is retained for 30 days. The workflow also reported success to the Production D1 scheduled-job record.
+- The latest previously completed isolated remote-D1 restore comparison covered the earlier 52-table snapshot. A fresh remote isolated restore/equivalence drill against the new 53-table snapshot is still required before claiming that the newest snapshot has passed remote restore verification.
+- The D1/source backup bundle does not contain R2 media objects or Worker secret values. R2 backup is a separate workflow; Worker configuration/secrets recovery and approved RPO/RTO remain open.
