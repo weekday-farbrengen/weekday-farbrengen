@@ -1,0 +1,193 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { processHostedStorageStripeEvent } from "../src/media/subscription-webhook.js";
+
+const localId = "storage_local_123";
+const accountId = "account_123";
+const subscriptionId = "sub_12345678";
+const customerId = "cus_12345678";
+const sessionId = "cs_12345678";
+const consentId = "consent_123456";
+
+const subscription = {
+  id: localId,
+  account_id: accountId,
+  stripe_subscription_id: subscriptionId,
+  stripe_price_id: "price_12345678",
+  status: "checkout_pending",
+  last_payment_status: null,
+  last_payment_event_created: null,
+  pending_storage_blocks: null,
+  pending_effective_at: null,
+  grace_started_at: null,
+  grace_until: null
+};
+
+function fakeDb({ row = subscription, customer = { stripe_customer_id: customerId } } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        args: [],
+        bind(...args) { this.args = args; return this; },
+        async first() {
+          calls.push({ sql, args: this.args, method: "first" });
+          if (sql.includes("SELECT stripe_customer_id FROM media_storage_billing_customers")) return customer;
+          if (sql.includes("FROM media_storage_subscriptions WHERE id=?")) return row;
+          if (sql.includes("FROM media_storage_subscriptions WHERE stripe_subscription_id=?")) return row;
+          return null;
+        },
+        async run() {
+          calls.push({ sql, args: this.args, method: "run" });
+          return { meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+}
+
+test("checkout.session.completed activates only the matching account subscription and records consent linkage", async () => {
+  const DB = fakeDb();
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_checkout_completed_123",
+      type: "checkout.session.completed",
+      created: 1798462800,
+      data: { object: {
+        id: sessionId,
+        object: "checkout.session",
+        mode: "subscription",
+        payment_status: "paid",
+        subscription: subscriptionId,
+        customer: customerId,
+        metadata: {
+          hosted_storage_record_id: localId,
+          weekday_farbrengen_account_id: accountId,
+          consent_id: consentId
+        }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.subscriptionId, subscriptionId);
+  const activate = DB.calls.find(x => x.sql.includes("UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?"));
+  assert.ok(activate);
+  assert.deepEqual(activate.args.slice(0, 5), [subscriptionId, "active", "2026-12-28T12:00:00.000Z", localId, accountId]);
+  assert.equal(activate.args[5], sessionId);
+  const consent = DB.calls.find(x => x.sql.includes("UPDATE media_storage_billing_consents SET checkout_session_id"));
+  assert.ok(consent);
+  assert.deepEqual(consent.args, [sessionId, consentId, accountId, customerId]);
+});
+
+test("checkout.session.completed ignores a customer mismatch without activating an account subscription", async () => {
+  const DB = fakeDb({ customer: { stripe_customer_id: "cus_different123" } });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_checkout_mismatch_123",
+      type: "checkout.session.completed",
+      data: { object: {
+        id: sessionId,
+        mode: "subscription",
+        payment_status: "paid",
+        subscription: subscriptionId,
+        customer: customerId,
+        metadata: {
+          hosted_storage_record_id: localId,
+          weekday_farbrengen_account_id: accountId
+        }
+      } }
+    }
+  });
+  assert.equal(result.ignored, true);
+  assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_storage_subscriptions SET stripe_subscription_id=?")), false);
+});
+
+test("checkout.session.expired marks the pending subscription expired and revokes its consent", async () => {
+  const DB = fakeDb();
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_checkout_expired_123",
+      type: "checkout.session.expired",
+      data: { object: {
+        id: sessionId,
+        metadata: {
+          hosted_storage_record_id: localId,
+          weekday_farbrengen_account_id: accountId,
+          consent_id: consentId
+        }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.status, "incomplete_expired");
+  const expire = DB.calls.find(x => x.sql.includes("SET status='incomplete_expired'"));
+  assert.ok(expire);
+  assert.deepEqual(expire.args, ["2026-12-28T12:00:00.000Z", localId, sessionId]);
+  const revoke = DB.calls.find(x => x.sql.includes("UPDATE media_storage_billing_consents SET revoked_at"));
+  assert.ok(revoke);
+  assert.deepEqual(revoke.args, ["2026-12-28T12:00:00.000Z", consentId, accountId]);
+});
+
+test("customer.subscription.deleted starts the 90-day archive grace period", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "active", grace_started_at: null, grace_until: null } });
+  const canceledAt = 1798460000;
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_subscription_deleted_123",
+      type: "customer.subscription.deleted",
+      created: canceledAt,
+      data: { object: {
+        id: subscriptionId,
+        object: "subscription",
+        status: "canceled",
+        canceled_at: canceledAt,
+        ended_at: canceledAt,
+        metadata: { hosted_storage_record_id: localId }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.status, "canceled");
+  const cancel = DB.calls.find(x => x.sql.includes("SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status='canceled'"));
+  assert.ok(cancel);
+  const archive = DB.calls.find(x => x.sql.includes("INSERT OR IGNORE INTO media_archive_jobs"));
+  assert.ok(archive);
+  const expectedStart = new Date(canceledAt * 1000).toISOString();
+  const expectedEnd = new Date(canceledAt * 1000 + 90 * 24 * 60 * 60 * 1000).toISOString();
+  assert.equal(archive.args[3], expectedStart);
+  assert.equal(archive.args[4], expectedEnd);
+});
+
+test("customer.subscription.updated reactivates a subscription and supersedes pending archive work", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "past_due" } });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_subscription_updated_123",
+      type: "customer.subscription.updated",
+      data: { object: {
+        id: subscriptionId,
+        object: "subscription",
+        status: "active",
+        cancel_at_period_end: false,
+        metadata: { hosted_storage_record_id: localId }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.status, "active");
+  const update = DB.calls.find(x => x.sql.includes("SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?"));
+  assert.ok(update);
+  assert.equal(update.args[1], "active");
+  assert.ok(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")));
+});
