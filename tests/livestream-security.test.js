@@ -54,7 +54,7 @@ test("longer maximum requires its own acknowledgment and exact maximum charge co
   const maxDurationMs = 7 * 60 * 60 * 1000;
   const setup = validSetup({
     maxDurationMs,
-    acknowledgedAutomaticEnd: false,
+    acknowledgedAutomaticEnd: true,
     acknowledgedLongerDuration: true,
     maximumChargeCents: calculateMaximumLivestreamCharge(maxDurationMs)
   });
