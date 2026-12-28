@@ -170,7 +170,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     response.headers.set("set-cookie", clearCookie);
     return response;
   }
-  const grantedScopes = new Set(String(tokens.scope || "").split(/\\s+/).filter(Boolean));
+  const grantedScopes = new Set(String(tokens.scope || "").split(/\s+/).filter(Boolean));
   if (tokens.scope && YOUTUBE_SCOPES.some(scope => !grantedScopes.has(scope))) {
     const response = callbackPage("Google did not grant every required YouTube permission. No channel was connected.");
     response.headers.set("set-cookie", clearCookie);
