@@ -256,3 +256,24 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 - Private R2 backup repository PR #11 added a safe local restore drill and passed compile/unit tests. PR #12 makes the backup/restore workflow run automatically after changes to its implementation.
 - Live R2 backup + restore drill [#52232211701](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52232211701) succeeded. The Production source bucket still contained zero media objects; a temporary 72-byte fixture was written to the private backup bucket, restored locally, SHA-256 verified, metadata checked, and deleted. The latest empty snapshot also passed restore verification. This verifies the backup destination and restore mechanism, not recovery of an actual customer recording.
 - Production operations inventory now reflects these results. Hosted uploads, storage billing, livestream activation, and YouTube publishing remain gated pending their own acceptance checks and release decisions.
+
+
+## Verified acceptance progress — December 28, 2026
+
+### Completed
+- **YouTube OAuth connection health:** PR #161 merged and Production deployment [#52288913279](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913279) succeeded. Security [#52288913418](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913418) and CodeQL [#52288913341](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913341) passed. Owner ran the read-only connection test and confirmed: “Connection verified: Weekday Farbrengen. Google successfully refreshed the saved authorization. No videos or playlists were changed.” OAuth refresh and channel identity are verified; publishing lifecycle acceptance is still pending and publishing remains disabled.
+- **R2 actual source-object backup/restore:** The owner uploaded a harmless plain-text test object to the Production source bucket. Backup run [#52232211701](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52232211701) found one source object, backed up 137,468 bytes, verified it, and passed the restore self-test. This is actual source-object recovery evidence, not the earlier empty-bucket-only test.
+- **Production deployment:** current application main commit is `90dceaf12924981edbf010d05371f73353e21e92`; Production deployment and its Security/CodeQL workflows passed.
+
+### Still pending
+- YouTube per-recording authorization, admin approval, actual test upload, playlist creation, public-visibility confirmation, and retry/recovery. Keep `YOUTUBE_PUBLISHING_ENABLED=false`.
+- Hosted recording upload, resumable/cancel/retry, quota, download/playback, sharing/view count, storage checkout/invoice/failure/cancellation/refund and webhook reconciliation.
+- Livestream Stripe test-mode checkout/webhooks/refunds, RealtimeKit-to-Mux external RTMP interoperability, recording import, signed playback and provider shutdown/reconnect.
+- Android, iOS Safari, and desktop acceptance for recording and livestream.
+- Resend sender verification and real delivery/failure/retry testing (last).
+- Worker configuration/secret recovery rehearsal, approved RPO/RTO, and archive-retention decision.
+- Admin navigation phone review remains optional owner feedback, not a deployment blocker.
+
+### Corrections to stale historical notes
+- Google's OAuth publishing status was confirmed by the owner as **In production**, not Testing. The read-only Production refresh test passed. Branding verification is separate and deferred; do not apply the seven-day Testing refresh-token expiry assumption.
+- R2 backup has now successfully included and restored an actual source-bucket object. Do not continue describing the Production source bucket as empty or the real source-object recovery as unproven.
