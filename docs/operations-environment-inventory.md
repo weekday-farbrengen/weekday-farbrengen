@@ -328,3 +328,53 @@ This addendum supersedes older deployment and Staging-secret snapshots above.
 - Daily source + Production D1 backup run [#52079100587](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52079100587) succeeded. Enhanced isolated D1 restore run [#52042402719](https://github.com/weekday-farbrengen/weekday-farbrengen-backup/actions/runs/52042402719) verified all 52 tables by row-content SHA-256, all 130 application schema objects, and temporary database cleanup.
 - Neither backup pipeline covers R2 media objects or Worker secret values. Keep Production hosted uploads/billing disabled until independent R2 recovery is implemented and verified. Worker configuration/secrets recovery rehearsal and approved RPO/RTO/cutover procedures remain open.
 - Preserve verified archives until the owner decides long-term retention/retrieval/deletion policy. Defer API token/key cleanup until the site is fully in production.
+
+## 12. Current operational state reconciliation — December 28, 2026
+
+This section supersedes any older status statements above that conflict with the current verified state. Historical deployment identifiers and earlier setup notes are retained as history, not as the current state.
+
+### Production and admin portal
+- Production main commit: `bd2cfbe31946c9044c9c651f7b356539d0db6b3b` (PR #156).
+- Production deployment workflow run [#52228250266](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52228250266) completed successfully.
+- The redesigned admin navigation is deployed: Dashboard, Review queue, Circles, Inbox & support, Media & YouTube, Content, and Finance. Desktop uses a sticky side navigation; mobile navigation groups can expand/collapse.
+- Owner's quick mobile usability review is still pending. This is feedback, not a deployment blocker.
+- Soft launch is active. Live acceptance tests are now permitted, but customer-facing feature gates remain closed until each relevant acceptance check passes and the owner authorizes release.
+
+### D1 and source backups
+- Daily Production D1 export and source snapshot workflow run [#52079100587](https://github.com/weekday-farbrengen-backup/actions/runs/52079100587) succeeded.
+- The isolated D1 restore verification run [#52042402719](https://github.com/weekday-farbrengen-backup/actions/runs/52042402719) passed, including schema and row-content comparisons.
+- These backups do not include Worker secret values.
+
+### R2 media backups and restore readiness
+- Production source bucket: `weekday-farbrengen-media`.
+- Private backup bucket: `weekday-farbrengen-media-backups`.
+- The automated daily R2 backup workflow is configured and its latest verified run [#52190552549](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52190552549) succeeded. Its source bucket listing contained zero media objects, so that run did not demonstrate recovery of an actual recording.
+- A new restore-drill implementation is under review in [backup repository PR #11](https://github.com/ysero28/weekday-farbrengen-backup/pull/11). It adds a temporary destination-bucket write/read/local-restore self-test, SHA-256 checks on materialized files, metadata sidecars, and path-traversal protection. It does not write to or alter Production media.
+- Even after PR #11 merges and its self-test passes, a real source-object backup and recovery check remains outstanding until a safe test media object exists in the Production source bucket.
+- Approved retention remains daily 30 days, weekly 12 months, monthly 5 years.
+
+### YouTube
+- The official Production YouTube channel **Weekday Farbrengen** is connected through Google OAuth. The refresh token is encrypted in Production D1 using the configured encryption key.
+- Publishing remains disabled in Production, Staging, and Preview. No video has been uploaded or changed.
+- Owner-authorized per-recording consent, admin review, resumable upload, playlist creation, and retry flows are implemented in code. The end-to-end publish/privacy/unpublish/retry path has not been accepted.
+- Google OAuth consent app remains in Testing according to the latest setup record; refresh tokens in Testing expire after seven days. Moving the OAuth app to Production and completing Google's verification requirements remains an owner/provider task before unattended long-term publishing can be relied upon.
+- Do not rotate the token-encryption key without a planned migration of the encrypted refresh token.
+
+### Hosted recording, storage billing, livestream, and email
+- Hosted recording/storage and livestream code/provider integrations are present, but Production hosted uploads/storage billing and livestream checkout/broadcast remain gated off.
+- Real R2 upload/playback/restore, Stripe billing/webhook/refund, Mux/RealtimeKit interoperability, livestream RTMP, and mobile/desktop acceptance are still outstanding.
+- `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` must remain unset until the real RTMP interoperability test passes.
+- Resend sender/domain verification remains intentionally last; do not claim email delivery is verified before an actual delivery and failure/retry test.
+
+### Deferred operational cleanup
+- API-token/key/credential audit and revocation of obsolete or duplicate credentials remains a post-full-production cleanup item, not a launch blocker.
+- Long-term retention policy for verified archive copies still requires the owner's decision. Until then, preserve verified archive copies rather than silently deleting them.
+
+### Current owner-dependent items
+1. Review the redesigned admin navigation on a phone and report any confusing labels or sections.
+2. Provide or authorize a safe test media object so the actual Production R2 source-to-backup-to-restore path can be verified.
+3. Participate in the real hosted recording/storage, livestream/RTMP, and YouTube publish/privacy/retry acceptance checks when ready.
+4. Move the Google OAuth app out of Testing and complete Google's verification process before relying on long-lived unattended publishing.
+5. Complete Resend sender verification last and decide archive retention policy.
+
+**Release rule:** Successful code checks and deployment are not substitutes for the live acceptance evidence above. Keep every unaccepted customer-impacting feature fail-closed.
