@@ -47,13 +47,13 @@ $('#admin-logout').onclick=()=>{adminToken='';$('#admin-token').value='';$('#adm
 function organizeAdminNavigation(panel){
  const nav=panel.querySelector('.admin-portal-nav');if(!nav)return;
  const groups=[
-  {name:'Dashboard',items:['Overview','Scheduled jobs & backup history']},
+  {name:'Dashboard',items:['Overview','Admin overview','Scheduled jobs & backup history']},
   {name:'Review queue',items:['Pending circle submissions','Farbrengen change requests','Pending join requests','Blog articles awaiting review','Suggestions & Requests']},
   {name:'Circles',items:['Manage approved circles','Calendar restrictions']},
   {name:'Inbox & support',items:['Admin notifications','Contact & feedback inbox','Account issue requests']},
   {name:'Media & YouTube',items:['Livestream payment & reconciliation issues','Hosted media storage requests','YouTube publishing']},
   {name:'Content',items:['Content library']},
-  {name:'Finance',items:['Financial cost guard & monthly actuals','Issue refunds & review account refund history']}
+  {name:'Finance',items:['Financial cost guard','Refunds & account review']}
  ];
  const buttons=[...nav.querySelectorAll('[data-portal-target]')];
  const used=new Set();
