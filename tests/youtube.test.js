@@ -288,3 +288,35 @@ test("YouTube OAuth callback accepts the space-delimited scopes returned by Goog
   assert.match(callbackHtml, /Weekday Farbrengen/);
   assert.equal(fetchCount, 2);
 });
+
+
+test("YouTube OAuth callback returns a safe stage diagnostic when channel persistence fails", async () => {
+  const state = "e".repeat(64);
+  let lookupCount = 0;
+  const env = {
+    YOUTUBE_OAUTH_CLIENT_ID: "client-id",
+    YOUTUBE_OAUTH_CLIENT_SECRET: "client-secret",
+    YOUTUBE_TOKEN_ENCRYPTION_KEY: "c".repeat(64),
+    DB: {
+      prepare(sql) {
+        if (sql.includes("SELECT state_hash")) return { bind() { return { async first() { return { state_hash: "hash" }; } }; } };
+        if (sql.includes("DELETE FROM youtube_oauth_states")) return { bind() { return { async run() { return { meta: { changes: 1 } }; } }; } };
+        if (sql.includes("youtube_channel_connection")) return { async first() { lookupCount++; throw new Error("database unavailable"); } };
+        throw new Error("Unexpected SQL: " + sql);
+      }
+    }
+  };
+  const response = await handleYouTubeRoute({
+    request: request("/api/admin/youtube/oauth/callback?code=oauth-code&state=" + state, "GET",
+      { Cookie: "__Host-wf_youtube_oauth_state=" + state }),
+    env, json,
+    fetchImpl: async url => String(url).includes("oauth2.googleapis.com/token")
+      ? json({ access_token: "access-token", refresh_token: "refresh-token", expires_in: 3600,
+        scope: "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl" })
+      : json({ items: [{ id: "channel-1", snippet: { title: "Weekday Farbrengen" } }] })
+  });
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /checking the existing channel connection/i);
+  assert.match(response.headers.get("set-cookie") || "", /Max-Age=0/);
+  assert.equal(lookupCount, 1);
+});
