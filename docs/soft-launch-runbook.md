@@ -222,3 +222,15 @@ This section supersedes older status statements above where they conflict with t
 
 ### Deployment and authorization policy correction
 The owner revoked the previous requirement for separate explicit authorization before Production deployments, remote D1 migrations, and Staging deployments. These may proceed as normal implementation work without asking for separate approval, while retaining all other project guardrails. This does not authorize enabling customer-impacting feature gates: hosted uploads/billing, livestream charging/broadcast, and YouTube publishing remain closed until their own acceptance evidence and explicit release approval.
+
+## Staging deployment evidence — December 28, 2026
+
+The owner triggered the manual current-main Staging workflow. Run [#52317800149](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52317800149) completed successfully:
+
+- Application preflight and all required Staging-only credential checks passed.
+- Staging secret/configuration preparation passed, remote Staging D1 migration step passed, and the isolated Staging Worker/assets deployment succeeded.
+- Staging configuration included admin, Turnstile, Google Maps, Mux, RealtimeKit, and YouTube credentials. YouTube publishing remains disabled.
+- Staging Stripe test-mode publishable/secret keys and billing webhook signing secrets were absent. Billing acceptance remains blocked until Staging-only test credentials and webhook secrets are configured. Never use Production Live credentials in Staging.
+- This is a deployment/configuration milestone, not live feature acceptance. Continue the non-billing acceptance matrix using Staging-only data. Keep Production customer-impacting gates closed until their own acceptance evidence and explicit release approval.
+- Latest Production deployment [#52309003375](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003375), Security [#52309003298](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003298), and CodeQL [#52309003320](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003320) are all successful.
+- Latest isolated remote D1 restore [#52308313280](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52308313280) passed for 53 application tables and 133 application-owned schema objects. Full hosted-media library/pointer reconciliation, Worker reconstruction, secret recovery rehearsal, and owner-approved RPO/RTO remain open.
