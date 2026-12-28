@@ -277,3 +277,13 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 ### Corrections to stale historical notes
 - Google's OAuth publishing status was confirmed by the owner as **In production**, not Testing. The read-only Production refresh test passed. Branding verification is separate and deferred; do not apply the seven-day Testing refresh-token expiry assumption.
 - R2 backup has now successfully included and restored an actual source-bucket object. Do not continue describing the Production source bucket as empty or the real source-object recovery as unproven.
+
+
+## Hosted-storage lifecycle regression coverage — December 28, 2026
+
+- PR [#164](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/164), “Add hosted-storage subscription lifecycle event tests,” merged into `main` as `bf45f1065ad132298900aed4a90d1c3014a0a889`.
+- The PR adds five focused webhook lifecycle tests: matching checkout completion activates the account subscription and records consent linkage; customer mismatch is ignored; expired checkout expires the pending subscription and revokes consent; subscription deletion starts the 90-day archive grace period; subscription reactivation supersedes pending archive work.
+- PR CodeQL [#52298777944](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52298777944), Security checks [#52298777947](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52298777947), and Livestream feature checks [#52298778202](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52298778202) all completed successfully before merge.
+- The PR is test-only: it does not change runtime behavior, secrets, environment configuration, database migrations, or release gates. This improves automated coverage but does not constitute Stripe live acceptance.
+- Post-merge Production deployment [#52306629673](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629673), Security checks [#52306629681](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629681), and CodeQL [#52306629763](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629763) were triggered for the merge commit and were still in progress at the time of this update. Do not mark the merge commit deployed or its post-merge checks passed until those runs complete.
+- Hosted-storage checkout, recurring invoices, failed payment/action required, cancellation/90-day archive, customer portal, refunds, webhook retries, and reconciliation remain pending live acceptance. Production billing and uploads remain gated.
