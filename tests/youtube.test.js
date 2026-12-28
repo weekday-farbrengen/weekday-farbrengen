@@ -20,6 +20,94 @@ test("YouTube admin endpoints require the admin bearer authorization", async () 
   assert.equal(response.status, 401);
 });
 
+async function encryptedTestRefreshToken(secret, keyHex) {
+  const keyBytes = Uint8Array.from(keyHex.match(/.{2}/g), pair => parseInt(pair, 16));
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(secret));
+  const toBase64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  return { ciphertext: toBase64(encrypted), iv: toBase64(iv) };
+}
+
+function youtubeConnectionTestEnv(connection, encrypted, keyHex) {
+  const updates = [];
+  const env = {
+    YOUTUBE_OAUTH_CLIENT_ID: "client-id",
+    YOUTUBE_OAUTH_CLIENT_SECRET: "client-secret",
+    YOUTUBE_TOKEN_ENCRYPTION_KEY: keyHex,
+    DB: {
+      prepare(sql) {
+        return {
+          async first() {
+            if (sql.includes("SELECT channel_id,channel_title")) return connection;
+            if (sql.includes("refresh_token_ciphertext")) return {
+              refresh_token_ciphertext: encrypted.ciphertext, refresh_token_iv: encrypted.iv,
+              access_token_ciphertext: null, access_token_iv: null, access_token_expires_at: "1970-01-01T00:00:00.000Z"
+            };
+            return null;
+          },
+          bind(...args) {
+            return { async run() { updates.push({ sql, args }); return { meta: { changes: 1 } }; } };
+          }
+        };
+      }
+    }
+  };
+  return { env, updates };
+}
+
+test("admin can force-refresh the saved YouTube token and verify the official channel without publishing", async () => {
+  const keyHex = "f".repeat(64);
+  const encrypted = await encryptedTestRefreshToken("saved-refresh-token", keyHex);
+  const { env, updates } = youtubeConnectionTestEnv(
+    { channel_id: "UCofficial", channel_title: "Weekday Farbrengen" }, encrypted, keyHex
+  );
+  const calls = [];
+  const response = await handleYouTubeRoute({
+    request: request("/api/admin/youtube/test-connection", "POST", { authorization: "Bearer admin" }, {}),
+    env, json, admin: async () => true,
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url: String(url), authorization: options.headers?.authorization });
+      if (String(url).includes("oauth2.googleapis.com/token")) {
+        const body = new URLSearchParams(options.body);
+        assert.equal(body.get("grant_type"), "refresh_token");
+        assert.equal(body.get("refresh_token"), "saved-refresh-token");
+        return json({ access_token: "fresh-access-token", expires_in: 3600 });
+      }
+      assert.equal(options.headers?.authorization, "Bearer fresh-access-token");
+      return json({ items: [{ id: "UCofficial", snippet: { title: "Weekday Farbrengen" } }] });
+    }
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.channelTitle, "Weekday Farbrengen");
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => !/videos\?|playlists|playlistItems/.test(call.url)));
+  assert.equal(updates.length, 1);
+  assert.match(updates[0].sql, /access_token_ciphertext/);
+  assert.doesNotMatch(JSON.stringify(data), /access-token|refresh-token|UCofficial/);
+});
+
+test("YouTube connection check refuses a different channel and does not mutate channel content", async () => {
+  const keyHex = "e".repeat(64);
+  const encrypted = await encryptedTestRefreshToken("saved-refresh-token", keyHex);
+  const { env } = youtubeConnectionTestEnv(
+    { channel_id: "UCofficial", channel_title: "Weekday Farbrengen" }, encrypted, keyHex
+  );
+  const response = await handleYouTubeRoute({
+    request: request("/api/admin/youtube/test-connection", "POST", { authorization: "Bearer admin" }, {}),
+    env, json, admin: async () => true,
+    fetchImpl: async url => String(url).includes("oauth2.googleapis.com/token")
+      ? json({ access_token: "fresh-access-token", expires_in: 3600 })
+      : json({ items: [{ id: "UCanother", snippet: { title: "Different channel" } }] })
+  });
+  assert.equal(response.status, 409);
+  const data = await response.json();
+  assert.equal(data.code, "youtube_channel_mismatch");
+  assert.match(data.error, /No channel settings were changed/);
+});
+
 test("YouTube routing does not intercept unrelated admin endpoints", async () => {
   const result = await handleYouTubeRoute({
     request: request("/api/admin/overview"),
