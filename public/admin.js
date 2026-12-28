@@ -146,10 +146,10 @@ async function initSuggestionsManager(panel,headers){
 async function initYouTubeManager(panel,headers){
  const portal=panel.querySelector('.admin-portal');if(!portal)return;
  const section=document.createElement('section');section.className='admin-portal-section';section.dataset.portalSection='youtube';section.hidden=true;
- section.innerHTML='<h2>YouTube publishing</h2><p class="muted">Connect the official Weekday Farbrengen channel. Google will request video-upload and playlist-management access; YouTube&#39;s required playlist scope also permits viewing, editing, and permanently deleting YouTube videos, ratings, comments, and captions. Public recording submissions require admin review before any copy is uploaded.</p><div id="youtube-status" role="status" aria-live="polite"></div><div class="content-form-actions"><button type="button" id="youtube-connect">Connect official channel</button><button type="button" id="youtube-refresh">Refresh status &amp; queue</button></div><div id="youtube-queue"></div>';
+ section.innerHTML='<h2>YouTube publishing</h2><p class="muted">Connect the official Weekday Farbrengen channel. Google will request video-upload and playlist-management access; YouTube&#39;s required playlist scope also permits viewing, editing, and permanently deleting YouTube videos, ratings, comments, and captions. Public recording submissions require admin review before any copy is uploaded.</p><div id="youtube-status" role="status" aria-live="polite"></div><div class="content-form-actions"><button type="button" id="youtube-connect">Connect official channel</button><button type="button" id="youtube-test" disabled>Test connection</button><button type="button" id="youtube-refresh">Refresh status &amp; queue</button></div><div id="youtube-queue"></div>';
  portal.querySelector('.admin-portal-main').append(section);
  const nav=portal.querySelector('.admin-portal-nav'),button=document.createElement('button');button.type='button';button.className='admin-portal-tab';button.textContent='YouTube publishing';button.dataset.portalTarget='youtube';nav.append(button);
- const status=section.querySelector('#youtube-status'),queue=section.querySelector('#youtube-queue'),connect=section.querySelector('#youtube-connect');
+ const status=section.querySelector('#youtube-status'),queue=section.querySelector('#youtube-queue'),connect=section.querySelector('#youtube-connect'),testConnection=section.querySelector('#youtube-test');
  async function load(){
   status.textContent='Checking YouTube connection…';queue.textContent='Loading publication requests…';
   try{
@@ -157,6 +157,7 @@ async function initYouTubeManager(panel,headers){
    status.textContent=state.connected?'Connected to '+state.channel.title+' ('+state.channel.id+'). Publishing '+(state.enabled?'is enabled on this environment.':'is currently disabled by configuration.'):(state.configured?'Google OAuth is configured, but no channel is connected.':'Google OAuth secrets are not configured yet.');
    connect.disabled=!state.configured;
    connect.textContent=state.connected?'Reconnect official channel':'Connect official channel';
+   testConnection.disabled=!state.connected||!state.configured;
    const items=list.publications||[];
    queue.innerHTML=items.length?items.map(item=>'<article class="admin-row"><b>'+esc(item.title)+'</b><p>Account: '+esc(item.email_normalized)+' · Source: '+esc(item.display_name)+' · '+esc(item.content_type)+' · '+Number(item.size_bytes||0)+' bytes</p><p>Playlist: '+esc(item.playlist_title)+' · Status: '+esc(item.status)+' · Requested: '+esc(item.requested_at)+'</p><p>'+esc(item.description||'No description')+'</p>'+(item.status==='pending_review'?'<button type="button" data-youtube-approve="'+esc(item.id)+'" '+(!state.connected||!state.enabled?'disabled':'')+'>Approve &amp; upload</button> <button type="button" data-youtube-reject="'+esc(item.id)+'">Reject</button>':(item.youtube_video_id?'<p><a href="https://www.youtube.com/watch?v='+encodeURIComponent(item.youtube_video_id)+'" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>':'<p>Video ID: Not uploaded yet</p>')+(item.last_error_code?'<p>Last error: '+esc(item.last_error_code)+'</p>':'')+(item.status==='failed'?'<button type="button" data-youtube-retry="'+esc(item.id)+'">Retry after checking channel</button>':''))+'</article>').join(''):'<p class="library-empty">No YouTube publication requests.</p>';
    queue.querySelectorAll('[data-youtube-retry]').forEach(b=>b.addEventListener('click',async()=>{
@@ -184,7 +185,15 @@ async function initYouTubeManager(panel,headers){
   }catch(error){status.textContent='Could not start YouTube connection: '+error.message}
   finally{connect.disabled=false}
  });
- section.querySelector('#youtube-refresh').addEventListener('click',load);
+ testConnection.addEventListener('click',async()=>{
+   testConnection.disabled=true;status.textContent='Refreshing the saved Google authorization and checking the official channel…';
+   try{
+    const result=await api('/api/admin/youtube/test-connection',{method:'POST',headers,body:'{}'});
+    status.textContent='Connection verified: '+result.channelTitle+'. Google successfully refreshed the saved authorization. No videos or playlists were changed.';
+   }catch(error){status.textContent='Connection check failed: '+error.message+'. Publishing remains disabled.'}
+   finally{testConnection.disabled=false}
+  });
+  section.querySelector('#youtube-refresh').addEventListener('click',load);
  await load();
 }
 

@@ -224,6 +224,30 @@ async function youtubeStatus({ env, json }) {
     channel: row ? { id: row.channel_id, title: row.channel_title, connectedAt: row.connected_at } : null });
 }
 
+async function testYouTubeConnection({ env, json, fetchImpl = fetch }) {
+  const connection = await env.DB.prepare(
+    "SELECT channel_id,channel_title FROM youtube_channel_connection WHERE id='primary'"
+  ).first();
+  if (!connection) return json({ ok: false, error: "The official YouTube channel is not connected." }, 409);
+  try {
+    const accessToken = await getYouTubeAccessToken(env, true, fetchImpl);
+    const response = await fetchImpl("https://www.googleapis.com/youtube/v3/channels?part=id%2Csnippet&mine=true", {
+      headers: { authorization: "Bearer " + accessToken }
+    });
+    const data = await youtubeJson(response);
+    const channel = data.items?.[0];
+    if (!channel?.id) throw youtubeError("youtube_channel_unavailable", "Google did not return the connected channel.");
+    if (channel.id !== connection.channel_id) {
+      return json({ ok: false, code: "youtube_channel_mismatch",
+        error: "Google returned a different channel than the saved official channel. No channel settings were changed." }, 409);
+    }
+    return json({ ok: true, channelTitle: connection.channel_title, checkedAt: new Date().toISOString() });
+  } catch (error) {
+    return json({ ok: false, code: String(error?.code || "youtube_connection_check_failed").slice(0, 100),
+      error: "Google could not verify the saved YouTube connection. No videos or playlists were changed." }, 502);
+  }
+}
+
 async function requestPublication({ request, env, json, notifyAdmin = async () => {}, body }) {
   if (!featureEnabled(env)) return json({ error: "YouTube publishing is not enabled on this environment." }, 503);
   if (!await env.DB.prepare("SELECT id FROM youtube_channel_connection WHERE id='primary'").first()) {
@@ -388,7 +412,7 @@ async function youtubeJson(response) {
   return data;
 }
 
-async function getYouTubeAccessToken(env, forceRefresh = false) {
+async function getYouTubeAccessToken(env, forceRefresh = false, fetchImpl = fetch) {
   const connection = await env.DB.prepare(
     "SELECT refresh_token_ciphertext,refresh_token_iv,access_token_ciphertext,access_token_iv,access_token_expires_at " +
     "FROM youtube_channel_connection WHERE id='primary'"
@@ -401,7 +425,7 @@ async function getYouTubeAccessToken(env, forceRefresh = false) {
   const refreshToken = await decryptSecret(connection.refresh_token_ciphertext, connection.refresh_token_iv, env);
   let response;
   try {
-    response = await fetch("https://oauth2.googleapis.com/token", {
+    response = await fetchImpl("https://oauth2.googleapis.com/token", {
       method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -690,6 +714,9 @@ export async function handleYouTubeRoute(context) {
   }
   if (url.pathname === "/api/admin/youtube/oauth/start" && request.method === "POST") return startOAuth(context);
   if (url.pathname === "/api/admin/youtube/status" && request.method === "GET") return youtubeStatus(context);
+  if (url.pathname === "/api/admin/youtube/test-connection" && request.method === "POST") {
+    return testYouTubeConnection({ ...context, fetchImpl: context.fetchImpl || fetch });
+  }
   if (url.pathname === "/api/media/youtube/status" && request.method === "GET") {
     const connected = !!await env.DB.prepare("SELECT id FROM youtube_channel_connection WHERE id='primary'").first();
     return context.json({ enabled: featureEnabled(env) && connected });
