@@ -595,3 +595,46 @@ test("duplicate full-refund event cannot send a second refund email after refund
   assert.equal((await response.json()).processed, true);
   assert.equal(messages.length, 0);
 });
+
+
+test("Stripe Thin webhook retrieves the signed v1 event and related PaymentIntent before processing", async () => {
+  const { DB, batches } = setupDb();
+  const thinNotification = {
+    id: "evt_thin_123456789",
+    object: "v2.core.event",
+    type: "v1.payment_intent.succeeded",
+    created: Math.floor(nowMs / 1000) - 30,
+    related_object: { type: "payment_intent", id: intentId, url: "/v1/payment_intents/" + intentId },
+    data: {}
+  };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url: String(url), authorization: options?.headers?.authorization });
+    if (String(url).endsWith("/v2/core/events/" + thinNotification.id)) {
+      return Response.json({
+        id: thinNotification.id,
+        object: "v2.core.event",
+        type: thinNotification.type,
+        created: thinNotification.created,
+        livemode: false,
+        related_object: thinNotification.related_object
+      });
+    }
+    if (String(url).endsWith("/v1/payment_intents/" + intentId)) {
+      return Response.json(event().data.object);
+    }
+    throw new Error("Unexpected Stripe API request: " + url);
+  };
+  const response = await handleStripeWebhookRoute({
+    request: request(thinNotification),
+    env: { DB, STRIPE_WEBHOOK_SECRET: secret, STRIPE_SECRET_KEY: "sk_test_123456789" },
+    json, nowMs, fetchImpl
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.processed, true);
+  assert.equal(body.eventType, "payment_intent.succeeded");
+  assert.equal(batches.length, 1);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => call.authorization === "Bearer sk_test_123456789"));
+});
