@@ -303,3 +303,9 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 - Private R2 media backup run [#52259824525](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52259824525) succeeded after the initial source-object drill.
 - It backed up and verified one Production source-bucket object totaling 137,468 bytes, passed the restore self-test, and marked the snapshot restore-tested. Five snapshots were retained; no expired snapshots or unreferenced blobs were removed.
 - This confirms the scheduled backup continued to include the actual source fixture. It is not a full hosted-recording upload/playback/archive or Worker-secret recovery acceptance test.
+
+
+## Daily Production D1/source backup — December 28, 2026
+
+- Private recovery workflow [#52258237803](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52258237803) succeeded. The SQL export was restored locally and passed SQLite `PRAGMA integrity_check` with 53 application tables; the daily release `backup-20261228` was published and 11 releases retained.
+- This verifies the latest daily snapshot's export and local integrity. The latest isolated remote D1 restore comparison is still for the prior 52-table snapshot; rerun remote restore/equivalence against this new 53-table snapshot before claiming latest-snapshot remote restore verification.
