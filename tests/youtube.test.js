@@ -254,6 +254,7 @@ test("YouTube OAuth callback accepts the space-delimited scopes returned by Goog
     DB: {
       prepare(sql) {
         return {
+          async first() { return null; },
           bind(...args) {
             return {
               async first() {
