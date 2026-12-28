@@ -296,3 +296,10 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 - Documentation-only; no runtime code, configuration, secrets, migrations, or release gates changed.
 - PR #164 hosted-storage lifecycle tests are merged and Production deployed. Its five automated cases passed the PR's required CodeQL, Security, and Livestream checks. Live Stripe/storage acceptance remains pending.
 - Latest verified R2 source-object backup/restore and YouTube read-only OAuth connection evidence remain as recorded above. Hosted uploads/billing, livestream activation, and YouTube publishing remain gated.
+
+
+## Recurring R2 source-object backup — December 28, 2026
+
+- Private R2 media backup run [#52259824525](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52259824525) succeeded after the initial source-object drill.
+- It backed up and verified one Production source-bucket object totaling 137,468 bytes, passed the restore self-test, and marked the snapshot restore-tested. Five snapshots were retained; no expired snapshots or unreferenced blobs were removed.
+- This confirms the scheduled backup continued to include the actual source fixture. It is not a full hosted-recording upload/playback/archive or Worker-secret recovery acceptance test.
