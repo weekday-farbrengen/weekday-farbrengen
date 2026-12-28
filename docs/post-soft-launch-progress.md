@@ -287,3 +287,12 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 - The PR is test-only: it does not change runtime behavior, secrets, environment configuration, database migrations, or release gates. This improves automated coverage but does not constitute Stripe live acceptance.
 - Post-merge Production deployment [#52306629673](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629673), Security checks [#52306629681](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629681), and CodeQL [#52306629763](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52306629763) were triggered for the merge commit and were still in progress at the time of this update. Do not mark the merge commit deployed or its post-merge checks passed until those runs complete.
 - Hosted-storage checkout, recurring invoices, failed payment/action required, cancellation/90-day archive, customer portal, refunds, webhook retries, and reconciliation remain pending live acceptance. Production billing and uploads remain gated.
+
+
+## Documentation reconciliation PR #165 — December 28, 2026
+
+- PR [#165](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/165) merged as `349975f900977d9e61315d81ad60c287f58d4810`.
+- Production deployment [#52307260423](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52307260423) and Security checks [#52307260431](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52307260431) passed. Post-merge CodeQL [#52307260531](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52307260531) was in progress at the time of this record.
+- Documentation-only; no runtime code, configuration, secrets, migrations, or release gates changed.
+- PR #164 hosted-storage lifecycle tests are merged and Production deployed. Its five automated cases passed the PR's required CodeQL, Security, and Livestream checks. Live Stripe/storage acceptance remains pending.
+- Latest verified R2 source-object backup/restore and YouTube read-only OAuth connection evidence remain as recorded above. Hosted uploads/billing, livestream activation, and YouTube publishing remain gated.
