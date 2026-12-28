@@ -36,7 +36,9 @@ test("livestream review summarizes the selected setup and only mentions recordin
   assert.match(source, /const recordingLabels=\{none:/);
   assert.match(source, /if\(payload\.recordingChoice!=="none"\)\{[\s\S]*?Recording storage:[\s\S]*?completed recording will be checked against your storage allowance/);
   assert.match(source, /You can review this .*payload\.visibility==="private"\?/);
-  assert.match(source, /No payment will be taken at this stage\./);
+  assert.match(source, /These are estimates only\. No payment will be taken now\./);
+  assert.doesNotMatch(source, /No payment will be taken at this stage\./);
+  assert.doesNotMatch(source, /Saving a draft does not charge you/);
 });
 
 test("livestream setup cannot be saved as a draft until paid checkout is ready", () => {
