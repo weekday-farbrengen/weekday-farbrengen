@@ -425,3 +425,11 @@ This addendum supersedes conflicting status snapshots above. Historical records 
 - Google OAuth publishing status is In production / External; Data Access verification is not required according to the owner's Google Console. Branding/domain verification is deferred until after hard launch. Do not describe the OAuth app as Testing.
 - Production hosted uploads/storage billing, livestream checkout/broadcast, external RTMP confirmation, and YouTube publishing remain gated. Resend sender verification/delivery remains last. Archive retention decision, Worker configuration/secret recovery rehearsal, approved RPO/RTO, and post-full-production credential audit remain outstanding.
 - Staging deployment and end-to-end acceptance remain a separate workstream. Do not infer Staging readiness from Production deployment success. Staging Stripe checkout acceptance requires isolated Stripe test-mode credentials; never use Production Live credentials in Staging.
+
+
+## 15. Recurring R2 source-object backup verified — December 28, 2026
+
+- The scheduled/private R2 media backup run [#52259824525](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52259824525) completed successfully after the owner-provided Production source test object had been backed up once.
+- It found and backed up one object totaling 137,468 bytes in the Production source bucket, wrote a new snapshot, verified the snapshot, passed the restore self-test, and reported the snapshot as restore-tested. Five snapshots were retained; no expired snapshots or unreferenced blobs were removed.
+- This confirms the recurring backup path continued to include the real source-bucket fixture after the initial drill. It does not establish full hosted-recording upload/playback/archive acceptance, Worker configuration reconstruction, or secret restoration.
+- Keep the test object until cleanup is deliberately scheduled. Continue the approved daily 30-day / weekly 12-month / monthly 5-year retention policy.
