@@ -349,7 +349,7 @@ This section supersedes any older status statements above that conflict with the
 - Production source bucket: `weekday-farbrengen-media`.
 - Private backup bucket: `weekday-farbrengen-media-backups`.
 - The automated daily R2 backup workflow is configured and its latest verified run [#52190552549](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52190552549) succeeded. Its source bucket listing contained zero media objects, so that run did not demonstrate recovery of an actual recording.
-- A new restore-drill implementation is under review in [backup repository PR #11](https://github.com/ysero28/weekday-farbrengen-backup/pull/11). It adds a temporary destination-bucket write/read/local-restore self-test, SHA-256 checks on materialized files, metadata sidecars, and path-traversal protection. It does not write to or alter Production media.
+- The restore-drill implementation was merged in [backup repository PR #11](https://github.com/ysero28/weekday-farbrengen-backup/pull/11) at `3b8f6ebd48e78940857d0c4b1e71501a707910cd`. Its compile and unit-test workflow passed. The next scheduled R2 backup run will execute a temporary destination-bucket write/read/local-restore self-test, SHA-256 checks on materialized files, metadata sidecars, and path-traversal protection. The self-test deletes its own fixture and does not write to or alter Production media.
 - Even after PR #11 merges and its self-test passes, a real source-object backup and recovery check remains outstanding until a safe test media object exists in the Production source bucket.
 - Approved retention remains daily 30 days, weekly 12 months, monthly 5 years.
 
