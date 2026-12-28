@@ -35,9 +35,12 @@ function toBase64(bytes) {
   return btoa(binary);
 }
 
-async function encryptSecret(value, env) {
+async function encryptSecret(value, env, onStage = () => {}) {
+  onStage("validating the credential encryption key");
   const keyBytes = decodeEncryptionKey(env.YOUTUBE_TOKEN_ENCRYPTION_KEY);
+  onStage("importing the credential encryption key");
   const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
+  onStage("encrypting the credential value");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
   return { ciphertext: toBase64(ciphertext), iv: toBase64(iv) };
@@ -190,9 +193,9 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     response.headers.set("set-cookie", clearCookie);
     return response;
   }
-  stage = "encrypting the YouTube credentials";
-  const encryptedRefresh = await encryptSecret(refreshToken, env);
-  const encryptedAccess = await encryptSecret(tokens.access_token, env);
+  stage = "preparing to encrypt the YouTube refresh token";
+  const encryptedRefresh = await encryptSecret(refreshToken, env, detail => { stage = "refresh token: " + detail; });
+  const encryptedAccess = await encryptSecret(tokens.access_token, env, detail => { stage = "access token: " + detail; });
   const expiresAt = new Date(Date.now() + Math.max(60, Number(tokens.expires_in || 3600)) * 1000).toISOString();
   stage = "saving the encrypted channel connection";
   await env.DB.prepare(
