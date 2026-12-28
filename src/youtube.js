@@ -105,12 +105,12 @@ async function startOAuth({ request, env, json }) {
 }
 
 async function completeOAuth({ request, env, fetchImpl = fetch }) {
+  const clearCookie = STATE_COOKIE + "=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax";
   let stage = "validating the authorization response";
   try {
   const url = new URL(request.url);
   const state = url.searchParams.get("state") || "";
   const cookieState = readCookie(request, STATE_COOKIE);
-  const clearCookie = STATE_COOKIE + "=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax";
   if (!state || !cookieState || state !== cookieState || !/^[a-f0-9]{64}$/i.test(state)) {
     return new Response(callbackPage("The one-time authorization check failed. Start the connection again." ).body, {
       status: 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "set-cookie": clearCookie }
