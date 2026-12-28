@@ -378,3 +378,27 @@ This section supersedes any older status statements above that conflict with the
 5. Complete Resend sender verification last and decide archive retention policy.
 
 **Release rule:** Successful code checks and deployment are not substitutes for the live acceptance evidence above. Keep every unaccepted customer-impacting feature fail-closed.
+
+
+## 13. Verified post-soft-launch evidence — December 28, 2026
+
+This addendum supersedes conflicting earlier status statements in this inventory, including the December 27 OAuth Testing assumption and the earlier empty-source-bucket R2 restore status.
+
+### Production deployment and YouTube connection
+- PR #161, “Add a safe YouTube connection health check,” merged as `90dceaf12924981edbf010d05371f73353e21e92`.
+- Production deployment run [#52288913279](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913279), Security checks [#52288913418](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913418), and CodeQL [#52288913341](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52288913341) all completed successfully.
+- The owner ran the deployed **Test connection** control. Result: “Connection verified: Weekday Farbrengen. Google successfully refreshed the saved authorization. No videos or playlists were changed.”
+- This proves the saved Production refresh authorization is usable and the connected channel identity matches the official Weekday Farbrengen channel. The owner separately confirmed Google's OAuth publishing status is **In production** (user type External); Google's Data Access page says verification is not required for the requested scopes. The branding page still says branding is not being shown; branding/domain verification is deferred until after hard launch.
+- The earlier statement that the OAuth app remains in Testing is stale and incorrect; do not use the seven-day Testing-token expiry assumption for this app.
+- YouTube publishing remains explicitly disabled in Production, Staging, and Preview. No video or playlist was created, uploaded, edited, or deleted. The publishing lifecycle (per-recording consent, admin review, upload, playlist, privacy, retry/recovery) still needs separate acceptance before any release-gate change.
+- Do not rotate `YOUTUBE_TOKEN_ENCRYPTION_KEY` without a planned migration of the encrypted Production refresh token.
+
+### Actual Production R2 source-object recovery
+- The owner placed a harmless plain-text test object, `weekday-farbrengen-restore-test.txt`, at the root of the Production source bucket `weekday-farbrengen-media`.
+- Backup workflow run [#52232211701](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52232211701) completed successfully against the actual source object: it found one object, backed up 137,468 bytes, verified the backup, and passed the restore self-test.
+- This closes the previous gap that only an empty source bucket had been backed up. It verifies the source-object backup and restore path for this test object; it is not yet a full production recording upload/playback/archive acceptance test.
+- Keep the test object until cleanup is intentionally scheduled. Do not remove customer media. The approved backup retention remains daily 30 days, weekly 12 months, and monthly 5 years.
+
+### Remaining release boundary
+- Hosted uploads/storage billing, livestream checkout/broadcast, external RTMP confirmation, and YouTube publishing remain gated pending their own live acceptance evidence and explicit owner release approval.
+- Still outstanding: hosted-media upload/playback/quota/billing acceptance; Stripe test-mode webhook/payment/refund/cancel/retry checks; RealtimeKit-to-Mux RTMP and recording-import acceptance; Android/iOS/desktop checks; YouTube per-recording publish/privacy/retry acceptance; Resend sender verification and real delivery (last); archive-retention decision; Worker configuration/secrets recovery rehearsal and approved RPO/RTO.
