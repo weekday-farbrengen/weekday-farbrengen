@@ -283,7 +283,8 @@ test("YouTube OAuth callback accepts the space-delimited scopes returned by Goog
     }),
     env, json, fetchImpl
   });
-  assert.equal(response.status, 200);
-  assert.match(await response.text(), /Weekday Farbrengen/);
+  const callbackHtml = await response.text();
+  assert.equal(response.status, 200, callbackHtml);
+  assert.match(callbackHtml, /Weekday Farbrengen/);
   assert.equal(fetchCount, 2);
 });
