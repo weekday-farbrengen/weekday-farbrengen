@@ -26,7 +26,7 @@
 | Admin & financial tools | Admin vs ordinary-user access, moderation permissions, durable inbox, actuals-only financial reconciliation | Pending |
 | YouTube publishing | OAuth, official channel, user-specific playlists, publish/privacy/unpublish/retry | Pending |
 | Email & abuse protection | Resend delivery, retries/outbox, preferences/unsubscribe, Turnstile, rate limits | Pending |
-| Operations/security/recovery | Backup/restore, migrations, cron, rollback, monitoring, account isolation, privacy, accessibility, supported devices | In progress — enhanced remote D1 restore passed 2026-12-27 (52 tables, row-content SHA-256, 130 schema objects, temporary D1 cleanup); R2/configuration/secrets recovery and RPO/RTO remain open |
+| Operations/security/recovery | Backup/restore, migrations, cron, rollback, monitoring, account isolation, privacy, accessibility, supported devices | In progress — latest remote D1 restore passed 2026-12-28 (53 tables and 133 schema objects matched by row-content SHA-256; temporary D1 cleanup passed); R2 source-fixture backup/restore passed, while full hosted-media pointer reconciliation, Worker configuration/secrets recovery, and approved RPO/RTO remain open |
 
 ## B. Blockers deferred from pre-launch
 
@@ -229,3 +229,10 @@ PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The Staging workfl
 PR [#164](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/164) is merged and Production deployed. Its five automated webhook lifecycle cases cover checkout activation and consent linkage, customer mismatch rejection, expired checkout and consent revocation, cancellation starting the 90-day archive grace period, and subscription reactivation superseding pending archive work. PR CodeQL, Security, and Livestream checks passed; post-merge Production deployment, Security, and CodeQL passed for the PR #164 commit.
 
 **Acceptance status remains Pending.** These unit/regression cases do not replace live Staging Stripe test-mode checkout, invoice paid/failed/action-required, duplicate/out-of-order/retry webhook, Billing Portal, refund, cancellation/resubscription, quota, or archive-copy/checksum/restore tests. Keep Production hosted uploads, billing, and the dedicated webhook disabled until the full relevant acceptance evidence passes and the owner explicitly approves release.
+
+
+## K. Latest full remote D1 recovery verification — December 28, 2026
+
+- The latest daily Production D1/source snapshot `backup-20261228` passed the automatic isolated remote restore [#52308313280](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52308313280): all 53 application tables matched by row count and row-content SHA-256, all 133 application-owned schema objects matched, and the temporary D1 was deleted. Production was not modified.
+- The private recovery workflow now runs this comparison automatically whenever `LATEST_BACKUP.txt` changes after a new daily backup. Manual dispatch remains available.
+- Operations/security/recovery remains **In progress**, not complete: Worker configuration/bindings reconstruction, secure secret restoration, approved RPO/RTO and recovery ownership, and full hosted-media library/pointer-reconciliation acceptance remain outstanding.

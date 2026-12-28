@@ -309,3 +309,10 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 
 - Private recovery workflow [#52258237803](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52258237803) succeeded. The SQL export was restored locally and passed SQLite `PRAGMA integrity_check` with 53 application tables; the daily release `backup-20261228` was published and 11 releases retained.
 - This verifies the latest daily snapshot's export and local integrity. The latest isolated remote D1 restore comparison is still for the prior 52-table snapshot; rerun remote restore/equivalence against this new 53-table snapshot before claiming latest-snapshot remote restore verification.
+
+
+## Latest full remote D1 restore and automation — December 28, 2026
+
+- Automatic isolated restore run [#52308313280](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52308313280) passed against the latest `backup-20261228` release: all 53 application tables matched by row count and row-content SHA-256, all 133 application-owned schema objects matched, and temporary D1 cleanup succeeded. Production D1/Worker were not modified.
+- Private backup repository PR [#13](https://github.com/ysero28/weekday-farbrengen-backup/pull/13) makes the restore test run whenever `LATEST_BACKUP.txt` changes after a new daily release; manual dispatch remains available.
+- Latest-snapshot remote D1 restore is now verified. Worker reconstruction, secure secret recovery, RPO/RTO/ownership, and full hosted-media library/pointer reconciliation remain open.
