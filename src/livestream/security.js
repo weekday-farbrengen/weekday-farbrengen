@@ -79,11 +79,11 @@ export function validateLivestreamSetup(input, { nowMs = Date.now() } = {}) {
   const duration = validateLivestreamMaximumDuration(maxDurationMs);
   if (!duration.valid) return duration;
 
+  if (input.acknowledgedAutomaticEnd !== true) {
+    return { valid: false, error: "Confirm that the livestream will automatically end when the selected maximum duration is reached." };
+  }
   if (maxDurationMs > DEFAULT_LIVESTREAM_MAX_DURATION_MS && input.acknowledgedLongerDuration !== true) {
     return { valid: false, error: "Confirm that you understand the longer maximum broadcast duration." };
-  }
-  if (maxDurationMs === DEFAULT_LIVESTREAM_MAX_DURATION_MS && input.acknowledgedAutomaticEnd !== true) {
-    return { valid: false, error: "Confirm that the livestream will automatically end after six hours." };
   }
 
   if (input.authorizeFinalCharge !== true) {

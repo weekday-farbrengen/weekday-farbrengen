@@ -34,11 +34,7 @@ function updateScheduleLimits(){
 function invalidatePreflight(){lastValidatedPayload=null;draftIdempotencyKey=null;saveDraftButton.classList.add("hidden")}
 function updateDuration(){
  const ms=hoursToMs(duration.value),valid=ms!==null;
- const six=valid&&ms===6*60*60*1000;
- $("six-hour-ack").classList.toggle("hidden",!six);
- $("longer-ack").classList.toggle("hidden",!valid||six);
- $("ack-six").required=six;
- $("ack-longer").required=valid&&!six;
+ $("ack-automatic-end").required=valid;
  $("maximum-charge").textContent=valid?"Maximum authorized charge: "+money(chargeCents(ms)):"Enter a duration in half-hour increments.";
 }
 function updateVisibility(){const isPublic=visibility.value==="public";circleField.classList.toggle("hidden",!isPublic);circle.required=isPublic}
@@ -310,7 +306,7 @@ async function init(){
 }
 visibility.addEventListener("change",()=>{updateVisibility();invalidatePreflight()});
 duration.addEventListener("input",()=>{updateDuration();invalidatePreflight()});
-for(const id of ["circle","recording","ack-six","ack-longer","authorize-charge","scheduled-start"]){
+for(const id of ["circle","recording","ack-automatic-end","authorize-charge","scheduled-start"]){
  $(id).addEventListener("change",invalidatePreflight);
 }
 form.addEventListener("submit",async event=>{
@@ -320,7 +316,7 @@ form.addEventListener("submit",async event=>{
   if(!circlesLoaded&&visibility.value==="public")await loadCircles();
   const maxDurationMs=hoursToMs(duration.value);
   if(maxDurationMs===null)throw new Error("Enter a maximum duration in 30-minute increments.");
-  const isSix=maxDurationMs===6*60*60*1000;
+  const acknowledgedEnd=$("ack-automatic-end").checked;
   const scheduledInput=$("scheduled-start").value;
   const payload={
    visibility:visibility.value,
@@ -328,8 +324,8 @@ form.addEventListener("submit",async event=>{
    circleId:visibility.value==="public"?circle.value:null,
    recordingChoice:$("recording").value,
    maxDurationMs,
-   acknowledgedAutomaticEnd:isSix&&$("ack-six").checked,
-   acknowledgedLongerDuration:!isSix&&$("ack-longer").checked,
+   acknowledgedAutomaticEnd:acknowledgedEnd,
+   acknowledgedLongerDuration:maxDurationMs>6*60*60*1000&&acknowledgedEnd,
    authorizeFinalCharge:$("authorize-charge").checked,
    maximumChargeCents:chargeCents(maxDurationMs)
   };
