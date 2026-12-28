@@ -90,12 +90,15 @@ test('admin Hachlota editor exposes all four factor scores',()=>{
 });
 
 
-test('Nigunim page excludes the Nichoach collection and unfinished lyrics placeholder',()=>{
+test('Nigunim page restores the Nichoach archive, volume index, and individual search results without unfinished lyrics placeholder',()=>{
  const page=readFileSync(new URL('../public/nigunim.html',import.meta.url),'utf8');
  const script=readFileSync(new URL('../public/nigunim.js',import.meta.url),'utf8');
  assert.match(page,/Heichal Haneginah – Niggunei Chassidim/);
- assert.match(page,/Background and sources/);
- assert.doesNotMatch(page,/Nichoach|172 recordings|Lyrics collection coming soon/);
- assert.doesNotMatch(script,/nichoachVolumes|Nichoach · Volume/);
+ assert.match(page,/id="nichoach-archive"/);
+ assert.match(page,/Chabad.org Nichoach Chabad Melodies archive/);
+ assert.match(page,/Browse all 172 Nichoach tracks by volume/);
+ assert.match(script,/const nichoachVolumes=/);
+ assert.match(script,/Nichoach · Volume/);
  assert.match(script,/Nigun Hisvaadus/);
+ assert.doesNotMatch(page,/Lyrics collection coming soon/);
 });
