@@ -248,3 +248,11 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 - Post-merge Cloudflare Workers Builds passed for both Production (build `a18ded55-8805-42f1-a45d-354eb511db0a`) and Staging (build `98fc1209-9a58-4ac1-ac25-2838a034dc8a`).
 - GitHub Production deployment run [#52108228198](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52108228198) completed successfully. Security checks [#52108228200](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52108228200) and CodeQL [#52108228327](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52108228327) also passed.
 - This verifies the merged code and deployment pipelines only. It does not establish live Staging browser/provider acceptance, nor does it supply the missing Staging Stripe test credentials/publishable key. All customer-facing release gates remain unchanged.
+
+## Operational progress update — 2026-12-28
+
+- PR #156 redesigned the admin navigation for desktop and mobile; Production deployment [#52228250266](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52228250266) succeeded. The owner’s quick phone review remains pending.
+- PR #150 recorded the Staging variable-preservation deployment history; PR #157 reconciled the operations inventory with the current Production and provider state.
+- Private R2 backup repository PR #11 added a safe local restore drill and passed compile/unit tests. PR #12 makes the backup/restore workflow run automatically after changes to its implementation.
+- Live R2 backup + restore drill [#52232211701](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52232211701) succeeded. The Production source bucket still contained zero media objects; a temporary 72-byte fixture was written to the private backup bucket, restored locally, SHA-256 verified, metadata checked, and deleted. The latest empty snapshot also passed restore verification. This verifies the backup destination and restore mechanism, not recovery of an actual customer recording.
+- Production operations inventory now reflects these results. Hosted uploads, storage billing, livestream activation, and YouTube publishing remain gated pending their own acceptance checks and release decisions.
