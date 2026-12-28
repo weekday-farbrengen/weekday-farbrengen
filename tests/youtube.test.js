@@ -239,3 +239,52 @@ test("Worker routes YouTube publishing and schedules the resumable worker", asyn
   assert.match(worker, /processYouTubePublications/);
   assert.match(worker, /processYouTubePublications\(env\)/);
 });
+
+
+test("YouTube OAuth callback accepts the space-delimited scopes returned by Google", async () => {
+  const state = "a".repeat(64);
+  const scopes = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.force-ssl"
+  ];
+  const env = {
+    YOUTUBE_OAUTH_CLIENT_ID: "client-id",
+    YOUTUBE_OAUTH_CLIENT_SECRET: "client-secret",
+    YOUTUBE_TOKEN_ENCRYPTION_KEY: "b".repeat(64),
+    DB: {
+      prepare(sql) {
+        return {
+          async first() { return null; },
+          bind(...args) {
+            return {
+              async first() {
+                if (sql.includes("youtube_oauth_states")) return { state_hash: args[0] };
+                if (sql.includes("youtube_channel_connection")) return null;
+                return null;
+              },
+              async run() { return { meta: { changes: 1 } }; }
+            };
+          }
+        };
+      }
+    }
+  };
+  let fetchCount = 0;
+  const fetchImpl = async url => {
+    fetchCount++;
+    if (String(url).includes("oauth2.googleapis.com/token")) {
+      return json({ access_token: "access-token", refresh_token: "refresh-token", expires_in: 3600, scope: scopes.join(" ") });
+    }
+    return json({ items: [{ id: "UCofficial", snippet: { title: "Weekday Farbrengen" } }] });
+  };
+  const response = await handleYouTubeRoute({
+    request: request("/api/admin/youtube/oauth/callback?code=auth-code&state=" + state, "GET", {
+      Cookie: "__Host-wf_youtube_oauth_state=" + state
+    }),
+    env, json, fetchImpl
+  });
+  const callbackHtml = await response.text();
+  assert.equal(response.status, 200, callbackHtml);
+  assert.match(callbackHtml, /Weekday Farbrengen/);
+  assert.equal(fetchCount, 2);
+});

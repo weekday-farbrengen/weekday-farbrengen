@@ -170,7 +170,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     response.headers.set("set-cookie", clearCookie);
     return response;
   }
-  const grantedScopes = new Set(String(tokens.scope || "").split(/\\s+/).filter(Boolean));
+  const grantedScopes = new Set(String(tokens.scope || "").split(/\s+/).filter(Boolean));
   if (tokens.scope && YOUTUBE_SCOPES.some(scope => !grantedScopes.has(scope))) {
     const response = callbackPage("Google did not grant every required YouTube permission. No channel was connected.");
     response.headers.set("set-cookie", clearCookie);
@@ -195,7 +195,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     "access_token_expires_at=excluded.access_token_expires_at,updated_at=excluded.updated_at"
   ).bind(channel.id, channel.snippet.title, encryptedRefresh.ciphertext, encryptedRefresh.iv,
     encryptedAccess.ciphertext, encryptedAccess.iv, expiresAt, nowIso, nowIso).run();
-  const response = callbackPage("The official channel \"" + channel.snippet.title + "\" is now connected.");
+  const response = callbackPage("The official channel \"" + channel.snippet.title + "\" is now connected.", true);
   response.headers.set("set-cookie", clearCookie);
   return response;
 }
