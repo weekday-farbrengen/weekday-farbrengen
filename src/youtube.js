@@ -195,7 +195,7 @@ async function completeOAuth({ request, env, fetchImpl = fetch }) {
     "access_token_expires_at=excluded.access_token_expires_at,updated_at=excluded.updated_at"
   ).bind(channel.id, channel.snippet.title, encryptedRefresh.ciphertext, encryptedRefresh.iv,
     encryptedAccess.ciphertext, encryptedAccess.iv, expiresAt, nowIso, nowIso).run();
-  const response = callbackPage("The official channel \"" + channel.snippet.title + "\" is now connected.");
+  const response = callbackPage("The official channel \"" + channel.snippet.title + "\" is now connected.", true);
   response.headers.set("set-cookie", clearCookie);
   return response;
 }
