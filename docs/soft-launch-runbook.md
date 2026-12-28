@@ -201,3 +201,24 @@ Manual Staging deployment run [#52102400425](https://github.com/weekday-farbreng
 **Outstanding configuration:** the run did not receive `STAGING_GOOGLE_MAPS_API_KEY`, so the key was not included in the atomic secret bundle. If it is not already present directly on the Staging Worker, add the Staging-only value to the GitHub Actions `staging` environment and rerun. Never use the Production key.
 
 The run is not live acceptance. Complete the interactive map/intersection, calendar, submission, moderation, upload, and other acceptance steps below using Staging-only test data. Do not enable Production feature gates based on this deployment.
+
+
+## Current-state reconciliation — December 28, 2026
+
+This section supersedes older status statements above where they conflict with the verified results below. Historical deployment notes are retained as history, not as current state.
+
+### Verified post-soft-launch checks
+- **YouTube OAuth connection health: PASS.** Production PR #161 is deployed. The owner ran the read-only **Test connection** control and received: “Connection verified: Weekday Farbrengen. Google successfully refreshed the saved authorization. No videos or playlists were changed.” This confirms refresh-token health and official channel identity only. It does not test upload or playlist publishing. Keep `YOUTUBE_PUBLISHING_ENABLED=false`.
+- **Google OAuth app status:** the owner verified the Google Console status is **In production**, user type External. Google Data Access states verification is not required for the requested scopes. Branding is not currently being shown and is deferred until after hard launch. Earlier statements that the app was not connected or remained in Testing are stale.
+- **Production R2 source-object backup/restore: PASS for the test fixture.** The owner uploaded `weekday-farbrengen-restore-test.txt` to the Production source bucket `weekday-farbrengen-media`. Backup workflow [#52232211701](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52232211701) found one source object, backed up 137,468 bytes, verified the backup, and passed its restore self-test. This supersedes the earlier zero-object/empty-source-bucket result. It does not prove a hosted recording upload, playback, or archive lifecycle.
+- The private R2 backup destination, integrity verification and approved retention schedule remain in place: daily 30 days, weekly 12 months, monthly 5 years. Do not delete the harmless test fixture without intentionally scheduling cleanup.
+
+### Remaining acceptance boundary
+- YouTube per-recording authorization, admin review, test upload, playlist creation, public visibility, and retry/recovery remain untested. Publishing stays disabled.
+- Hosted-media browser upload/download/playback/quota/sharing and Stripe subscription/webhook/failure/cancellation/refund acceptance remain pending.
+- Livestream Stripe test-mode checkout/refunds, RealtimeKit-to-Mux external RTMP interoperability, recording import/playback, provider reconnect/shutdown, and device checks remain pending.
+- Circle, calendar, join-request, community-content, map-privacy, and device acceptance remain to be completed as tracked in the matrix and progress tracker. Passing unit tests and deployment workflows do not count as live acceptance.
+- Resend sender verification and actual delivery/failure/retry remain deliberately last. Archive-retention policy, Worker configuration/secret recovery rehearsal, and approved RPO/RTO remain owner-dependent follow-ups.
+
+### Deployment and authorization policy correction
+The owner revoked the previous requirement for separate explicit authorization before Production deployments, remote D1 migrations, and Staging deployments. These may proceed as normal implementation work without asking for separate approval, while retaining all other project guardrails. This does not authorize enabling customer-impacting feature gates: hosted uploads/billing, livestream charging/broadcast, and YouTube publishing remain closed until their own acceptance evidence and explicit release approval.
