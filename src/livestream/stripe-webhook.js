@@ -367,6 +367,11 @@ export async function handleStripeWebhookRoute({ request, env, json, notifyCusto
   if (!safeId(event?.id) || typeof event?.type !== "string") {
     return json({ error: "Invalid Stripe webhook event." }, 400);
   }
+  // Stripe sends destination pings as signed Thin events without a related resource payload.
+  // Acknowledge them after signature verification; they are health checks, not payment events.
+  if (event.type === "v2.core.event_destination.ping") {
+    return json({ ok: true, eventType: event.type, ping: true });
+  }
   if (event.object === "v2.core.event") {
     if (!event.related_object || !event.data || typeof event.data !== "object") {
       return json({ error: "Invalid Stripe thin event notification." }, 400);
