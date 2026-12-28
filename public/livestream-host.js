@@ -364,7 +364,6 @@ form.addEventListener("submit",async event=>{
   }else{
    reviewLines.push("","Paid checkout is not ready yet.");
    reviewLines.push("You can review this "+(payload.visibility==="private"?"private":"public")+" livestream setup, but you cannot save a draft or start a broadcast until paid checkout and the required broadcast providers are verified.");
-   reviewLines.push("No payment will be taken at this stage.");
    result.classList.remove("success");
    result.classList.add("error");
    saveDraftButton.classList.add("hidden");
