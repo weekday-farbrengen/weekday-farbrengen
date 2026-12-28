@@ -441,3 +441,12 @@ This addendum supersedes conflicting status snapshots above. Historical records 
 - The daily release `backup-20261228` was published, with 11 recovery releases retained and none removed. The 567,517-byte workflow artifact is retained for 30 days. The workflow also reported success to the Production D1 scheduled-job record.
 - The latest previously completed isolated remote-D1 restore comparison covered the earlier 52-table snapshot. A fresh remote isolated restore/equivalence drill against the new 53-table snapshot is still required before claiming that the newest snapshot has passed remote restore verification.
 - The D1/source backup bundle does not contain R2 media objects or Worker secret values. R2 backup is a separate workflow; Worker configuration/secrets recovery and approved RPO/RTO remain open.
+
+
+## 16. Latest 53-table remote D1 restore passed — December 28, 2026
+
+- The private recovery repository's automatic isolated restore run [#52308313280](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52308313280) completed successfully against the latest Production D1/source release `backup-20261228`.
+- The source SQL passed local integrity validation; the isolated temporary D1 import succeeded; all **53 application tables** matched by row count and row-content SHA-256; all **133 application-owned schema objects** matched; and temporary database deletion succeeded. The run reported success to the Production scheduled-job record. Production D1 and Worker were not modified.
+- Private backup repository PR [#13](https://github.com/ysero28/weekday-farbrengen-backup/pull/13) now automatically triggers this remote restore workflow whenever `LATEST_BACKUP.txt` changes on `main` after a daily release. Manual dispatch remains available. The first automatic run on merge passed.
+- This closes the latest-snapshot remote D1 restore gap. Overall recovery readiness remains in progress because Worker configuration/bindings reconstruction, secure secret restoration, approved recovery owner/RPO/RTO, and a full hosted-media library/pointer-reconciliation drill remain open.
+- The separate R2 backup continues to verify the actual harmless 137,468-byte Production source fixture; this does not substitute for hosted recording upload/playback or full media-library restore acceptance.
