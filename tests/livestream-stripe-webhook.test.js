@@ -115,6 +115,30 @@ function request(payload, { valid = true } = {}) {
 }
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
 
+test("Stripe destination ping is acknowledged after signature verification without payment processing", async () => {
+  const { DB, batches } = setupDb();
+  const payload = {
+    id: "evt_ping_123456789",
+    object: "v2.core.event",
+    type: "v2.core.event_destination.ping",
+    related_object: {
+      id: "ed_test_123456789",
+      type: "v2.core.event_destination",
+      url: "/v2/core/event_destinations/ed_test_123456789"
+    },
+    data: {}
+  };
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.ping, true);
+  assert.equal(body.eventType, "v2.core.event_destination.ping");
+  assert.equal(batches.length, 0);
+});
+
 test("Stripe webhook verifies signature and records a matching initial payment", async () => {
   const { DB, batches } = setupDb();
   const response = await handleStripeWebhookRoute({
