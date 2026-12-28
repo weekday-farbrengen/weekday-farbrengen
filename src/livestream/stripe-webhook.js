@@ -1,4 +1,5 @@
 import { getStripeWebhookSecret, verifyStripeWebhookSignature, retrieveStripePaymentIntent } from "./providers/stripe.js";
+import { retrieveThinStripeEvent } from "../media/subscription-webhook.js";
 import { enqueueLivestreamEmail } from "./notifications.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
@@ -363,7 +364,20 @@ export async function handleStripeWebhookRoute({ request, env, json, notifyCusto
   let event;
   try { event = JSON.parse(rawBody); }
   catch { return json({ error: "Invalid webhook JSON." }, 400); }
-  if (!safeId(event?.id) || typeof event?.type !== "string" || !event?.data?.object) {
+  if (!safeId(event?.id) || typeof event?.type !== "string") {
+    return json({ error: "Invalid Stripe webhook event." }, 400);
+  }
+  if (event.object === "v2.core.event") {
+    if (!event.related_object || !event.data || typeof event.data !== "object") {
+      return json({ error: "Invalid Stripe thin event notification." }, 400);
+    }
+    try {
+      event = await retrieveThinStripeEvent({ env, notification: event, fetchImpl });
+    } catch (error) {
+      console.error("Livestream thin event lookup failed", String(error?.code || "stripe_lookup_failed").slice(0, 80));
+      return json({ error: "Livestream Stripe event could not yet be retrieved. Stripe should retry." }, 503, { "retry-after": "30" });
+    }
+  } else if (!event?.data?.object) {
     return json({ error: "Invalid Stripe webhook event." }, 400);
   }
 
