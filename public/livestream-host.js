@@ -341,19 +341,35 @@ form.addEventListener("submit",async event=>{
    return;
   }
   lastValidatedPayload=payload;draftIdempotencyKey=crypto.randomUUID();
-  result.classList.add("success");
-  result.textContent="Your choices are valid.\\nInitial payment at checkout (not charged now): "+money(data.quote.initialPaymentCents)+"\\nMaximum authorized charge at checkout: "+money(data.quote.maximumAuthorizedChargeCents);
-  if(data.estimatedRecordingBytes)result.textContent+="\\nEstimated recording storage needed: "+formatBytes(data.estimatedRecordingBytes)+".";
-  if(data.recordingStorage)result.textContent+="\\nAvailable hosted media space now: "+formatBytes(data.recordingStorage.availableBytes)+" of "+formatBytes(data.recordingStorage.quotaBytes)+".";
-  result.textContent+="\\n\\nThis is an estimate; the completed recording is checked against your storage allowance before it is imported.\\n"+data.message;
+  const reviewLines=["Your choices are valid.","","Your setup:"];
+  reviewLines.push("Visibility: "+(payload.visibility==="private"?"Private — only people with the private link":"Public — listed on the Livestream page"));
+  reviewLines.push("Schedule: "+(payload.scheduledStartAt?"Starts "+new Date(payload.scheduledStartAt).toLocaleString():"No scheduled start — you can start when ready"));
+  const recordingLabels={none:"Do not record or save",private:"Save privately to your media library",public:"Save publicly"};
+  reviewLines.push("Recording: "+recordingLabels[payload.recordingChoice]);
+  reviewLines.push("Maximum duration: "+(payload.maxDurationMs/3600000)+" hour"+(payload.maxDurationMs===3600000?"":"s"));
+  reviewLines.push("","Estimated checkout amounts:");
+  reviewLines.push("Initial payment at checkout: "+money(data.quote.initialPaymentCents));
+  reviewLines.push("Maximum total charge: "+money(data.quote.maximumAuthorizedChargeCents));
+  reviewLines.push("These are estimates only. No payment will be taken now.");
+  if(payload.recordingChoice!=="none"){
+   reviewLines.push("","Recording storage:");
+   reviewLines.push("Estimated space needed: "+formatBytes(data.estimatedRecordingBytes)+".");
+   if(data.recordingStorage)reviewLines.push("Available hosted media space: "+formatBytes(data.recordingStorage.availableBytes)+" of "+formatBytes(data.recordingStorage.quotaBytes)+".");
+   reviewLines.push("The completed recording will be checked against your storage allowance before it is imported.");
+  }
   if(data.paymentAvailable){
+   reviewLines.push("",data.message);
+   result.classList.add("success");
    saveDraftButton.classList.remove("hidden");
   }else{
+   reviewLines.push("","Paid checkout is not ready yet.");
+   reviewLines.push("You can review this "+(payload.visibility==="private"?"private":"public")+" livestream setup, but you cannot save a draft or start a broadcast until paid checkout and the required broadcast providers are verified.");
+   reviewLines.push("No payment will be taken at this stage.");
    result.classList.remove("success");
    result.classList.add("error");
-   result.textContent+="\\n\\nPaid livestream checkout is not ready yet. You can review these choices, but cannot save a draft or start a broadcast until checkout and broadcast providers are verified. No payment will be taken.";
    saveDraftButton.classList.add("hidden");
   }
+  result.textContent=reviewLines.join("\n");
  }catch(error){result.classList.add("error");result.textContent=error.message||"Could not validate setup."}
  finally{preflightButton.disabled=false}
 });

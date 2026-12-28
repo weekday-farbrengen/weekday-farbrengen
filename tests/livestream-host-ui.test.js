@@ -27,10 +27,18 @@ test("scheduled public livestreams appear on their associated circle cards witho
 test("initial livestream checkout button is hidden until the server confirms payment readiness", () => {
   assert.match(source, /if\(item\.paymentAvailable\)/);
   assert.match(source, /Paid checkout is not available yet\. Your draft has not been charged and no broadcast has started\./);
-  assert.match(source, /Initial payment at checkout \(not charged now\)/);
+  assert.match(source, /Initial payment at checkout: /);
 });
 
+test("livestream review summarizes the selected setup and only mentions recording storage when recording is enabled", () => {
+  assert.match(source, /Visibility: .*payload\.visibility==="private"/);
+  assert.match(source, /Schedule: .*payload\.scheduledStartAt/);
+  assert.match(source, /const recordingLabels=\{none:/);
+  assert.match(source, /if\(payload\.recordingChoice!=="none"\)\{[\s\S]*?Recording storage:[\s\S]*?completed recording will be checked against your storage allowance/);
+  assert.match(source, /You can review this .*payload\.visibility==="private"\?/);
+  assert.match(source, /No payment will be taken at this stage\./);
+});
 
 test("livestream setup cannot be saved as a draft until paid checkout is ready", () => {
-  assert.match(source, /if\(data\.paymentAvailable\)\{[\s\S]*?saveDraftButton\.classList\.remove\("hidden"\);[\s\S]*?\}else\{[\s\S]*?Paid livestream checkout is not ready yet\.[\s\S]*?saveDraftButton\.classList\.add\("hidden"\);/);
+  assert.match(source, /if\(data\.paymentAvailable\)\{[\s\S]*?saveDraftButton\.classList\.remove\("hidden"\);[\s\S]*?\}else\{[\s\S]*?Paid checkout is not ready yet\.[\s\S]*?saveDraftButton\.classList\.add\("hidden"\);/);
 });
