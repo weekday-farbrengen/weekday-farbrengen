@@ -40,14 +40,21 @@ test("public streams must be attached to a circle; private streams may be link-o
 });
 
 test("six-hour default requires explicit automatic-end acknowledgment", () => {
-  assert.match(validateLivestreamSetup(validSetup({ acknowledgedAutomaticEnd: false })).error, /six hours/i);
+  assert.match(validateLivestreamSetup(validSetup({ acknowledgedAutomaticEnd: false })).error, /selected maximum duration/i);
+});
+
+test("shorter maximum also requires acknowledgment that the selected limit ends the stream", () => {
+  const maxDurationMs = 60 * 60 * 1000;
+  const setup = validSetup({ maxDurationMs, maximumChargeCents: calculateMaximumLivestreamCharge(maxDurationMs) });
+  assert.equal(validateLivestreamSetup(setup).valid, true);
+  assert.match(validateLivestreamSetup({ ...setup, acknowledgedAutomaticEnd: false }).error, /selected maximum duration/i);
 });
 
 test("longer maximum requires its own acknowledgment and exact maximum charge consent", () => {
   const maxDurationMs = 7 * 60 * 60 * 1000;
   const setup = validSetup({
     maxDurationMs,
-    acknowledgedAutomaticEnd: false,
+    acknowledgedAutomaticEnd: true,
     acknowledgedLongerDuration: true,
     maximumChargeCents: calculateMaximumLivestreamCharge(maxDurationMs)
   });
