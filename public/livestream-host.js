@@ -341,17 +341,41 @@ form.addEventListener("submit",async event=>{
    return;
   }
   lastValidatedPayload=payload;draftIdempotencyKey=crypto.randomUUID();
+  const recordingChoice=payload.recordingChoice;
+  const visibilityLabel=payload.visibility==="private"?"Private — only people with the private link":"Public — listed on the Livestream page and its circle page";
+  const recordingLabel=recordingChoice==="none"?"Do not record or save":recordingChoice==="private"?"Save privately to my media library":"Save publicly";
+  const selectedCircle=payload.visibility==="public"?circle.options[circle.selectedIndex]?.textContent:null;
+  const scheduleLabel=payload.scheduledStartAt
+   ?"Scheduled start: "+new Date(payload.scheduledStartAt).toLocaleString()
+   :"Start whenever you are ready (no schedule selected)";
   result.classList.add("success");
-  result.textContent="Your choices are valid.\\nInitial payment at checkout (not charged now): "+money(data.quote.initialPaymentCents)+"\\nMaximum authorized charge at checkout: "+money(data.quote.maximumAuthorizedChargeCents);
-  if(data.estimatedRecordingBytes)result.textContent+="\\nEstimated recording storage needed: "+formatBytes(data.estimatedRecordingBytes)+".";
-  if(data.recordingStorage)result.textContent+="\\nAvailable hosted media space now: "+formatBytes(data.recordingStorage.availableBytes)+" of "+formatBytes(data.recordingStorage.quotaBytes)+".";
-  result.textContent+="\\n\\nThis is an estimate; the completed recording is checked against your storage allowance before it is imported.\\n"+data.message;
+  result.textContent=[
+   "Your choices are valid.",
+   "",
+   "Livestream visibility: "+visibilityLabel,
+   ...(selectedCircle?["Farbrengen circle: "+selectedCircle]:[]),
+   scheduleLabel,
+   "Recording: "+recordingLabel,
+   "",
+   "Estimated checkout amounts",
+   "Initial payment at checkout: "+money(data.quote.initialPaymentCents),
+   "Maximum total charge: "+money(data.quote.maximumAuthorizedChargeCents),
+   "The initial payment is credited toward the final total. No payment is taken during this review."
+  ].join("\\n");
+  if(recordingChoice!=="none"){
+   result.textContent+="\\n\\nEstimated recording storage needed: "+formatBytes(data.estimatedRecordingBytes)+".";
+   if(data.recordingStorage){
+    result.textContent+="\\nAvailable hosted media space: "+formatBytes(data.recordingStorage.availableBytes)+" of "+formatBytes(data.recordingStorage.quotaBytes)+".";
+   }
+   result.textContent+="\\nThe completed recording will be checked against your storage allowance before it is imported.";
+  }
   if(data.paymentAvailable){
+   result.textContent+="\\n\\nYou can save this setup as a draft. Saving a draft does not charge you; payment is collected only if you continue to checkout.";
    saveDraftButton.classList.remove("hidden");
   }else{
    result.classList.remove("success");
    result.classList.add("error");
-   result.textContent+="\\n\\nPaid livestream checkout is not ready yet. You can review these choices, but cannot save a draft or start a broadcast until checkout and broadcast providers are verified. No payment will be taken.";
+   result.textContent+="\\n\\nPaid checkout is not ready yet. You can review these choices, but cannot save a draft or start a broadcast until checkout and the required broadcast providers are verified. No payment will be taken.";
    saveDraftButton.classList.add("hidden");
   }
  }catch(error){result.classList.add("error");result.textContent=error.message||"Could not validate setup."}
