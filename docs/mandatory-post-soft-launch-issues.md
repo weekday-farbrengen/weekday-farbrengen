@@ -222,3 +222,10 @@ PR #145 merged as `c40c4301185e710b7bf9f33b00575b36a3cb4efd`. The Staging workfl
 - RealtimeKit-to-Mux external RTMP interoperability, provider reconnect/shutdown, recording import, signed playback and device acceptance.
 - YouTube publish lifecycle acceptance (keep publishing disabled until separately accepted and explicitly approved).
 - Android/iOS Safari/desktop acceptance; Resend sender verification and real delivery/failure/retry (last); Worker configuration/secret recovery rehearsal; approved RPO/RTO; archive retention/retrieval/deletion decision.
+
+
+## F. Automated hosted-storage lifecycle coverage — December 28, 2026
+
+PR [#164](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/164) is merged and Production deployed. Its five automated webhook lifecycle cases cover checkout activation and consent linkage, customer mismatch rejection, expired checkout and consent revocation, cancellation starting the 90-day archive grace period, and subscription reactivation superseding pending archive work. PR CodeQL, Security, and Livestream checks passed; post-merge Production deployment, Security, and CodeQL passed for the PR #164 commit.
+
+**Acceptance status remains Pending.** These unit/regression cases do not replace live Staging Stripe test-mode checkout, invoice paid/failed/action-required, duplicate/out-of-order/retry webhook, Billing Portal, refund, cancellation/resubscription, quota, or archive-copy/checksum/restore tests. Keep Production hosted uploads, billing, and the dedicated webhook disabled until the full relevant acceptance evidence passes and the owner explicitly approves release.
