@@ -31,6 +31,24 @@ test('Production reconstruction keeps customer-facing release gates closed', () 
   assert.notEqual(String(config.env?.staging?.vars?.R2_BUCKET_NAME), String(config.vars?.R2_BUCKET_NAME));
 });
 
+test('Worker recovery runbook inventories source-controlled Production provider variables', () => {
+  const requiredVariables = [
+    'R2_BUCKET_NAME',
+    'REALTIMEKIT_ACCOUNT_ID',
+    'REALTIMEKIT_APP_ID',
+    'REALTIMEKIT_HOST_PRESET',
+    'STRIPE_PUBLISHABLE_KEY',
+    'STRIPE_HOSTED_STORAGE_PRICE_ID',
+    'STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID',
+    'YOUTUBE_PUBLISHING_ENABLED',
+  ];
+  for (const name of requiredVariables) {
+    assert.ok(config.vars?.[name] !== undefined && config.vars[name] !== '', `Production config is missing ${name}`);
+    assert.ok(runbook.includes(name), `runbook is missing Production variable ${name}`);
+  }
+  assert.notEqual(String(config.vars?.REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED).toLowerCase(), 'true');
+});
+
 test('Worker recovery runbook inventories all deployment-managed and provider secret names', () => {
   const requiredNames = [
     'ADMIN_TOKEN',
