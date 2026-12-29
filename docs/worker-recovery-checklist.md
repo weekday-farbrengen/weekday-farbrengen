@@ -53,6 +53,22 @@ GitHub Actions deployment credentials are separate from Worker runtime secrets:
 - `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are used by the application deployment workflow.
 - The private backup repository separately uses R2 source/backup access credentials and Cloudflare credentials for backup, restore, and scheduled-job reporting. See that repository's workflow secret references; never copy their values into this document.
 
+## 3A. Staging-only recovery inventory
+
+Staging has a separate GitHub Actions `staging` environment and must be reconstructed with Staging credentials only. Do not substitute Production credentials or resources.
+
+The manual Staging workflow references these GitHub environment secrets (names only):
+
+- Cloudflare access: `STAGING_CLOUDFLARE_API_TOKEN`, plus `CLOUDFLARE_ACCOUNT_ID`.
+- Core access/protection: `STAGING_ADMIN_TOKEN`, `STAGING_TURNSTILE_SECRET`, `STAGING_GOOGLE_MAPS_API_KEY`.
+- Email: `STAGING_RESEND_API_KEY`, `STAGING_ADMIN_EMAIL`, `STAGING_NOTIFICATION_FROM`.
+- Stripe test mode: `STAGING_STRIPE_PUBLISHABLE_KEY`, `STAGING_STRIPE_SECRET_KEY`, `STAGING_STRIPE_WEBHOOK_SECRET`, `STAGING_STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET`.
+- Mux: `STAGING_MUX_TOKEN_ID`, `STAGING_MUX_TOKEN_SECRET`, `STAGING_MUX_SIGNING_KEY_ID`, `STAGING_MUX_SIGNING_PRIVATE_KEY`, `STAGING_MUX_WEBHOOK_SECRET`.
+- RealtimeKit: `STAGING_REALTIMEKIT_ACCOUNT_ID`, `STAGING_REALTIMEKIT_APP_ID`, `STAGING_REALTIMEKIT_HOST_PRESET`, `STAGING_REALTIMEKIT_API_TOKEN`.
+- YouTube: `STAGING_YOUTUBE_OAUTH_CLIENT_ID`, `STAGING_YOUTUBE_OAUTH_CLIENT_SECRET`, `STAGING_YOUTUBE_TOKEN_ENCRYPTION_KEY`.
+
+The Staging workflow maps these to Worker runtime secret names and non-secret variables. It requires the Staging admin token, Turnstile secret, and Google Maps key before migrations/deployment; optional Stripe values must be test-mode. Confirm actual presence from the GitHub Staging environment and provider accounts without exposing values. Staging uses its own D1 database, test R2 bucket, and rate-limit namespace. Keep YouTube publishing disabled; do not enable Production gates as part of Staging recovery.
+
 ## 4. Important deployment-workflow limitation
 
 The current Production `.github/workflows/deploy.yml` explicitly prepares only four Worker secret names: `ADMIN_TOKEN`, `RESEND_API_KEY`, `ADMIN_EMAIL`, and `NOTIFICATION_FROM`. Other provider secrets are not included in that workflow's secret bundle, even though the Production Worker has separately configured provider credentials.
