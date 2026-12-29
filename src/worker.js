@@ -240,7 +240,7 @@ async function diagnoseCircleListing(c,env){
   exactSqlMatch=!!match;
  }catch(error){sqlError=String(error?.message||'SQL query error').slice(0,180)}
  try{
-  sqlRow=await env.DB.prepare("SELECT status,creator_status,audience,event_type,first_date,end_date,date('now','-1 day') AS cutoff FROM circles WHERE id=?").bind(c.id).first();
+  sqlRow=await env.DB.prepare("SELECT id,status,creator_status,audience,event_type,first_date,end_date,date('now','-1 day') AS cutoff,CASE WHEN status='open' THEN 1 ELSE 0 END AS sql_status_open,CASE WHEN creator_status='active' THEN 1 ELSE 0 END AS sql_creator_active,CASE WHEN audience='Men' THEN 1 ELSE 0 END AS sql_men_audience,CASE WHEN event_type='one_off' OR event_type!='one_off' THEN 1 ELSE 0 END AS sql_event_type_clause,CASE WHEN (event_type='one_off' AND first_date>=date('now','-1 day')) OR (event_type!='one_off' AND (end_date IS NULL OR end_date>=date('now','-1 day'))) THEN 1 ELSE 0 END AS sql_date_clause,CASE WHEN status='open' AND creator_status='active' AND audience='Men' AND ((event_type='one_off' AND first_date>=date('now','-1 day')) OR (event_type!='one_off' AND (end_date IS NULL OR end_date>=date('now','-1 day'))) THEN 1 ELSE 0 END AS sql_full_predicate FROM circles WHERE id=?").bind(c.id).first();
  }catch(error){sqlError=sqlError||String(error?.message||'SQL probe error').slice(0,180)}
  checks.public_api_sql_match=exactSqlMatch;
  checks.sql_row_found=!!sqlRow;
@@ -248,7 +248,7 @@ async function diagnoseCircleListing(c,env){
  checks.sql_creator_active=sqlRow?.creator_status==='active';
  checks.sql_men_audience=sqlRow?.audience==='Men';
  checks.sql_event_type_allowed=['one_off','series'].includes(sqlRow?.event_type);
- checks.sql_date_filter=!!sqlRow&&(sqlRow.event_type==='one_off'?String(sqlRow.first_date||'')>=String(sqlRow.cutoff||''):sqlRow.event_type!=='one_off'&&(!sqlRow.end_date||String(sqlRow.end_date)>=String(sqlRow.cutoff||'')));
+ checks.sql_date_filter=!!sqlRow&&(sqlRow.event_type==='one_off'?String(sqlRow.first_date||'')>=String(sqlRow.cutoff||''):sqlRow.event_type!=='one_off'&&(!sqlRow.end_date||String(sqlRow.end_date)>=String(sqlRow.cutoff||'')));checks.sql_status_clause=sqlRow?.sql_status_open===1;checks.sql_creator_clause=sqlRow?.sql_creator_active===1;checks.sql_audience_clause=sqlRow?.sql_men_audience===1;checks.sql_event_clause=sqlRow?.sql_event_type_clause===1;checks.sql_date_clause=sqlRow?.sql_date_clause===1;checks.sql_full_predicate=sqlRow?.sql_full_predicate===1;
  try{new Intl.DateTimeFormat('en-CA',{timeZone:c.timezone}).format(new Date());checks.timezone_valid=true}catch{checks.timezone_valid=false}
  const start=new Date(String(c.first_date||'')+'T12:00:00Z');
  checks.first_date_valid=Number.isFinite(start.getTime())&&start.toISOString().slice(0,10)===c.first_date;
