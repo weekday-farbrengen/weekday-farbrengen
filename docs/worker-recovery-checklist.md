@@ -83,6 +83,6 @@ Production reconstruction, secret changes, database restore, R2 pointer changes,
 
 - D1 backup and isolated remote restore have previously matched all 53 application tables and 133 application-owned schema objects.
 - R2 backup and local restore have been verified against a harmless 137,468-byte Production source-bucket fixture. This is not full hosted-recording acceptance.
-- Hosted-media pointer reconciliation is being added in the private backup repository and must pass against a post-merge scheduled snapshot before it is treated as operational evidence.
+- Read-only hosted-media reconciliation is merged in private backup repository PRs #17 and #18. PR #18 adds independent checks for retained archive-object pointers as well as current ready-media pointers. The first post-merge scheduled reconciliation against a fresh D1/R2 snapshot has not run yet, so no Production reconciliation result is claimed.
 - No full Worker reconstruction rehearsal has yet been completed.
 - Approved targets are RPO no more than 24 hours and RTO no more than 8 hours. These remain unproven planning targets.
