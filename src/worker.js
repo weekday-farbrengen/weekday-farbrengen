@@ -234,12 +234,21 @@ async function diagnoseCircleListing(c,env){
  const checks={status_open:c.status==='open',creator_active:c.creator_status==='active',men_audience:c.audience==='Men',required_schedule_fields:!!(c.first_date&&c.time&&c.timezone)};
  checks.public_api_event_type_filter=['one_off','series'].includes(c.event_type);
  checks.public_api_date_filter=checks.public_api_event_type_filter&&(c.event_type==='one_off'?String(c.first_date||'')>=String(c.public_api_cutoff||''):(!c.end_date||String(c.end_date)>=String(c.public_api_cutoff||'')));
- let exactSqlMatch=false;
+ let exactSqlMatch=false,sqlError=null,sqlRow=null;
  try{
   const match=await env.DB.prepare("SELECT id FROM circles WHERE id=? AND status='open' AND creator_status='active' AND audience='Men' AND ((event_type='one_off' AND first_date>=date('now','-1 day')) OR (event_type!='one_off' AND (end_date IS NULL OR end_date>=date('now','-1 day'))))").bind(c.id).first();
   exactSqlMatch=!!match;
- }catch{}
+ }catch(error){sqlError=String(error?.message||'SQL query error').slice(0,180)}
+ try{
+  sqlRow=await env.DB.prepare("SELECT status,creator_status,audience,event_type,first_date,end_date,date('now','-1 day') AS cutoff FROM circles WHERE id=?").bind(c.id).first();
+ }catch(error){sqlError=sqlError||String(error?.message||'SQL probe error').slice(0,180)}
  checks.public_api_sql_match=exactSqlMatch;
+ checks.sql_row_found=!!sqlRow;
+ checks.sql_status_open=sqlRow?.status==='open';
+ checks.sql_creator_active=sqlRow?.creator_status==='active';
+ checks.sql_men_audience=sqlRow?.audience==='Men';
+ checks.sql_event_type_allowed=['one_off','series'].includes(sqlRow?.event_type);
+ checks.sql_date_filter=!!sqlRow&&(sqlRow.event_type==='one_off'?String(sqlRow.first_date||'')>=String(sqlRow.cutoff||''):sqlRow.event_type!=='one_off'&&(!sqlRow.end_date||String(sqlRow.end_date)>=String(sqlRow.cutoff||'')));
  try{new Intl.DateTimeFormat('en-CA',{timeZone:c.timezone}).format(new Date());checks.timezone_valid=true}catch{checks.timezone_valid=false}
  const start=new Date(String(c.first_date||'')+'T12:00:00Z');
  checks.first_date_valid=Number.isFinite(start.getTime())&&start.toISOString().slice(0,10)===c.first_date;
@@ -255,7 +264,7 @@ async function diagnoseCircleListing(c,env){
  let next=null,nextError=null;
  try{next=await nextSessionForCircle(c,env)}catch(error){nextError=String(error?.message||'Calendar evaluation error').slice(0,180)}
  checks.upcoming_session_found=!!next;
- return {name:c.name,day:c.day,time:c.time,first_date:c.first_date,timezone:c.timezone,cadence:c.cadence,event_type:c.event_type,end_date:c.end_date||null,public_api_cutoff:c.public_api_cutoff||null,checks,next_session_date:next?.next_session_date||null,error:nextError};
+ return {name:c.name,day:c.day,time:c.time,first_date:c.first_date,timezone:c.timezone,cadence:c.cadence,event_type:c.event_type,end_date:c.end_date||null,public_api_cutoff:c.public_api_cutoff||null,checks,next_session_date:next?.next_session_date||null,error:[nextError,sqlError].filter(Boolean).join(' · ')||null};
 }
 
 async function logEmailFailure(env,to,subject,reason){
