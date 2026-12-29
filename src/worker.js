@@ -236,7 +236,7 @@ async function diagnoseCircleListing(c,env){
  checks.public_api_date_filter=checks.public_api_event_type_filter&&(c.event_type==='one_off'?String(c.first_date||'')>=String(c.public_api_cutoff||''):(!c.end_date||String(c.end_date)>=String(c.public_api_cutoff||'')));
  let exactSqlMatch=false;
  try{
-  const match=await env.DB.prepare("SELECT id FROM circles WHERE id=? AND status='open' AND creator_status='active' AND audience='Men' AND ((event_type='one_off' AND first_date>=date('now','-1 day')) OR (event_type!='one_off' AND (end_date IS NULL OR end_date>=date('now','-1 day')))").bind(c.id).first();
+  const match=await env.DB.prepare("SELECT id FROM circles WHERE id=? AND status='open' AND creator_status='active' AND audience='Men' AND ((event_type='one_off' AND first_date>=date('now','-1 day')) OR (event_type!='one_off' AND (end_date IS NULL OR end_date>=date('now','-1 day'))))").bind(c.id).first();
   exactSqlMatch=!!match;
  }catch{}
  checks.public_api_sql_match=exactSqlMatch;
