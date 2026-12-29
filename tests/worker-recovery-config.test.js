@@ -62,5 +62,5 @@ test('Production deploy workflow secret bundle limitation remains explicit', () 
   for (const name of ['STRIPE_SECRET_KEY', 'MUX_TOKEN_SECRET', 'YOUTUBE_TOKEN_ENCRYPTION_KEY']) {
     assert.ok(!deploy.includes(name), `unexpectedly adding ${name} to automatic Production secret provisioning requires a separately reviewed recovery plan`);
   }
-  assert.match(runbook, /not a complete disaster-recovery secret escrow/i);
+  assert.match(runbook, /Do not assume the deployment workflow is a complete disaster-recovery secret escrow/i);
 });
