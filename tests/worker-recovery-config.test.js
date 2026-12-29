@@ -73,6 +73,26 @@ test('Worker recovery runbook inventories all deployment-managed and provider se
   for (const name of requiredNames) assert.ok(runbook.includes(name), `runbook is missing ${name}`);
 });
 
+test('Staging recovery inventory matches the isolated deployment workflow', () => {
+  const stagingWorkflow = readFileSync(new URL('../.github/workflows/deploy-staging.yml', import.meta.url), 'utf8');
+  const requiredNames = [
+    'STAGING_CLOUDFLARE_API_TOKEN', 'STAGING_ADMIN_TOKEN', 'STAGING_TURNSTILE_SECRET',
+    'STAGING_GOOGLE_MAPS_API_KEY', 'STAGING_RESEND_API_KEY', 'STAGING_ADMIN_EMAIL',
+    'STAGING_NOTIFICATION_FROM', 'STAGING_STRIPE_PUBLISHABLE_KEY', 'STAGING_STRIPE_SECRET_KEY',
+    'STAGING_STRIPE_WEBHOOK_SECRET', 'STAGING_STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET',
+    'STAGING_MUX_TOKEN_ID', 'STAGING_MUX_TOKEN_SECRET', 'STAGING_MUX_SIGNING_KEY_ID',
+    'STAGING_MUX_SIGNING_PRIVATE_KEY', 'STAGING_MUX_WEBHOOK_SECRET',
+    'STAGING_REALTIMEKIT_ACCOUNT_ID', 'STAGING_REALTIMEKIT_APP_ID',
+    'STAGING_REALTIMEKIT_HOST_PRESET', 'STAGING_REALTIMEKIT_API_TOKEN',
+    'STAGING_YOUTUBE_OAUTH_CLIENT_ID', 'STAGING_YOUTUBE_OAUTH_CLIENT_SECRET',
+    'STAGING_YOUTUBE_TOKEN_ENCRYPTION_KEY',
+  ];
+  for (const name of requiredNames) {
+    assert.ok(stagingWorkflow.includes(name), `Staging workflow is missing ${name}`);
+    assert.ok(runbook.includes(name), `recovery runbook is missing ${name}`);
+  }
+});
+
 test('Production deploy workflow secret bundle limitation remains explicit', () => {
   for (const name of ['ADMIN_TOKEN', 'RESEND_API_KEY', 'ADMIN_EMAIL', 'NOTIFICATION_FROM']) {
     assert.ok(deploy.includes(name), `deploy workflow no longer includes expected managed name ${name}`);
