@@ -36,19 +36,16 @@ async function resolveLocationTimezone(lat,lon){
  const field=$('#circle-form').querySelector('[name=timezone]'),status=$('#timezone-status'),request=++timezoneRequest;
  timezoneResolved=false;field.value='Detecting…';status.textContent='Detecting time zone from the selected map location…';
  try{
-  const url=new URL('https://timeapi.io/api/TimeZone/coordinate');
-  url.searchParams.set('latitude',lat);url.searchParams.set('longitude',lon);
-  const response=await fetch(url.toString(),{headers:{Accept:'application/json'}});
-  if(!response.ok)throw Error('Time-zone lookup unavailable');
-  const result=await response.json(),zone=result.timeZone||result.timezone||result.ianaTimeId;
-  if(!zone)throw Error('No time zone returned');
-  new Intl.DateTimeFormat('en-US',{timeZone:zone});
+  const result=await api('/api/location/timezone',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({latitude:lat,longitude:lon})});
+  const zone=result.timezone;
+  if(!zone)throw Error('Google did not return a time zone for this location.');
   if(request!==timezoneRequest)return;
   field.value=zone;timezoneResolved=true;status.textContent='Detected automatically from the selected map location.';
   updateHebrewPreview();
- }catch{
+ }catch(error){
   if(request!==timezoneRequest)return;
-  field.value='';timezoneResolved=false;status.textContent='Could not detect the time zone. Please select the public map location again.';
+  field.value='';timezoneResolved=false;
+  status.textContent=error.message||'Time-zone detection is temporarily unavailable. Please try selecting the public map location again.';
  }
 }
 function choosePublicLocation(label,lat,lon){selectedLocation={label,latitude:lat,longitude:lon};$('#public-location').value=label;$('#circle-form').querySelector('[name=latitude]').value=lat;$('#circle-form').querySelector('[name=longitude]').value=lon;closeLocationSuggestions();$('#public-location-status').textContent='Selected: '+label+'. This approximate location will appear on the public map.';$('#public-location-status').classList.add('location-selected');$('#circle-status').textContent='Public map location selected.';resolveLocationTimezone(lat,lon);updateHebrewPreview()}
