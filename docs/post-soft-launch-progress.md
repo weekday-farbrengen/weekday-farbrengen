@@ -374,3 +374,14 @@ This addendum supersedes earlier status notes where they conflict with the curre
 ### Next execution
 
 Continue safe code and configuration review without reopening completed webhook-handler or lifecycle-test work. Resolve any concrete repository-side defects through reviewed changes and Production deployment. Webhook transport is now verified. The broader provider, billing-lifecycle, media, and device acceptance gates remain separately pending.
+
+
+## Hosted media & livestream Production scheduler correction — December 30, 2026
+
+- Production scheduled-task monitoring identified a recurring D1 SQL error in `unstarted_livestream_refunds`: the eligibility query joined tables that both contain `updated_at`, but its filter and sort used the unqualified column name.
+- PR [#189](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/189) corrected both references to `b.updated_at` and added a regression test proving the joined query qualifies the filter and ordering. The test does not issue a refund or payment.
+- PR #189 merged as `202a9c70a72daa617ecbbecbbdd08bf6f3ca2a06`. Production deployment #379 (run [#52658900499](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52658900499)) succeeded at 2026-12-30 01:58:57 UTC, including application verification, the remote D1 migration step, and atomic Worker/assets deployment.
+- Read-only Production D1 evidence after deployment: the 01:59:01 UTC scheduled batch still ran the previous Worker version and recorded the old ambiguity error; the 02:00:01 UTC batch succeeded, with `unstarted_livestream_refunds` and every other non-daily task reporting `succeeded`. The daily-only cleanup tasks were correctly skipped on the minute cron.
+- This confirms the specific recurring scheduler SQL failure is resolved in Production. It does not prove an eligible real refund was processed, nor does it close Stripe refund lifecycle acceptance. No manual refund, synthetic event, test payment, charge, or customer-data mutation was triggered.
+- Hosted media & livestream remains **65%** as a rough evidence-based estimate. Hosted uploads and hosted-storage billing remain disabled; livestream checkout/provider start remain fail-closed; external RTMP confirmation remains unset. Real R2 upload/resume/cancel/quota/download/playback/archive behavior, Stripe checkout/invoice/failure/cancellation/refund reconciliation, RealtimeKit-to-Mux interoperability/shutdown/reconnect/signed playback/recording import, and Android/iOS Safari/desktop acceptance remain outstanding.
+- Operating boundary remains Production-only until the entire project reaches 100%. Do not use Staging, send synthetic payment events to Live endpoints, create live charges, or run destructive/irreversible tests.
