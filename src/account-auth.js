@@ -1,6 +1,6 @@
 import {createOpaqueToken,hashOpaqueToken,normalizeAccountEmail} from "./media/foundation.js";
 
-const USER_COOKIE="__Host-wf_user_session";
+const USER_COOKIE="__Host-wf_media_session";
 const ADMIN_COOKIE="__Host-wf_admin_session";
 const USER_TTL=30*24*60*60;
 const ADMIN_TTL=12*60*60;
@@ -87,6 +87,8 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
    env.DB.prepare("UPDATE media_accounts SET user_account_id=? WHERE email_normalized=? AND user_account_id IS NULL").bind(account.id,row.email_normalized),
    env.DB.prepare("UPDATE circles SET owner_account_id=? WHERE lower(trim(host_email))=? AND owner_account_id IS NULL").bind(account.id,row.email_normalized)
   ]);
+  const linkedMedia=await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(account.id).first();
+  if(linkedMedia)await env.DB.prepare("INSERT OR IGNORE INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)").bind(await hashOpaqueToken(issued.token),linkedMedia.id,now,issued.expires,now).run();
   return json({ok:true,account:{email:row.email_normalized,expires_at:issued.expires}},200,{"set-cookie":cookie(USER_COOKIE,issued.token,USER_TTL)});
  }
  if(path==="/api/account/dashboard"&&request.method==="GET"){
@@ -106,7 +108,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   const account=await currentUser(request,env);return json(account?{authenticated:true,account:{email:account.email_normalized}}:{authenticated:false});
  }
  if(path==="/api/account/auth/logout"&&request.method==="POST"){
-  const token=readCookie(request,USER_COOKIE);if(validToken(token))await env.DB.prepare("UPDATE user_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,await hashOpaqueToken(token)).run();
+  const token=readCookie(request,USER_COOKIE);if(validToken(token)){const hash=await hashOpaqueToken(token);await env.DB.batch([env.DB.prepare("UPDATE user_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash),env.DB.prepare("UPDATE media_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash)]);}
   return json({ok:true},200,{"set-cookie":clear(USER_COOKIE)});
  }
  if(path==="/api/admin/auth/bootstrap"&&request.method==="POST"){
