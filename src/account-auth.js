@@ -10,6 +10,13 @@ const cookie=(name,token,age)=>name+"="+token+"; Path=/; Max-Age="+age+"; Secure
 const clear=name=>name+"=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict";
 const validToken=x=>typeof x==="string"&&/^[a-f0-9]{64}$/i.test(x);
 const nowIso=()=>new Date().toISOString();
+async function readJson(request){
+ const type=String(request.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+ if(type!=="application/json")throw new Error("Send this request as JSON.");
+ const declared=Number(request.headers.get("content-length")||0);if(declared>4096)throw new Error("Request body is too large.");
+ const raw=await request.text();if(new TextEncoder().encode(raw).byteLength>4096)throw new Error("Request body is too large.");
+ try{return JSON.parse(raw)}catch{throw new Error("Invalid JSON.")}
+}
 const response=(json,data,status=200,headers={})=>json(data,status,headers);
 
 async function currentUser(req,env){
@@ -64,7 +71,7 @@ async function bootstrapOwner(req,env){
 export async function handleAccountAuthRoute({request,env,json,sendEmail}){
  const url=new URL(request.url),path=url.pathname,now=nowIso();
  if(path==="/api/account/auth/request"&&request.method==="POST"){
-  let data;try{data=await request.json()}catch{return json({error:"Invalid request."},400)}
+  let data;try{data=await readJson(request)}catch(error){return json({error:error.message},400)}
   const email=normalizeAccountEmail(data?.email);if(!email)return json({error:"Enter a valid email address."},400);
   const id=crypto.randomUUID();
   await env.DB.prepare("INSERT OR IGNORE INTO user_accounts(id,email_normalized,status,created_at,updated_at) VALUES(?,?,'active',?,?)").bind(id,email,now,now).run();
@@ -73,7 +80,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   return json({ok:true,message:"If this address can receive a sign-in link, an email will arrive shortly."});
  }
  if(path==="/api/account/auth/complete"&&request.method==="POST"){
-  let data;try{data=await request.json()}catch{return json({error:"Invalid sign-in link."},400)}
+  let data;try{data=await readJson(request)}catch(error){return json({error:error.message},400)}
   if(!validToken(data?.token))return json({error:"This sign-in link is invalid or expired."},400);
   const hash=await hashOpaqueToken(data.token),row=await env.DB.prepare("SELECT email_normalized FROM user_auth_tokens WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?").bind(hash,now).first();
   if(!row)return json({error:"This sign-in link is invalid, expired, or already used."},401);
@@ -126,7 +133,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
  }
  if(path==="/api/admin/invites"&&request.method==="POST"){
   const actor=await currentAdmin(request,env);if(!actor||actor.role!=="owner")return json({error:"Only the site owner can invite administrators."},403);
-  let data;try{data=await request.json()}catch{return json({error:"Invalid invitation."},400)}
+  let data;try{data=await readJson(request)}catch(error){return json({error:error.message},400)}
   const email=normalizeAccountEmail(data?.email),role=data?.role;
   if(!email||role!=="admin")return json({error:"Enter a valid email and administrator role."},400);
   const existing=await env.DB.prepare("SELECT id,status FROM admin_users WHERE email_normalized=?").bind(email).first();
@@ -139,7 +146,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   return json({ok:true,message:"Administrator invitation sent."},201);
  }
  if(path==="/api/admin/auth/accept"&&request.method==="POST"){
-  let data;try{data=await request.json()}catch{return json({error:"Invalid invitation."},400)}
+  let data;try{data=await readJson(request)}catch(error){return json({error:error.message},400)}
   if(!validToken(data?.token))return json({error:"This invitation is invalid or expired."},400);
   const hash=await hashOpaqueToken(data.token),invite=await env.DB.prepare("SELECT id,email_normalized,role FROM admin_invites WHERE token_hash=? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>?").bind(hash,now).first();
   if(!invite)return json({error:"This invitation is invalid, expired, or already used."},401);
