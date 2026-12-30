@@ -11,6 +11,7 @@ test("unified account schema keeps general identity separate from hosted-media o
   assert.match(sql, /CREATE TABLE admin_users/);
   assert.match(sql, /CREATE TABLE admin_invites/);
   assert.match(sql, /CREATE TABLE admin_sessions/);
+  assert.match(sql, /CREATE TABLE admin_audit_log/);
   assert.match(sql, /ALTER TABLE media_accounts ADD COLUMN user_account_id/);
   assert.match(sql, /ALTER TABLE circles ADD COLUMN owner_account_id/);
   assert.doesNotMatch(sql, /INSERT INTO media_accounts/);
@@ -41,6 +42,15 @@ test("verified user sessions link existing media accounts and circle ownership b
   assert.match(auth, /UPDATE media_accounts SET user_account_id=\? WHERE email_normalized=\?/);
   assert.match(auth, /UPDATE circles SET owner_account_id=\? WHERE lower\(trim\(host_email\)\)=\?/);
   assert.match(auth, /INSERT OR IGNORE INTO media_sessions/);
+});
+
+test("existing hosted-media sign-in also establishes the linked general account session", async () => {
+  const media = await read("src/media/auth.js");
+  const auth = await read("src/account-auth.js");
+  assert.match(auth, /const USER_COOKIE="__Host-wf_media_session"/);
+  assert.match(media, /INSERT OR IGNORE INTO user_accounts/);
+  assert.match(media, /INSERT INTO user_sessions/);
+  assert.match(media, /UPDATE user_sessions SET revoked_at/);
 });
 
 test("administrator invitations require an owner session and revocation revokes all sessions", async () => {
