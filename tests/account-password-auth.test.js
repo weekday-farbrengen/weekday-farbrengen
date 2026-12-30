@@ -23,5 +23,6 @@ test("password credentials are optional for users and administrators and preserv
  assert.match(login,/password-login-form/);
  const admin=await read("public/admin-access.html");
  assert.match(admin,/admin-password-form/);
- assert.match(admin,/admin-invite-form/);\n assert.match(admin,/admin-email-login-form/);
+ assert.match(admin,/admin-invite-form/);
+ assert.match(admin,/admin-email-login-form/);
 });
