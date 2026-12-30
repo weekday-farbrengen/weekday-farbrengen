@@ -10,7 +10,7 @@
 - Cloudflare Worker secret values are write-only. Do not plan to export or read them back from the existing Worker.
 - Recover credentials from the relevant provider account or the owner's approved password/secret manager. If a value cannot be recovered, rotate/reissue it at the provider and update the affected integration deliberately.
 - Preserve the existing YouTube token-encryption key. Do not rotate it without a planned migration of the encrypted Production refresh token. If it is lost, the encrypted token may no longer be decryptable and the channel must be re-authorized.
-- Do not set `MEDIA_UPLOADS_ENABLED=true`, `YOUTUBE_PUBLISHING_ENABLED=true`, or `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` as part of reconstruction. Keep livestream checkout fail-closed.
+- Preserve the owner-approved `MEDIA_UPLOADS_ENABLED=true` Production setting when reconstructing the current approved configuration. Do not set `YOUTUBE_PUBLISHING_ENABLED=true` or `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` as part of reconstruction. Keep livestream checkout fail-closed.
 - A fresh Worker must be isolated: no Production custom domain, no Production D1/R2 bindings, no customer traffic, and no destructive operations. Owner confirmation is required before any Production cutover or destructive restore.
 
 ## 2. Source-controlled configuration
@@ -23,16 +23,17 @@ Rebuild from the exact approved application commit and its `wrangler.jsonc`. Ver
 - Static assets binding `ASSETS`.
 - Rate-limit binding `API_RATE_LIMITER` and its environment-specific namespace.
 - Production and Staging remain isolated; never substitute Staging database/bucket IDs for Production or vice versa.
-- Production variables are restored from the committed configuration, but release gates remain closed.
+- Production variables are restored from the committed configuration. Hosted uploads are owner-approved and enabled; YouTube publishing and external RTMP/livestream startup remain gated.
 
 Current source configuration includes these non-secret variables (confirm against the selected recovery commit before use):
 - `R2_BUCKET_NAME`
 - `REALTIMEKIT_ACCOUNT_ID`, `REALTIMEKIT_APP_ID`, `REALTIMEKIT_HOST_PRESET`
 - `STRIPE_PUBLISHABLE_KEY`
 - `STRIPE_HOSTED_STORAGE_PRICE_ID`, `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`
+- `MEDIA_UPLOADS_ENABLED=true` (owner-approved hosted-upload gate)
 - `YOUTUBE_PUBLISHING_ENABLED=false`
 
-`MEDIA_UPLOADS_ENABLED` must remain absent/false in Production. `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` must remain unset until its separate post-soft-launch interoperability acceptance passes.
+`MEDIA_UPLOADS_ENABLED=true` is the approved Production setting and must be preserved by deployments. `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` must remain unset until its separate post-soft-launch interoperability acceptance passes.
 
 ## 3. Production Worker runtime secret-name inventory
 
@@ -86,7 +87,7 @@ Therefore:
 3. Validate source-controlled configuration and binding names. Apply only migrations to the temporary D1.
 4. Populate the temporary Worker using disposable/test credentials where available. For Production-only credentials, record the recovery source and required owner action without copying or testing the live value.
 5. Check secret-name presence and basic format only. Do not log values, hash values, key fragments, or environment dumps.
-6. Confirm the feature gates remain closed and that no provider call, payment, upload, email, broadcast, YouTube publication, or customer notification was initiated.
+6. Confirm only the approved hosted-upload gate is enabled; Stripe billing/checkout, livestream startup/external RTMP, and YouTube publishing remain closed. Do not initiate uploads, payments, email, broadcasts, YouTube publication, or customer notifications during a reconstruction rehearsal.
 7. Run application tests and isolated D1 restore/equivalence checks. Keep R2 object recovery and pointer reconciliation as separate acceptance items.
 8. Record elapsed time and the latest recoverable snapshot timestamp. These are inputs to measured RTO/RPO; do not claim the 8-hour/24-hour targets until a timed drill demonstrates them.
 9. Destroy only the temporary recovery resources after evidence is retained. Production remains untouched.

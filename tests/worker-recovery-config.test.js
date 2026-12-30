@@ -25,14 +25,16 @@ test('Production and Staging recovery bindings are distinct', () => {
   assert.notEqual(prodLimiter.namespace_id, stageLimiter.namespace_id);
 });
 
-test('Production reconstruction keeps customer-facing release gates closed', () => {
-  assert.notEqual(String(config.vars?.MEDIA_UPLOADS_ENABLED).toLowerCase(), 'true');
+test('Production reconstruction preserves the approved hosted-upload gate and keeps other release gates closed', () => {
+  assert.equal(String(config.vars?.MEDIA_UPLOADS_ENABLED).toLowerCase(), 'true');
   assert.equal(String(config.vars?.YOUTUBE_PUBLISHING_ENABLED).toLowerCase(), 'false');
+  assert.notEqual(String(config.vars?.REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED).toLowerCase(), 'true');
   assert.notEqual(String(config.env?.staging?.vars?.R2_BUCKET_NAME), String(config.vars?.R2_BUCKET_NAME));
 });
 
 test('Worker recovery runbook inventories source-controlled Production provider variables', () => {
   const requiredVariables = [
+    'MEDIA_UPLOADS_ENABLED',
     'R2_BUCKET_NAME',
     'REALTIMEKIT_ACCOUNT_ID',
     'REALTIMEKIT_APP_ID',
