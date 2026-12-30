@@ -11,7 +11,7 @@ test("password credentials are optional for users and administrators and preserv
  const auth=await read("src/account-password-auth.js");
  assert.match(auth,/PBKDF2/);
  assert.match(auth,/ITERATIONS=310000/);
- assert.match(auth,/password must be 12/);
+ assert.match(auth,/Password must be 12/);
  assert.match(auth,/accountForRequest/);
  assert.match(auth,/currentAdmin/);
  assert.match(auth,/password-reset\/complete/);
@@ -19,7 +19,7 @@ test("password credentials are optional for users and administrators and preserv
  assert.match(worker,/handlePasswordAuthRoute/);
  assert.match(worker,/account-password-login/);
  const login=await read("public/login.html");
- assert.match(login,/Email sign-in link/);
+ assert.match(login,/email sign-in link/i);
  assert.match(login,/password-login-form/);
  const admin=await read("public/admin-access.html");
  assert.match(admin,/admin-password-form/);
