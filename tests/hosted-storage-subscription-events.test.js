@@ -191,3 +191,54 @@ test("customer.subscription.updated reactivates a subscription and supersedes pe
   assert.equal(update.args[1], "active");
   assert.ok(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")));
 });
+
+
+test("customer.subscription.paused pauses hosted storage without starting archive work", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "active" } });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_subscription_paused_123",
+      type: "customer.subscription.paused",
+      data: { object: {
+        id: subscriptionId,
+        object: "subscription",
+        status: "paused",
+        cancel_at_period_end: false,
+        metadata: { hosted_storage_record_id: localId }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.status, "paused");
+  const update = DB.calls.find(x => x.sql.includes("SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?"));
+  assert.ok(update);
+  assert.equal(update.args[1], "paused");
+  assert.equal(DB.calls.some(x => x.sql.includes("INSERT OR IGNORE INTO media_archive_jobs")), false);
+});
+
+test("customer.subscription.resumed restores active status and supersedes pending archive work", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "paused" } });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_subscription_resumed_123",
+      type: "customer.subscription.resumed",
+      data: { object: {
+        id: subscriptionId,
+        object: "subscription",
+        status: "active",
+        cancel_at_period_end: false,
+        metadata: { hosted_storage_record_id: localId }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.status, "active");
+  const update = DB.calls.find(x => x.sql.includes("SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?"));
+  assert.ok(update);
+  assert.equal(update.args[1], "active");
+  assert.ok(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")));
+});
