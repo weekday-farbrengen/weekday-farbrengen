@@ -1,0 +1,7 @@
+const $=s=>document.querySelector(s);
+async function api(path,options={}){const r=await fetch(path,{...options,credentials:"same-origin",cache:"no-store",headers:{"content-type":"application/json",...(options.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed");return d}
+const form=$("#login-form"),status=$("#login-status");
+async function check(){const s=await api("/api/account/session");if(s.authenticated){location.replace("/account.html");return true}return false}
+async function complete(){const token=new URLSearchParams(location.hash.slice(1)).get("token");if(!token)return false;history.replaceState(null,"",location.pathname);$("#login-request").hidden=true;$("#login-complete").hidden=false;try{await api("/api/account/auth/complete",{method:"POST",body:JSON.stringify({token})});$("#login-complete-status").textContent="Signed in. Opening your account…";location.replace("/account.html");return true}catch(e){$("#login-request").hidden=false;$("#login-complete").hidden=true;status.textContent=e.message;return true}}
+form.addEventListener("submit",async e=>{e.preventDefault();if(!form.reportValidity())return;const b=$("#login-submit");b.disabled=true;status.textContent="Sending your sign-in link…";try{const d=await api("/api/account/auth/request",{method:"POST",body:JSON.stringify({email:$("#login-email").value})});status.textContent=d.message||"Check your email."}catch(e){status.textContent=e.message}finally{b.disabled=false}});
+complete().then(done=>{if(!done)check().catch(()=>{})});
