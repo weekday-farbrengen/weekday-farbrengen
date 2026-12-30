@@ -3,13 +3,18 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const api=async(path,opts={})=>{const r=await fetch(path,opts);let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||'Request failed');return d};
 let adminToken='';
 async function loadAdminPanel(){
- const entered=$('#admin-token').value.trim();if(entered)adminToken=entered;
- const token=adminToken,panel=$('#admin-panel');
- if(!token){panel.textContent='Enter your admin token.';return}
- const headers={authorization:'Bearer '+token,'content-type':'application/json'};
+ const entered=$('#admin-token').value.trim(),panel=$('#admin-panel');
+ const loginStatus=document.querySelector('#admin-login-status');
  panel.textContent='Loading admin dashboard…';
- const loginStatus=document.querySelector('#admin-login-status');if(loginStatus)loginStatus.textContent='Signing in…';
  try{
+  const invite=new URLSearchParams(location.hash.slice(1)).get('invite');
+  if(invite){history.replaceState(null,'',location.pathname);await api('/api/admin/auth/accept',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:invite})});}
+  else if(entered){if(loginStatus)loginStatus.textContent='Creating a secure administrator session…';await api('/api/admin/auth/bootstrap',{method:'POST',headers:{authorization:'Bearer '+entered,'content-type':'application/json'},body:'{}'});$('#admin-token').value='';}
+  const session=await api('/api/admin/auth/session');
+  if(!session.authenticated){$('#admin-login').hidden=false;$('#admin-dashboard').hidden=true;if(loginStatus)loginStatus.textContent='Enter the owner access token or open an administrator invitation link.';return;}
+  const headers={'content-type':'application/json'};
+  $('#admin-login').hidden=true;$('#admin-dashboard').hidden=false;
+  await loadAdminUsers(session);
   const d=await api('/api/admin/overview',{headers});
   $('#admin-token').value='';
   $('#admin-login').hidden=true;$('#admin-dashboard').hidden=false;
@@ -43,7 +48,7 @@ async function loadAdminPanel(){
  }catch(e){if(!$('#admin-login').hidden){adminToken='';$('#admin-token').value='';const status=document.querySelector('#admin-login-status');if(status)status.textContent='Sign-in failed: '+e.message+' Check the token and try again.';}else{panel.textContent=e.message+' Check the token and try again.'}}
 }
 $('#admin-load').onclick=loadAdminPanel;
-$('#admin-logout').onclick=()=>{adminToken='';$('#admin-token').value='';$('#admin-panel').textContent='';$('#admin-login').hidden=false;$('#admin-dashboard').hidden=true;};
+$('#admin-logout').onclick=async()=>{try{await api('/api/admin/auth/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});}catch{}adminToken='';$('#admin-token').value='';$('#admin-panel').textContent='';$('#admin-login').hidden=false;$('#admin-dashboard').hidden=true;};
 function organizeAdminNavigation(panel){
  const nav=panel.querySelector('.admin-portal-nav');if(!nav)return;
  const groups=[
@@ -292,4 +297,14 @@ return (a.refund_history||[]).map(r=>'<div class="admin-row"><b>'+esc(dollars(r.
  section.querySelector('#refund-account-search').addEventListener('click',search);
  query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();search()}});
  loadFlagged();
+}
+
+loadAdminPanel();
+
+async function loadAdminUsers(session){
+ const tools=$('#admin-user-tools');if(!tools)return;
+ tools.hidden=session?.admin?.role!=='owner';if(tools.hidden)return;
+ const list=$('#admin-user-list'),form=$('#admin-invite-form'),status=$('#admin-invite-status');
+ try{const d=await api('/api/admin/users');list.innerHTML='<h3>Current administrators</h3>'+(d.users||[]).map(u=>'<div class="admin-row"><b>'+esc(u.email_normalized)+'</b> · '+esc(u.role)+' · '+esc(u.status)+(u.role==='owner'?'':' <button type="button" data-revoke-admin="'+esc(u.id)+'">Revoke access</button>')+'</div>').join('')+'<h3>Pending invitations</h3>'+(d.invites||[]).map(i=>'<div class="admin-row">'+esc(i.email_normalized)+' · '+esc(i.role)+' · expires '+esc(i.expires_at)+'</div>').join('');list.querySelectorAll('[data-revoke-admin]').forEach(b=>b.onclick=async()=>{if(!confirm('Revoke this administrator and all of their active sessions?'))return;b.disabled=true;try{await api('/api/admin/users/'+encodeURIComponent(b.dataset.revokeAdmin)+'/revoke',{method:'POST'});await loadAdminUsers(session)}catch(e){status.textContent=e.message;b.disabled=false}})}catch(e){status.textContent=e.message}
+ if(!form.dataset.bound){form.dataset.bound='1';form.addEventListener('submit',async e=>{e.preventDefault();if(!form.reportValidity())return;const b=form.querySelector('button');b.disabled=true;status.textContent='Sending invitation…';try{await api('/api/admin/invites',{method:'POST',body:JSON.stringify({email:$('#admin-invite-email').value,role:$('#admin-invite-role').value})});form.reset();status.textContent='Invitation sent.';await loadAdminUsers(session)}catch(error){status.textContent=error.message}finally{b.disabled=false}})}
 }
