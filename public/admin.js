@@ -14,6 +14,7 @@ async function loadAdminPanel(){
   if(!session.authenticated){$('#admin-login').hidden=false;$('#admin-dashboard').hidden=true;if(loginStatus)loginStatus.textContent='Enter the owner access token or open an administrator invitation link.';return;}
   const headers={'content-type':'application/json'};
   $('#admin-login').hidden=true;$('#admin-dashboard').hidden=false;
+  await loadAdminUsers(session);
   const d=await api('/api/admin/overview',{headers});
   $('#admin-token').value='';
   $('#admin-login').hidden=true;$('#admin-dashboard').hidden=false;
@@ -299,3 +300,11 @@ return (a.refund_history||[]).map(r=>'<div class="admin-row"><b>'+esc(dollars(r.
 }
 
 loadAdminPanel();
+
+async function loadAdminUsers(session){
+ const tools=$('#admin-user-tools');if(!tools)return;
+ tools.hidden=session?.admin?.role!=='owner';if(tools.hidden)return;
+ const list=$('#admin-user-list'),form=$('#admin-invite-form'),status=$('#admin-invite-status');
+ try{const d=await api('/api/admin/users');list.innerHTML='<h3>Current administrators</h3>'+(d.users||[]).map(u=>'<div class="admin-row"><b>'+esc(u.email_normalized)+'</b> · '+esc(u.role)+' · '+esc(u.status)+(u.role==='owner'?'':' <button type="button" data-revoke-admin="'+esc(u.id)+'">Revoke access</button>')+'</div>').join('')+'<h3>Pending invitations</h3>'+(d.invites||[]).map(i=>'<div class="admin-row">'+esc(i.email_normalized)+' · '+esc(i.role)+' · expires '+esc(i.expires_at)+'</div>').join('');list.querySelectorAll('[data-revoke-admin]').forEach(b=>b.onclick=async()=>{if(!confirm('Revoke this administrator and all of their active sessions?'))return;b.disabled=true;try{await api('/api/admin/users/'+encodeURIComponent(b.dataset.revokeAdmin)+'/revoke',{method:'POST'});await loadAdminUsers(session)}catch(e){status.textContent=e.message;b.disabled=false}})}catch(e){status.textContent=e.message}
+ if(!form.dataset.bound){form.dataset.bound='1';form.addEventListener('submit',async e=>{e.preventDefault();if(!form.reportValidity())return;const b=form.querySelector('button');b.disabled=true;status.textContent='Sending invitation…';try{await api('/api/admin/invites',{method:'POST',body:JSON.stringify({email:$('#admin-invite-email').value,role:$('#admin-invite-role').value})});form.reset();status.textContent='Invitation sent.';await loadAdminUsers(session)}catch(error){status.textContent=error.message}finally{b.disabled=false}})}
+}
