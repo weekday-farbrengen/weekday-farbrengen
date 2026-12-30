@@ -146,3 +146,36 @@ test("refund processing retries rather than silently dropping a refund before it
   assert.equal(result.retry, true);
   assert.equal(result.reason, "storage_receipt_not_found_for_refund");
 });
+
+
+for (const [eventType, expectedPaymentStatus] of [
+  ["invoice.payment_failed", "failed"],
+  ["invoice.payment_action_required", "requires_action"]
+]) {
+  test(eventType + " pauses hosted-storage uploads without recording a paid receipt", async () => {
+    const DB = fakeDb({ subscription: { ...subscription, status: "active" } });
+    const result = await processHostedStorageStripeEvent({
+      env: { DB },
+      nowIso: "2026-12-24T02:10:00.000Z",
+      event: {
+        id: "evt_" + expectedPaymentStatus + "_123",
+        type: eventType,
+        created: 2000,
+        data: { object: {
+          id: "in_12345678",
+          subscription: "sub_12345678",
+          amount_due: 76,
+          currency: "usd",
+          lines: { data: [] }
+        } }
+      }
+    });
+    assert.equal(result.processed, true);
+    assert.equal(result.status, "past_due");
+    const update = DB.calls.find(x => x.sql.includes("UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE"));
+    assert.ok(update);
+    assert.equal(update.args[1], "past_due");
+    assert.equal(update.args[4], expectedPaymentStatus);
+    assert.equal(DB.calls.some(x => x.sql.includes("INSERT INTO media_storage_receipts")), false);
+  });
+}
