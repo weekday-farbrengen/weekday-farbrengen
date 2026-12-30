@@ -22,3 +22,13 @@ CREATE TABLE account_password_reset_tokens (
   CHECK(expires_at>created_at)
 );
 CREATE INDEX idx_password_reset_account ON account_password_reset_tokens(account_type,account_id,expires_at);
+
+CREATE TABLE admin_auth_tokens (
+  token_hash TEXT PRIMARY KEY NOT NULL CHECK(length(token_hash)=64 AND token_hash NOT GLOB '*[^0-9a-f]*'),
+  email_normalized TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  CHECK(expires_at>created_at)
+);
+CREATE INDEX idx_admin_auth_tokens_email_expiry ON admin_auth_tokens(email_normalized,expires_at);
