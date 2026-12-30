@@ -343,3 +343,34 @@ This addendum supersedes earlier deployment and Staging credential status notes 
 - PR [#185](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/185) merged as `84199273bcf46eee5afc1bbea6aa27600a84d588`. It adds signature-verified acknowledgement of `v2.core.event_destination.ping` in the hosted-storage handler and a regression test proving the ping path makes no billing database writes.
 - Production deployment run [#52649096029](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52649096029) completed successfully. Post-merge Security [#52649096019](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52649096019) and CodeQL [#52649096072](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52649096072) both passed.
 - No synthetic events, test payments, charges, refunds, or customer-data changes were generated. Actual Stripe ping delivery has not yet been confirmed. Hosted uploads and billing remain disabled; livestream checkout remains fail-closed; no provider/device acceptance is inferred from this deployment.
+
+
+
+## Hosted media & livestream execution update — December 29, 2026
+
+This addendum supersedes earlier status notes where they conflict with the current verified state.
+
+### Production deployment and automated checks — passed
+
+- PR [#187](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/187), merged as `cad95eb45bc0ca600079197a26187d8b7b2d9099`, adds hosted-storage lifecycle regression coverage for failed invoices, payment-action-required invoices, subscription pause, and subscription resume.
+- Production deployment [#52650287578](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52650287578) (deployment #377), Security [#52650287658](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52650287658), and CodeQL [#52650287692](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52650287692) all completed successfully.
+- PR #187 contains regression tests only; no customer-facing runtime behavior or release gates were changed. No live payments, charges, refunds, synthetic webhook events, or customer-data mutations were performed.
+
+### Production Stripe configuration — enabled, delivery confirmation outstanding
+
+- The Live hosted-storage Product, $0.76/month Price per decimal 2 GB block, and restricted Billing Portal configuration are active.
+- Both Production v2 event destinations remain enabled with the intended Worker URLs and Thin event subscriptions: livestream (10 event types) and hosted storage (14 event types).
+- The hosted-storage ping handler is deployed and acknowledges a signature-verified destination ping without billing database writes.
+- **Actual Stripe-to-Worker ping delivery is confirmed for both Production destinations.** On December 29, 2026, Stripe Workbench showed `200 OK` for the Hosted Storage ping (`evt_65W1ZQxje3DCJouf1Le16Vz33hPJSQvGLX9vR3Sk4YCUjY`, delivered at 8:14:52 PM EST) and the Livestream ping (`evt_65W1ZQNuTZG4xO3YhP416Vz33hPJSQvGLX9vR3Sk4YCFTk`, delivered at 8:14:15 PM EST). This confirms Stripe successfully delivered each ping to its webhook endpoint and the endpoint acknowledged it. No payments or charges were created.
+
+### Current hosted media & livestream release gates
+
+- Hosted uploads and hosted-storage billing remain disabled in Production.
+- Livestream checkout/provider start remain fail-closed; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset.
+- Remaining acceptance evidence includes real R2 hosted upload/resume/cancel/quota/download/playback/archive behavior; Stripe checkout/invoice/failure/cancellation/refund reconciliation; RealtimeKit-to-Mux RTMP, shutdown/reconnect, signed playback and recording import; and Android, iOS Safari, and desktop acceptance.
+- Automated tests and successful Production deployments do not replace provider/device acceptance. No release gate is to be opened based only on CI.
+- Operating boundary: until the entire project reaches 100%, development, configuration, and testing are performed against Production only; do not use Staging. Continue to avoid synthetic payment events, live charges, refunds, or destructive/irreversible tests.
+
+### Next execution
+
+Continue safe code and configuration review without reopening completed webhook-handler or lifecycle-test work. Resolve any concrete repository-side defects through reviewed changes and Production deployment. Webhook transport is now verified. The broader provider, billing-lifecycle, media, and device acceptance gates remain separately pending.

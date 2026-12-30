@@ -23,7 +23,7 @@ This stage defines metadata required for the private hosted-media upload flow:
 
 - Recording bytes remain in the private R2 bucket; D1 stores metadata, reservations, and the opaque multipart upload ID only.
 - The browser uploads parts through authenticated, account-scoped Worker routes. No public or anonymous upload endpoint is introduced.
-- Per-part hashes, sizes, and R2 ETags are persisted in D1. The user-facing flow still does not resume after the browser page is closed or reloaded.
+- Per-part hashes, sizes, and R2 ETags are persisted in D1. The account page lists active uploads after reload; when the user reselects the exact same file (matching name, MIME type, and size), the browser re-hashes saved local parts against the server-persisted SHA-256 values and skips only verified parts. The page must remain open while active transfer is running.
 - Production deployment and remote migration application occurred automatically after a prior merge; this was not a separately approved release. Staging and feature-flag state still require verification.
 
 ## Integration requirements before merge
@@ -48,7 +48,7 @@ The Worker now contains passwordless-session-gated multipart upload routes:
 - Upload reservations last 12 hours. Per-part metadata is persisted, and a resumed session verifies each previously uploaded part from the user's locally selected file. The page must remain open while bytes are actively transferring.
 - The per-file ceiling does not increase account storage. The 2 GB base quota and admin-approved 2 GB grants remain independently enforced. A paid storage subscription is priced on the full allocation from the first 2 GB.
 - Each 32 MiB part is buffered and hashed independently with native Web Crypto; the Worker never re-reads the completed 10 GB object to calculate one enormous hash. The final digest covers the ordered part numbers, byte sizes, and part SHA-256 values. Existing Mux imports retain `sha256-full-file-v1`. A future plan upgrade may make whole-file hashing more practical, but any switch must be benchmarked and recorded as a checksum-format change.
-- Do not enable hosted uploads until the Staging migration, Worker routes, cleanup, Worker CPU/memory behavior, and browser/device tests are verified.
+- Do not enable hosted uploads until the Production migration, Worker routes, cleanup, Worker CPU/memory behavior, and browser/device acceptance are verified. Until the entire project reaches 100%, perform development, configuration, and testing against Production only; do not use Staging. Keep uploads gated until the owner-approved Production acceptance evidence and release decision are complete.
 
 ## Admin-reviewed storage increments
 
