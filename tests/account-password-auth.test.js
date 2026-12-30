@@ -32,8 +32,7 @@ test("account credential scripts share their page bootstrap without redeclaring 
  const account=await read("public/account-credentials.js");
  const admin=await read("public/admin-password.js");
  for(const source of [login,account,admin]){
-  assert.doesNotMatch(source,/^const \$\s*=/m);
-  assert.doesNotMatch(source,/^const api\s*=/m);
+  assert.match(source,/^\(\(\)=>\{/);
  }
  const home=await read("public/index.html");
  assert.match(home,/id="account-nav-link"/);
