@@ -33,7 +33,7 @@ async function issueSession(env,table,idColumn,id,ttl){
 }
 async function sendLogin(env,email,origin,sendEmail,kind){
  const now=nowIso(),token=createOpaqueToken(),hash=await hashOpaqueToken(token),expires=new Date(Date.now()+TOKEN_TTL*1000).toISOString();
- const table=kind==="admin"?"admin_invites":"user_auth_tokens";
+ 
  if(kind==="user"){
   await env.DB.batch([
    env.DB.prepare("DELETE FROM user_auth_tokens WHERE email_normalized=? AND consumed_at IS NULL").bind(email),
@@ -126,9 +126,9 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   const actor=await currentAdmin(request,env);if(!actor||actor.role!=="owner")return json({error:"Only the site owner can invite administrators."},403);
   let data;try{data=await request.json()}catch{return json({error:"Invalid invitation."},400)}
   const email=normalizeAccountEmail(data?.email),role=data?.role;
-  if(!email||!["admin","support"].includes(role))return json({error:"Enter a valid email and administrator role."},400);
+  if(!email||role!=="admin")return json({error:"Enter a valid email and administrator role."},400);
   const existing=await env.DB.prepare("SELECT id,status FROM admin_users WHERE email_normalized=?").bind(email).first();
-  if(existing?.status==="active")return json({error:"That email already has active administrator access."},409);
+  if(existing?.status==="active"||existing?.role==="owner")return json({error:"That email already has administrator access."},409);
   const token=createOpaqueToken(),hash=await hashOpaqueToken(token),id=crypto.randomUUID(),expires=new Date(Date.now()+7*24*60*60*1000).toISOString();
   await env.DB.prepare("INSERT INTO admin_invites(id,email_normalized,role,token_hash,invited_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?)").bind(id,email,role,hash,actor.id,now,expires).run();
   const link=new URL("/admin-access.html",url.origin);link.hash="invite="+encodeURIComponent(token);
@@ -143,7 +143,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   if(!invite)return json({error:"This invitation is invalid, expired, or already used."},401);
   const id=crypto.randomUUID();
   await env.DB.batch([
-   env.DB.prepare("INSERT INTO admin_users(id,email_normalized,role,status,invited_by,created_at,updated_at) SELECT ?,email_normalized,role,'active',invited_by,?,? FROM admin_invites WHERE id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(id,now,now,invite.id),
+   env.DB.prepare("INSERT INTO admin_users(id,email_normalized,role,status,invited_by,created_at,updated_at) SELECT ?,email_normalized,role,'active',invited_by,?,? FROM admin_invites WHERE id=? AND accepted_at IS NULL AND revoked_at IS NULL ON CONFLICT(email_normalized) DO UPDATE SET role=excluded.role,status='active',invited_by=excluded.invited_by,updated_at=excluded.updated_at WHERE admin_users.role<>'owner'").bind(id,now,now,invite.id),
    env.DB.prepare("UPDATE admin_invites SET accepted_at=? WHERE id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(now,invite.id)
   ]);
   const admin=await env.DB.prepare("SELECT id,email_normalized,role FROM admin_users WHERE email_normalized=? AND status='active'").bind(invite.email_normalized).first();
