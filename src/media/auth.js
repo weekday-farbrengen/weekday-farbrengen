@@ -104,7 +104,13 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
       env.DB.prepare("INSERT INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) SELECT ?,id,?,?,? FROM media_accounts WHERE id=? AND status='active' AND changes()=1")
         .bind(sessionHash, nowIso, sessionExpires, nowIso, account.id),
       env.DB.prepare("UPDATE media_accounts SET email_verified_at=COALESCE(email_verified_at,?),updated_at=? WHERE id=? AND status='active'")
-        .bind(nowIso, nowIso, account.id)
+        .bind(nowIso, nowIso, account.id),
+      env.DB.prepare("INSERT OR IGNORE INTO user_accounts(id,email_normalized,status,created_at,updated_at) VALUES(?,?,'active',?,?)")
+        .bind(crypto.randomUUID(),auth.email_normalized,nowIso,nowIso),
+      env.DB.prepare("UPDATE media_accounts SET user_account_id=(SELECT id FROM user_accounts WHERE email_normalized=?) WHERE id=? AND user_account_id IS NULL")
+        .bind(auth.email_normalized,account.id),
+      env.DB.prepare("INSERT INTO user_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) SELECT ?,id,?,?,? FROM user_accounts WHERE email_normalized=? AND status='active'")
+        .bind(sessionHash,nowIso,sessionExpires,nowIso,auth.email_normalized)
     ]);
     if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) {
       return json({ error: "This sign-in link has already been used or is no longer valid. Request a new one." }, 401);
@@ -128,7 +134,10 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
     const token = readCookie(request, SESSION_COOKIE_NAME);
     if (validOpaqueToken(token)) {
       const tokenHash = await hashOpaqueToken(token);
-      await env.DB.prepare("UPDATE media_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(nowIso, tokenHash).run();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE media_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(nowIso, tokenHash),
+        env.DB.prepare("UPDATE user_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(nowIso, tokenHash)
+      ]);
     }
     return json({ ok: true }, 200, { "set-cookie": clearSessionCookie() });
   }
