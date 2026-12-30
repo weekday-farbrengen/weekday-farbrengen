@@ -90,6 +90,19 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   ]);
   return json({ok:true,account:{email:row.email_normalized,expires_at:issued.expires}},200,{"set-cookie":cookie(USER_COOKIE,issued.token,USER_TTL)});
  }
+ if(path==="/api/account/dashboard"&&request.method==="GET"){
+  const account=await currentUser(request,env);if(!account)return json({error:"Sign in to view your account."},401);
+  const circles=await env.DB.prepare("SELECT id,name,day,time,cadence,status,first_date,end_date,created_at FROM circles WHERE owner_account_id=? ORDER BY created_at DESC").bind(account.id).all();
+  const media=await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(account.id).first();
+  let mediaItems=[],broadcasts=[];
+  if(media){
+   const items=await env.DB.prepare("SELECT id,display_name,content_type,size_bytes,visibility,status,created_at FROM media_items WHERE account_id=? ORDER BY created_at DESC LIMIT 100").bind(media.id).all();
+   mediaItems=items.results||[];
+   const live=await env.DB.prepare("SELECT id,circle_id,visibility,recording_choice,status,created_at,scheduled_start_at FROM live_broadcasts WHERE account_id=? ORDER BY created_at DESC LIMIT 100").bind(media.id).all();
+   broadcasts=live.results||[];
+  }
+  return json({account:{email:account.email_normalized},circles:circles.results||[],media_enabled:!!media,media_items:mediaItems,broadcasts});
+ }
  if(path==="/api/account/session"&&request.method==="GET"){
   const account=await currentUser(request,env);return json(account?{authenticated:true,account:{email:account.email_normalized}}:{authenticated:false});
  }
