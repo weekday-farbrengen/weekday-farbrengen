@@ -55,6 +55,37 @@ function fakeDb() {
   };
 }
 
+test("hosted-storage Stripe destination ping is acknowledged after signature verification without billing writes", async () => {
+  const ping = {
+    id: "evt_ping_123456789",
+    object: "v2.core.event",
+    type: "v2.core.event_destination.ping",
+    created: "2026-12-24T11:59:00.000Z",
+    livemode: false,
+    data: {}
+  };
+  const body = JSON.stringify(ping);
+  const DB = fakeDb();
+  const response = await handleHostedStorageStripeWebhookRoute({
+    request: new Request("https://example.com/api/webhooks/stripe/hosted-storage", {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": signedHeader(body) },
+      body
+    }),
+    env: { DB, STRIPE_HOSTED_STORAGE_WEBHOOK_SECRET: webhookSecret },
+    json: (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers }),
+    fetchImpl: async () => { throw new Error("A ping must not retrieve a Stripe resource."); },
+    nowMs
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    eventType: "v2.core.event_destination.ping",
+    ping: true
+  });
+  assert.equal(DB.calls.length, 0);
+});
+
 test("thin Stripe event retrieves the full event and related subscription, normalizes type and timestamp", async () => {
   const calls = [];
   const result = await retrieveThinStripeEvent({

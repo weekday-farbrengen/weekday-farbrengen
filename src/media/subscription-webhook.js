@@ -372,6 +372,11 @@ export async function handleHostedStorageStripeWebhookRoute({ request, env, json
       typeof event?.type !== "string") {
     return json({ error: "Invalid hosted-storage Stripe event." }, 400);
   }
+  // Stripe destination pings are signed Thin events without a related resource.
+  // Acknowledge them after signature verification; they are health checks, not billing events.
+  if (event.type === "v2.core.event_destination.ping") {
+    return json({ ok: true, eventType: event.type, ping: true });
+  }
   if (event.object === "v2.core.event") {
     if (!event.related_object || !event.data || typeof event.data !== "object") {
       return json({ error: "Invalid Stripe thin event notification." }, 400);
