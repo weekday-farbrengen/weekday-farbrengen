@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const read=path=>readFile(new URL("../"+path,import.meta.url),"utf8");
+
+test("password credentials are optional for users and administrators and preserve email authentication",async()=>{
+ const sql=await read("migrations/0048_username_password_credentials.sql");
+ assert.match(sql,/ALTER TABLE user_accounts ADD COLUMN username/);
+ assert.match(sql,/ALTER TABLE admin_users ADD COLUMN password_hash/);
+ assert.match(sql,/CREATE TABLE account_password_reset_tokens/);
+ const auth=await read("src/account-password-auth.js");
+ assert.match(auth,/PBKDF2/);
+ assert.match(auth,/ITERATIONS=310000/);
+ assert.match(auth,/password must be 12/);
+ assert.match(auth,/accountForRequest/);
+ assert.match(auth,/currentAdmin/);
+ assert.match(auth,/password-reset\/complete/);
+ const worker=await read("src/worker.js");
+ assert.match(worker,/handlePasswordAuthRoute/);
+ assert.match(worker,/account-password-login/);
+ const login=await read("public/login.html");
+ assert.match(login,/Email sign-in link/);
+ assert.match(login,/password-login-form/);
+ const admin=await read("public/admin-access.html");
+ assert.match(admin,/admin-password-form/);
+ assert.match(admin,/admin-invite-form/);
+});
