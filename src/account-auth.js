@@ -66,6 +66,7 @@ async function bootstrapOwner(req,env){
  const now=nowIso(),id=crypto.randomUUID();
  await env.DB.prepare("INSERT OR IGNORE INTO admin_users(id,email_normalized,role,status,created_at,updated_at) VALUES(?,?,'owner','active',?,?)").bind(id,email,now,now).run();
  const owner=await env.DB.prepare("SELECT id,email_normalized,role FROM admin_users WHERE email_normalized=? AND status='active'").bind(email).first();
+ if(owner)await env.DB.prepare("INSERT INTO admin_audit_log(id,actor_admin_id,action,subject_email,details,created_at) VALUES(?,?,'owner_session_created',?,'Owner authenticated with bootstrap credential.',?)").bind(crypto.randomUUID(),owner.id,email,now).run();
  return owner||null;
 }
 export async function handleAccountAuthRoute({request,env,json,sendEmail}){
@@ -140,6 +141,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   if(existing?.status==="active"||existing?.role==="owner")return json({error:"That email already has administrator access."},409);
   const token=createOpaqueToken(),hash=await hashOpaqueToken(token),id=crypto.randomUUID(),expires=new Date(Date.now()+7*24*60*60*1000).toISOString();
   await env.DB.prepare("INSERT INTO admin_invites(id,email_normalized,role,token_hash,invited_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?)").bind(id,email,role,hash,actor.id,now,expires).run();
+  await env.DB.prepare("INSERT INTO admin_audit_log(id,actor_admin_id,action,subject_email,details,created_at) VALUES(?,?,'invite_created',?,?,?)").bind(crypto.randomUUID(),actor.id,email,"Role: "+role,now).run();
   const link=new URL("/admin-access.html",url.origin);link.hash="invite="+encodeURIComponent(token);
   const sent=await sendEmail(env,email,"Weekday Farbrengen administrator invitation","You have been invited as a "+role+" for Weekday Farbrengen. Accept the invitation within 7 days:\n\n"+link.toString()+"\n\nIf you were not expecting this invitation, ignore this email.");
   if(!sent){await env.DB.prepare("UPDATE admin_invites SET revoked_at=? WHERE id=?").bind(now,id).run();return json({error:"Invitation email could not be sent. No access was granted."},503)}
@@ -157,6 +159,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   ]);
   const admin=await env.DB.prepare("SELECT id,email_normalized,role FROM admin_users WHERE email_normalized=? AND status='active'").bind(invite.email_normalized).first();
   if(!admin)return json({error:"Invitation could not be accepted."},409);
+  await env.DB.prepare("INSERT INTO admin_audit_log(id,actor_admin_id,action,subject_email,details,created_at) VALUES(?,?,'invite_accepted',?,'Administrator invitation accepted.',?)").bind(crypto.randomUUID(),invite.invited_by,admin.email_normalized,now).run();
   const issued=await issueSession(env,"admin_sessions","admin_id",admin.id,ADMIN_TTL);
   await env.DB.prepare("UPDATE admin_users SET last_login_at=?,updated_at=? WHERE id=?").bind(now,now,admin.id).run();
   return json({ok:true,admin:{email:admin.email_normalized,role:admin.role}},200,{"set-cookie":cookie(ADMIN_COOKIE,issued.token,ADMIN_TTL)});
@@ -171,9 +174,12 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   const actor=await currentAdmin(request,env);if(!actor||actor.role!=="owner")return json({error:"Only the site owner can revoke administrators."},403);
   const id=path.slice("/api/admin/users/".length,-"/revoke".length);
   if(!id||id===actor.id)return json({error:"You cannot revoke your own owner access."},400);
+  const subject=await env.DB.prepare("SELECT email_normalized FROM admin_users WHERE id=? AND role<>'owner'").bind(id).first();
+  if(!subject)return json({error:"Administrator not found."},404);
   await env.DB.batch([
    env.DB.prepare("UPDATE admin_users SET status='revoked',updated_at=? WHERE id=? AND role<>'owner'").bind(now,id),
-   env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE admin_id=? AND revoked_at IS NULL").bind(now,id)
+   env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE admin_id=? AND revoked_at IS NULL").bind(now,id),
+   env.DB.prepare("INSERT INTO admin_audit_log(id,actor_admin_id,action,subject_email,details,created_at) VALUES(?,?,'admin_revoked',?,'Administrator access and sessions revoked.',?)").bind(crypto.randomUUID(),actor.id,subject.email_normalized,now)
   ]);
   return json({ok:true});
  }
