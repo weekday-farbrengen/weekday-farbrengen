@@ -52,7 +52,6 @@ async function sendLogin(env,email,origin,sendEmail,kind){
 async function bootstrapOwner(req,env){
  const configured=String(env.ADMIN_TOKEN||"").trim(),auth=String(req.headers.get("authorization")||"");
  if(!configured||!auth.startsWith("Bearer "))return null;
- const expected=await hashOpaqueToken(createOpaqueToken()); // allocate fixed-size comparison buffers below
  const a=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(configured)));
  const b=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(auth.slice(7))));
  let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return null;
