@@ -385,3 +385,18 @@ Continue safe code and configuration review without reopening completed webhook-
 - This confirms the specific recurring scheduler SQL failure is resolved in Production. It does not prove an eligible real refund was processed, nor does it close Stripe refund lifecycle acceptance. No manual refund, synthetic event, test payment, charge, or customer-data mutation was triggered.
 - Hosted media & livestream remains **65%** as a rough evidence-based estimate. Hosted uploads and hosted-storage billing remain disabled; livestream checkout/provider start remain fail-closed; external RTMP confirmation remains unset. Real R2 upload/resume/cancel/quota/download/playback/archive behavior, Stripe checkout/invoice/failure/cancellation/refund reconciliation, RealtimeKit-to-Mux interoperability/shutdown/reconnect/signed playback/recording import, and Android/iOS Safari/desktop acceptance remain outstanding.
 - Operating boundary remains Production-only until the entire project reaches 100%. Do not use Staging, send synthetic payment events to Live endpoints, create live charges, or run destructive/irreversible tests.
+
+
+## Hosted uploads permanently enabled in Production — December 30, 2026
+
+- PR [#191](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/191) merged as `86f99e4dc10d7be5be64f412fda59f0089fedd87`. It sets the Production Wrangler variable `MEDIA_UPLOADS_ENABLED=true` and adds release-guard/recovery-config regression coverage. Staging/Preview settings were not changed.
+- Production deployment #381 (run [#52673319887](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52673319887)) succeeded. Application preflight, remote D1 migration step, Production secret preparation, and atomic Worker/assets/secrets deployment passed. Post-merge Security run [#52673319909](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52673319909) and CodeQL run [#52673319916](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52673319916) passed.
+- This is a permanent Production configuration change, not a temporary test toggle. The R2 `MEDIA_BUCKET` binding and `R2_BUCKET_NAME=weekday-farbrengen-media` were previously confirmed by the owner in the Production Worker dashboard.
+- Hosted upload routes are now enabled subject to their existing authentication, account isolation, quota, checksum, and lifecycle checks. **End-to-end runtime acceptance is not yet verified:** no real hosted upload, resume, cancellation, quota-boundary, cross-account isolation, download, playback, or archive test has yet been completed after enablement.
+- Hosted-storage Stripe billing remains disabled/not released. Livestream checkout/provider startup remain fail-closed; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset. Do not infer billing or livestream enablement from the upload flag.
+- No test file, customer file, R2 object, payment, charge, refund, or customer-data mutation was created by PR #191 or its deployment.
+- Hosted media & livestream remains **65%** pending safe live upload acceptance and the remaining billing/provider/device gates. Continue Production-only development/testing until the entire project reaches 100%; no Staging.
+
+### Next acceptance step
+
+Perform a small, private, non-sensitive Production upload using an authorized owner/test account, then verify completion, listing, download/playback, and cleanup. Keep it private and avoid payment, livestream, public sharing, or destructive tests. Resume/cancel/quota and account-isolation checks require their own controlled evidence; do not mark them passed based on the initial upload.
