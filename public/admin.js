@@ -3,13 +3,17 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const api=async(path,opts={})=>{const r=await fetch(path,opts);let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||'Request failed');return d};
 let adminToken='';
 async function loadAdminPanel(){
- const entered=$('#admin-token').value.trim();if(entered)adminToken=entered;
- const token=adminToken,panel=$('#admin-panel');
- if(!token){panel.textContent='Enter your admin token.';return}
- const headers={authorization:'Bearer '+token,'content-type':'application/json'};
+ const entered=$('#admin-token').value.trim(),panel=$('#admin-panel');
+ const loginStatus=document.querySelector('#admin-login-status');
  panel.textContent='Loading admin dashboard…';
- const loginStatus=document.querySelector('#admin-login-status');if(loginStatus)loginStatus.textContent='Signing in…';
  try{
+  const invite=new URLSearchParams(location.hash.slice(1)).get('invite');
+  if(invite){history.replaceState(null,'',location.pathname);await api('/api/admin/auth/accept',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:invite})});}
+  else if(entered){if(loginStatus)loginStatus.textContent='Creating a secure administrator session…';await api('/api/admin/auth/bootstrap',{method:'POST',headers:{authorization:'Bearer '+entered,'content-type':'application/json'},body:'{}'});$('#admin-token').value='';}
+  const session=await api('/api/admin/auth/session');
+  if(!session.authenticated){$('#admin-login').hidden=false;$('#admin-dashboard').hidden=true;if(loginStatus)loginStatus.textContent='Enter the owner access token or open an administrator invitation link.';return;}
+  const headers={'content-type':'application/json'};
+  $('#admin-login').hidden=true;$('#admin-dashboard').hidden=false;
   const d=await api('/api/admin/overview',{headers});
   $('#admin-token').value='';
   $('#admin-login').hidden=true;$('#admin-dashboard').hidden=false;
@@ -43,7 +47,7 @@ async function loadAdminPanel(){
  }catch(e){if(!$('#admin-login').hidden){adminToken='';$('#admin-token').value='';const status=document.querySelector('#admin-login-status');if(status)status.textContent='Sign-in failed: '+e.message+' Check the token and try again.';}else{panel.textContent=e.message+' Check the token and try again.'}}
 }
 $('#admin-load').onclick=loadAdminPanel;
-$('#admin-logout').onclick=()=>{adminToken='';$('#admin-token').value='';$('#admin-panel').textContent='';$('#admin-login').hidden=false;$('#admin-dashboard').hidden=true;};
+$('#admin-logout').onclick=async()=>{try{await api('/api/admin/auth/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});}catch{}adminToken='';$('#admin-token').value='';$('#admin-panel').textContent='';$('#admin-login').hidden=false;$('#admin-dashboard').hidden=true;};
 function organizeAdminNavigation(panel){
  const nav=panel.querySelector('.admin-portal-nav');if(!nav)return;
  const groups=[
@@ -293,3 +297,5 @@ return (a.refund_history||[]).map(r=>'<div class="admin-row"><b>'+esc(dollars(r.
  query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();search()}});
  loadFlagged();
 }
+
+loadAdminPanel();
