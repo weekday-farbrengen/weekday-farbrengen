@@ -15,7 +15,7 @@
 <section class="admin-access-card">
 <p class="eyebrow">Private administration</p>
 <h1>Admin control room</h1>
-<p class="muted">Authorized administrators only. Your access token is sent securely to the site's protected admin endpoints and is not saved in browser storage.</p>
+<p class="muted">Authorized administrators only. Sign in once; your secure administrator session remains active across page refreshes until it expires or is revoked.</p>
 <div id="admin-login">
 <label for="admin-token">Admin access token
 <input id="admin-token" type="password" autocomplete="current-password" spellcheck="false">
@@ -24,6 +24,7 @@
 <p id="admin-login-status" role="alert" aria-live="polite"></p>
 </div>
 <div id="admin-dashboard" hidden>
+<div id="admin-user-tools" hidden><h2>Administrator access</h2><form id="admin-invite-form"><label for="admin-invite-email">Invite by email</label><input id="admin-invite-email" type="email" maxlength="254" required><label for="admin-invite-role">Role</label><select id="admin-invite-role"><option value="admin">Administrator</option><option value="support">Support</option></select><button class="btn" type="submit">Send invitation</button></form><p id="admin-invite-status" role="status"></p><div id="admin-user-list"></div></div>
 <div class="admin-actions"><button id="admin-logout" class="btn outline" type="button">Sign out</button></div>
 <div id="admin-panel" aria-live="polite"><p>Enter your access token to load the dashboard.</p></div>
 </div>
