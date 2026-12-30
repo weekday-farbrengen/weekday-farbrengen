@@ -30,7 +30,8 @@ Current source configuration includes these non-secret variables (confirm agains
 - `REALTIMEKIT_ACCOUNT_ID`, `REALTIMEKIT_APP_ID`, `REALTIMEKIT_HOST_PRESET`
 - `STRIPE_PUBLISHABLE_KEY`
 - `STRIPE_HOSTED_STORAGE_PRICE_ID`, `STRIPE_HOSTED_STORAGE_PORTAL_CONFIGURATION_ID`
-- `MEDIA_UPLOADS_ENABLED=true` (owner-approved hosted-upload gate)\n- `YOUTUBE_PUBLISHING_ENABLED=false`
+- `MEDIA_UPLOADS_ENABLED=true` (owner-approved hosted-upload gate)
+- `YOUTUBE_PUBLISHING_ENABLED=false`
 
 `MEDIA_UPLOADS_ENABLED=true` is the approved Production setting and must be preserved by deployments. `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` must remain unset until its separate post-soft-launch interoperability acceptance passes.
 
