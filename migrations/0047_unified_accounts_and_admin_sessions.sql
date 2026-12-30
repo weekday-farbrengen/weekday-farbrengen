@@ -66,3 +66,13 @@ ALTER TABLE media_accounts ADD COLUMN user_account_id TEXT REFERENCES user_accou
 CREATE UNIQUE INDEX idx_media_accounts_user_account ON media_accounts(user_account_id) WHERE user_account_id IS NOT NULL;
 ALTER TABLE circles ADD COLUMN owner_account_id TEXT REFERENCES user_accounts(id);
 CREATE INDEX idx_circles_owner_account ON circles(owner_account_id,status);
+
+CREATE TABLE admin_audit_log (
+  id TEXT PRIMARY KEY NOT NULL,
+  actor_admin_id TEXT REFERENCES admin_users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL CHECK(action IN ('owner_session_created','invite_created','invite_accepted','admin_revoked')),
+  subject_email TEXT,
+  details TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_admin_audit_log_created ON admin_audit_log(created_at DESC);
