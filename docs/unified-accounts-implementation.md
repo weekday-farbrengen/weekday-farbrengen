@@ -51,3 +51,19 @@ Hosted-media login also creates or links the general user identity after email v
 8. Revoke the invited administrator and confirm all of their active sessions stop working.
 9. Verify account isolation by attempting to access another user's circles, media, and livestreams.
 10. Confirm no payment or livestream release gate was opened by the account changes.
+
+
+## Optional username/password authentication
+
+Migration `0048_username_password_credentials.sql` adds optional username/password credentials for general user accounts and administrator accounts. Email-link authentication remains available for both account types: users retain the existing one-time login link, while administrators can request a one-time sign-in link after their administrator account has been activated. Owner bootstrap and administrator invitation links remain supported.
+
+- User credentials are enrolled from the signed-in account dashboard.
+- Administrator credentials are enrolled from the administrator portal after the first owner bootstrap or invitation acceptance.
+- Usernames are normalized to lowercase and constrained to 3–24 letters, digits, dots, underscores, or hyphens. User and administrator username namespaces are separate.
+- Passwords require 12–128 characters and are stored as PBKDF2-HMAC-SHA-256 hashes with per-account random salts and 310,000 iterations.
+- Password reset links are single-use and expire after 30 minutes; administrator email sign-in links are single-use and expire after 10 minutes.
+- Password reset revokes existing sessions, including linked hosted-media sessions for users.
+- Password login, credential enrollment, and reset endpoints have application rate limits. Email-based recovery responses do not disclose whether an account exists.
+- Existing account sessions remain refresh-persistent. Credential enrollment does not create a hosted-media account or enable billing.
+
+Manual browser acceptance is still required for user enrollment/login/reset, administrator bootstrap/invitation/enrollment/login/reset, session persistence, username collision handling, and existing email-link sign-in.
