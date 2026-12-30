@@ -150,7 +150,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
  if(path==="/api/admin/auth/accept"&&request.method==="POST"){
   let data;try{data=await readJson(request)}catch(error){return json({error:error.message},400)}
   if(!validToken(data?.token))return json({error:"This invitation is invalid or expired."},400);
-  const hash=await hashOpaqueToken(data.token),invite=await env.DB.prepare("SELECT id,email_normalized,role FROM admin_invites WHERE token_hash=? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>?").bind(hash,now).first();
+  const hash=await hashOpaqueToken(data.token),invite=await env.DB.prepare("SELECT id,email_normalized,role,invited_by FROM admin_invites WHERE token_hash=? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>?").bind(hash,now).first();
   if(!invite)return json({error:"This invitation is invalid, expired, or already used."},401);
   const id=crypto.randomUUID();
   await env.DB.batch([
