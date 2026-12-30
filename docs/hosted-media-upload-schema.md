@@ -48,7 +48,7 @@ The Worker now contains passwordless-session-gated multipart upload routes:
 - Upload reservations last 12 hours. Per-part metadata is persisted, and a resumed session verifies each previously uploaded part from the user's locally selected file. The page must remain open while bytes are actively transferring.
 - The per-file ceiling does not increase account storage. The 2 GB base quota and admin-approved 2 GB grants remain independently enforced. A paid storage subscription is priced on the full allocation from the first 2 GB.
 - Each 32 MiB part is buffered and hashed independently with native Web Crypto; the Worker never re-reads the completed 10 GB object to calculate one enormous hash. The final digest covers the ordered part numbers, byte sizes, and part SHA-256 values. Existing Mux imports retain `sha256-full-file-v1`. A future plan upgrade may make whole-file hashing more practical, but any switch must be benchmarked and recorded as a checksum-format change.
-- Do not enable hosted uploads until the Staging migration, Worker routes, cleanup, Worker CPU/memory behavior, and browser/device tests are verified.
+- Do not enable hosted uploads until the Production migration, Worker routes, cleanup, Worker CPU/memory behavior, and browser/device acceptance are verified. Until the entire project reaches 100%, perform development, configuration, and testing against Production only; do not use Staging. Keep uploads gated until the owner-approved Production acceptance evidence and release decision are complete.
 
 ## Admin-reviewed storage increments
 
