@@ -26,3 +26,18 @@ test("password credentials are optional for users and administrators and preserv
  assert.match(admin,/admin-invite-form/);
  assert.match(admin,/admin-email-login-form/);
 });
+
+test("account credential scripts share their page bootstrap without redeclaring globals",async()=>{
+ const login=await read("public/login-password.js");
+ const account=await read("public/account-credentials.js");
+ const admin=await read("public/admin-password.js");
+ for(const source of [login,account,admin]){
+  assert.match(source,/^\(\(\)=>\{/);
+ }
+ const home=await read("public/index.html");
+ assert.match(home,/id="account-nav-link"/);
+ assert.match(home,/account-nav\.js/);
+ const nav=await read("public/account-nav.js");
+ assert.match(nav,/\/api\/account\/session/);
+ assert.match(nav,/Manage My Account/);
+});
