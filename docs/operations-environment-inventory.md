@@ -181,8 +181,8 @@ This addendum is the current status record and supersedes any conflicting older 
 
 | Provider / feature | Current verified configuration | Release boundary |
 |---|---|---|
-| Stripe livestream | Live publishable key is in Wrangler configuration; restricted Live secret and separate livestream webhook secret are Worker secrets. Dedicated Live webhook destination is configured at `/api/webhooks/stripe` with the required payment/refund events. | Webhook destination remains disabled; no live payment, refund, or webhook acceptance tests. |
-| Stripe hosted storage | Live product `prod_VspLdSDvJXCSMT`; monthly Price `price_1Ur3h5Il5zzXQNuoMNPIgMHy`; restricted Billing Portal configuration `bpc_1Ur3ojIl5zzXQNuomXs92Dmn`; separate hosted-storage webhook secret and dedicated endpoint at `/api/webhooks/stripe/hosted-storage`. | Hosted uploads and billing remain disabled. Dedicated webhook remains disabled. No checkout, invoice, portal, or webhook acceptance tests. |
+| Stripe livestream | Farbrengen Live destination `Weekday Farbrengen Livestream – Production` is enabled at `https://weekday-farbrengen.farbrengen.workers.dev/api/webhooks/stripe`; 10 Thin event types are subscribed. Dedicated Live secret and separate signing secret remain configured. | Destination configuration and Production route deployment are verified. Actual Stripe ping delivery and payment/refund acceptance are not yet verified; checkout remains fail-closed. |
+| Stripe hosted storage | Live product `prod_VspLdSDvJXCSMT` (active); monthly Price `price_1Ur3h5Il5zzXQNuoMNPIgMHy` (active, USD $0.76/month per decimal 2 GB block); restricted Billing Portal configuration `bpc_1Ur3ojIl5zzXQNuomXs92Dmn` (active); Farbrengen Live destination `Weekday Farbrengen Hosted Storage – Production` is enabled at `https://weekday-farbrengen.farbrengen.workers.dev/api/webhooks/stripe/hosted-storage` with 14 Thin event types and its separate signing secret. | Hosted uploads and billing remain disabled. Destination configuration and Production route deployment are verified; actual Stripe ping delivery and checkout/invoice/portal acceptance are not yet verified. |
 | Mux | Production API token, signing key, webhook signing secret, and Worker secrets are configured. Webhook endpoint is `/api/webhooks/mux`. | No webhook delivery, ingest, playback, recording-import, or device tests. |
 | Cloudflare RealtimeKit | Production app and API token are configured; host preset is `group_call_host`. | `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset until post-soft-launch RealtimeKit-to-Mux interoperability testing. |
 | YouTube | Production OAuth client credentials and token-encryption key are configured; callback is `/api/admin/youtube/oauth/callback`. | Official channel is not connected; publishing is explicitly disabled in Production, Staging, and Preview. |
@@ -193,7 +193,7 @@ This addendum is the current status record and supersedes any conflicting older 
 - Production `MEDIA_UPLOADS_ENABLED` remains unset/disabled. Hosted-storage billing remains gated.
 - Livestream checkout remains fail-closed until the RealtimeKit-to-Mux confirmation flag is deliberately set after the post-soft-launch test.
 - Staging and Preview are isolated from Production in their D1/R2 bindings. Staging remote migration state, R2 CORS, backup/restore readiness, and live feature behavior remain unverified; do not infer readiness from source configuration alone.
-- No live provider, payment, webhook-delivery, upload, streaming, email-delivery, OAuth authorization, browser/device, or end-to-end acceptance tests have been performed.
+- No live payment, refund, upload, streaming, email-delivery, OAuth authorization, browser/device, or end-to-end acceptance tests have been performed. The Stripe Live destination configuration and code-level webhook health-check handling are verified, but actual Stripe ping delivery is still unconfirmed.
 - Automated CI/security checks and non-live code/configuration verification are permitted before soft launch; live acceptance remains post-soft-launch only.
 
 ### Remaining owner actions
@@ -217,8 +217,8 @@ This section supersedes the “last pre-launch provider setup item” wording in
 - Production Stripe livestream and hosted-storage resources/secrets, Mux credentials/webhook, and RealtimeKit app/token/host preset are configured. Hosted-storage Live product, monthly Price, restricted Billing Portal configuration, dedicated webhook endpoint, and separate webhook secret are configured. Live acceptance remains pending.
 - YouTube OAuth client credentials and token-encryption key are configured; the official channel remains unconnected and publishing remains explicitly disabled in Production, Staging, and Preview.
 - Resend domain verification and final sender setup remain intentionally last and are deferred until after soft launch and after the other post-launch acceptance workstreams.
-- Production hosted uploads and hosted-storage billing remain disabled; hosted-storage webhook remains disabled; livestream checkout remains fail-closed; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset; YouTube publishing remains false in all environments.
-- No live provider, payment, webhook delivery, upload, streaming, email delivery, OAuth authorization, browser/device, or integrated acceptance test has been performed.
+- Production hosted uploads and hosted-storage billing remain disabled; both Stripe Live event destinations are now enabled for their configured webhook routes; livestream checkout remains fail-closed; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset; YouTube publishing remains false in all environments.
+- No live payment, refund, upload, streaming, email delivery, OAuth authorization, browser/device, or integrated acceptance test has been performed. The two Stripe Live destinations are enabled, but actual ping delivery is not yet confirmed.
 
 ### Owner actions after soft launch
 
