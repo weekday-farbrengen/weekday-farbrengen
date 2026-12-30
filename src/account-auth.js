@@ -110,6 +110,52 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   const token=readCookie(request,ADMIN_COOKIE);if(validToken(token))await env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,await hashOpaqueToken(token)).run();
   return json({ok:true},200,{"set-cookie":clear(ADMIN_COOKIE)});
  }
+ if(path==="/api/admin/invites"&&request.method==="POST"){
+  const actor=await currentAdmin(request,env);if(!actor||actor.role!=="owner")return json({error:"Only the site owner can invite administrators."},403);
+  let data;try{data=await request.json()}catch{return json({error:"Invalid invitation."},400)}
+  const email=normalizeAccountEmail(data?.email),role=data?.role;
+  if(!email||!["admin","support"].includes(role))return json({error:"Enter a valid email and administrator role."},400);
+  const existing=await env.DB.prepare("SELECT id,status FROM admin_users WHERE email_normalized=?").bind(email).first();
+  if(existing?.status==="active")return json({error:"That email already has active administrator access."},409);
+  const token=createOpaqueToken(),hash=await hashOpaqueToken(token),id=crypto.randomUUID(),expires=new Date(Date.now()+7*24*60*60*1000).toISOString();
+  await env.DB.prepare("INSERT INTO admin_invites(id,email_normalized,role,token_hash,invited_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?)").bind(id,email,role,hash,actor.id,now,expires).run();
+  const link=new URL("/admin-access.html",url.origin);link.hash="invite="+encodeURIComponent(token);
+  const sent=await sendEmail(env,email,"Weekday Farbrengen administrator invitation","You have been invited as a "+role+" for Weekday Farbrengen. Accept the invitation within 7 days:\n\n"+link.toString()+"\n\nIf you were not expecting this invitation, ignore this email.");
+  if(!sent){await env.DB.prepare("UPDATE admin_invites SET revoked_at=? WHERE id=?").bind(now,id).run();return json({error:"Invitation email could not be sent. No access was granted."},503)}
+  return json({ok:true,message:"Administrator invitation sent."},201);
+ }
+ if(path==="/api/admin/auth/accept"&&request.method==="POST"){
+  let data;try{data=await request.json()}catch{return json({error:"Invalid invitation."},400)}
+  if(!validToken(data?.token))return json({error:"This invitation is invalid or expired."},400);
+  const hash=await hashOpaqueToken(data.token),invite=await env.DB.prepare("SELECT id,email_normalized,role FROM admin_invites WHERE token_hash=? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>?").bind(hash,now).first();
+  if(!invite)return json({error:"This invitation is invalid, expired, or already used."},401);
+  const id=crypto.randomUUID();
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO admin_users(id,email_normalized,role,status,invited_by,created_at,updated_at) SELECT ?,email_normalized,role,'active',invited_by,?,? FROM admin_invites WHERE id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(id,now,now,invite.id),
+   env.DB.prepare("UPDATE admin_invites SET accepted_at=? WHERE id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(now,invite.id)
+  ]);
+  const admin=await env.DB.prepare("SELECT id,email_normalized,role FROM admin_users WHERE email_normalized=? AND status='active'").bind(invite.email_normalized).first();
+  if(!admin)return json({error:"Invitation could not be accepted."},409);
+  const issued=await issueSession(env,"admin_sessions","admin_id",admin.id,ADMIN_TTL);
+  await env.DB.prepare("UPDATE admin_users SET last_login_at=?,updated_at=? WHERE id=?").bind(now,now,admin.id).run();
+  return json({ok:true,admin:{email:admin.email_normalized,role:admin.role}},200,{"set-cookie":cookie(ADMIN_COOKIE,issued.token,ADMIN_TTL)});
+ }
+ if(path==="/api/admin/users"&&request.method==="GET"){
+  const actor=await currentAdmin(request,env);if(!actor||actor.role!=="owner")return json({error:"Only the site owner can manage administrators."},403);
+  const users=await env.DB.prepare("SELECT id,email_normalized,role,status,created_at,last_login_at FROM admin_users ORDER BY created_at").all();
+  const invites=await env.DB.prepare("SELECT id,email_normalized,role,created_at,expires_at FROM admin_invites WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC").bind(now).all();
+  return json({users:users.results||[],invites:invites.results||[]});
+ }
+ if(path.startsWith("/api/admin/users/")&&path.endsWith("/revoke")&&request.method==="POST"){
+  const actor=await currentAdmin(request,env);if(!actor||actor.role!=="owner")return json({error:"Only the site owner can revoke administrators."},403);
+  const id=path.slice("/api/admin/users/".length,-"/revoke".length);
+  if(!id||id===actor.id)return json({error:"You cannot revoke your own owner access."},400);
+  await env.DB.batch([
+   env.DB.prepare("UPDATE admin_users SET status='revoked',updated_at=? WHERE id=? AND role<>'owner'").bind(now,id),
+   env.DB.prepare("UPDATE admin_sessions SET revoked_at=? WHERE admin_id=? AND revoked_at IS NULL").bind(now,id)
+  ]);
+  return json({ok:true});
+ }
  return null;
 }
 export async function accountForRequest(request,env){return currentUser(request,env)}
