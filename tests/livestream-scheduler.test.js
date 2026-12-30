@@ -1548,3 +1548,37 @@ test("unstarted livestream refund sends one progress email when Stripe is still 
   assert.equal(refundLedger.args[4], "pending");
   assert.equal(refundLedger.args[8], null, "a pending refund has no provider-success timestamp");
 });
+
+
+test("unstarted refund eligibility query qualifies joined updated_at columns", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async all() {
+              calls.push({ sql, args, method: "all" });
+              return { results: [] };
+            },
+            async first() {
+              calls.push({ sql, args, method: "first" });
+              return null;
+            }
+          };
+        }
+      };
+    }
+  };
+  const result = await processUnstartedLivestreamRefunds({ DB }, {
+    nowMs: Date.parse("2026-12-30T02:00:00.000Z")
+  });
+  const dueQuery = calls.find(call =>
+    call.method === "first" && call.sql.includes("FROM live_broadcasts b JOIN media_accounts a")
+  );
+  assert.ok(dueQuery, "the refund eligibility query should execute");
+  assert.ok(dueQuery.sql.includes("AND b.updated_at<=?"));
+  assert.ok(dueQuery.sql.includes("ORDER BY b.updated_at ASC"));
+  assert.equal(dueQuery.sql.includes("AND updated_at<=?"), false);
+  assert.deepEqual(result, { due: false });
+});

@@ -510,7 +510,7 @@ export async function processUnstartedLivestreamRefunds(env, {
     "FROM live_broadcasts b JOIN media_accounts a ON a.id=b.account_id " +
     "WHERE b.status IN ('failed','expired') AND b.started_at IS NULL " +
     "AND initial_payment_status IN ('succeeded','pending') AND initial_payment_ref IS NOT NULL AND provider_shutdown_status IN ('not_required','succeeded') " +
-    "AND updated_at<=? ORDER BY updated_at ASC LIMIT 1"
+    "AND b.updated_at<=? ORDER BY b.updated_at ASC LIMIT 1"
   ).bind(retryBefore).first();
   if (!due) return { due: false };
 
