@@ -1577,8 +1577,8 @@ test("unstarted refund eligibility query qualifies joined updated_at columns", a
     call.method === "first" && call.sql.includes("FROM live_broadcasts b JOIN media_accounts a")
   );
   assert.ok(dueQuery, "the refund eligibility query should execute");
-  assert.match(dueQuery.sql, /AND b\\.updated_at<=\\?/);
-  assert.match(dueQuery.sql, /ORDER BY b\\.updated_at ASC/);
-  assert.doesNotMatch(dueQuery.sql, /AND updated_at<=\\?/);
+  assert.ok(dueQuery.sql.includes("AND b.updated_at<=?"));
+  assert.ok(dueQuery.sql.includes("ORDER BY b.updated_at ASC"));
+  assert.equal(dueQuery.sql.includes("AND updated_at<=?"), false);
   assert.deepEqual(result, { due: false });
 });
