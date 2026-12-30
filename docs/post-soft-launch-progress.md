@@ -361,8 +361,7 @@ This addendum supersedes earlier status notes where they conflict with the curre
 - The Live hosted-storage Product, $0.76/month Price per decimal 2 GB block, and restricted Billing Portal configuration are active.
 - Both Production v2 event destinations remain enabled with the intended Worker URLs and Thin event subscriptions: livestream (10 event types) and hosted storage (14 event types).
 - The hosted-storage ping handler is deployed and acknowledges a signature-verified destination ping without billing database writes.
-- **Actual Stripe-to-Worker ping delivery is still unconfirmed.** Enabled destination configuration and a deployed handler are not delivery evidence. The remaining confirmation is to use Stripe Workbench to send a ping to each Production destination and verify Stripe reports successful delivery. No payment or synthetic billing event is needed for this check.
-- The available connected Stripe API operations do not expose a destination-ping action, so this specific Dashboard delivery check remains an external owner action. No additional account connection or credential is being requested.
+- **Actual Stripe-to-Worker ping delivery is confirmed for both Production destinations.** On December 29, 2026, Stripe Workbench showed `200 OK` for the Hosted Storage ping (`evt_65W1ZQxje3DCJouf1Le16Vz33hPJSQvGLX9vR3Sk4YCUjY`, delivered at 8:14:52 PM EST) and the Livestream ping (`evt_65W1ZQNuTZG4xO3YhP416Vz33hPJSQvGLX9vR3Sk4YCFTk`, delivered at 8:14:15 PM EST). This confirms Stripe successfully delivered each ping to its webhook endpoint and the endpoint acknowledged it. No payments or charges were created.
 
 ### Current hosted media & livestream release gates
 
@@ -374,4 +373,4 @@ This addendum supersedes earlier status notes where they conflict with the curre
 
 ### Next execution
 
-Continue safe code and configuration review without reopening completed webhook-handler or lifecycle-test work. Resolve any concrete repository-side defects through reviewed changes and Production deployment. The Stripe Workbench ping delivery check is the only currently identified external blocker for confirming webhook transport; the broader provider and media acceptance gates remain separately pending.
+Continue safe code and configuration review without reopening completed webhook-handler or lifecycle-test work. Resolve any concrete repository-side defects through reviewed changes and Production deployment. Webhook transport is now verified. The broader provider, billing-lifecycle, media, and device acceptance gates remain separately pending.
