@@ -234,3 +234,40 @@ The owner triggered the manual current-main Staging workflow. Run [#52317800149]
 - This is a deployment/configuration milestone, not live feature acceptance. Continue the non-billing acceptance matrix using Staging-only data. Keep Production customer-impacting gates closed until their own acceptance evidence and explicit release approval.
 - Latest Production deployment [#52309003375](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003375), Security [#52309003298](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003298), and CodeQL [#52309003320](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52309003320) are all successful.
 - Latest isolated remote D1 restore [#52308313280](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52308313280) passed for 53 application tables and 133 application-owned schema objects. Full hosted-media library/pointer reconciliation, Worker reconstruction, secret recovery rehearsal, and owner-approved RPO/RTO remain open.
+
+
+## L. Owner-directed Production-first execution policy — December 29, 2026
+
+This policy supersedes earlier instructions in this runbook that direct the current completion work to Staging, including older Staging-only acceptance directions and historical owner-action sequencing. Historical Staging evidence remains in this document as historical evidence; it is not a direction to continue Staging work.
+
+### Environment policy until the project reaches 100% completion
+
+- **Production is the sole active project environment** for implementation validation, configuration review, operational verification, and acceptance work until the owner-approved project roadmap reaches 100% completion.
+- Do not deploy to, configure, migrate, or run acceptance tests against Staging during this completion phase. Do not ask the owner to repeat Staging setup or testing.
+- Treat the Production Worker, Production D1, and Production R2 resources as authoritative. Prefer read-only checks and controlled, reversible test records in Production.
+- Track evidence across all roadmap categories as work proceeds, even when the current priority is hosted media and livestream, so completed work is not repeated.
+- After all roadmap categories reach 100%, if future features are proposed, first take and verify a fresh Production backup and restore it into isolated Staging resources. Use that restored Staging environment for future feature development and testing. Do not use a stale Staging database or media snapshot.
+
+### Production safety boundaries
+
+Production-first does not authorize unsafe or irreversible testing:
+
+- Never create an actual customer charge, subscription, refund, payout, or other financial movement merely to simulate a test. Do not send Stripe Sandbox-signed events to a Live webhook or mix Sandbox credentials/secrets with Live resources.
+- For provider tests that require Sandbox/Test mode, do not use the Staging Worker. Use a separately isolated, explicitly designated test endpoint only if it is demonstrably part of the Production deployment and cannot mutate customer, billing, media, or account state. If no such safe path exists, mark that specific test blocked and use read-only Production verification or request an owner decision before changing architecture.
+- Do not run destructive database, R2 object, archive-expiry, account-deletion, or bulk cleanup tests against real Production records. Use non-customer test fixtures with explicit identification and cleanup, or a non-mutating verification.
+- Do not enable hosted uploads, billing, livestream checkout/broadcast, external RTMP, or YouTube publishing merely to make a test pass. Each customer-impacting release gate stays fail-closed until its required evidence is recorded and the owner explicitly approves activation.
+- Before any Production operation that can send a real notification, expose content, charge money, delete/overwrite data, or affect a real account, state the impact and obtain explicit owner approval when the action is not already clearly authorized.
+- Preserve privacy: never copy secret values, private livestream links, exact private home addresses, or customer personal data into chat, issues, or logs.
+
+### Completion tracking
+
+Use the owner-directed priority order and current project tracker as the source of truth:
+1. Hosted media and livestream — first category to 100%.
+2. Backup and disaster recovery.
+3. Owner acceptance and operations.
+4. Core website and functionality.
+5. Full Production mode activation.
+
+Update the relevant checklist/status evidence in each category whenever work completes, regardless of which category is currently the active priority. Do not repeat a test when its existing evidence still applies to the current Production code/configuration; rerun only when a relevant change invalidates that evidence.
+
+**This policy changes the working environment, not the release gates:** Production-only execution does not mean Production features are automatically enabled or that unverified payment/media flows may be exercised against real customers.
