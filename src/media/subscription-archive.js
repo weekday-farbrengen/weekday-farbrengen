@@ -616,7 +616,7 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     const result = await env.DB.prepare(
       "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded','blocked') " +
       "AND ((status='superseded' AND completed_at IS NULL) OR " +
-      "(status<>'superseded' AND (cancellation_notice_at IS NULL OR grace_until<=?)) OR " +
+      "(status NOT IN ('superseded','blocked') AND (cancellation_notice_at IS NULL OR grace_until<=?)) OR " +
       "(status='blocked' AND EXISTS (SELECT 1 FROM media_storage_subscriptions newer " +
       "WHERE newer.account_id=media_archive_jobs.account_id AND newer.id<>media_archive_jobs.subscription_id " +
       "AND newer.status IN ('active','trialing')))) ORDER BY grace_until LIMIT 5"
