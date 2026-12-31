@@ -490,6 +490,11 @@ test("active-copy deletion resumes the next bounded batch after releasing its le
                 if (sql.startsWith("INSERT OR IGNORE INTO media_archive_jobs")) {
                   return { meta: { changes: 0 } };
                 }
+                if (sql.includes("SET status='completed'")) {
+                  job.status = "completed";
+                  leaseUntil = null;
+                  return { meta: { changes: 1 } };
+                }
                 if (sql.includes("SET cleanup_claimed_until=NULL")) {
                   if (leaseUntil !== args[2]) return { meta: { changes: 0 } };
                   leaseUntil = null;
@@ -504,10 +509,6 @@ test("active-copy deletion resumes the next bounded batch after releasing its le
                   const row = objects.find(item => item.id === args[1]);
                   row.status = "deleted";
                   deletedInOrder.push(row.id);
-                  return { meta: { changes: 1 } };
-                }
-                if (sql.includes("SET status='completed'")) {
-                  job.status = "completed";
                   return { meta: { changes: 1 } };
                 }
                 throw new Error("Unexpected run query: " + sql);
