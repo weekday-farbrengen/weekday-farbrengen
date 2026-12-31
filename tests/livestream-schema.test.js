@@ -64,3 +64,9 @@ test("livestream paid-through duration is separate from the selected maximum cei
   assert.ok(sql.includes("SET paid_through_ms=max_duration_ms"));
   assert.ok(sql.includes("WHERE started_at IS NOT NULL OR hard_deadline_at IS NOT NULL"));
 });
+
+test("confirmed extension payments remain in the settlement ledger after refund-state changes", async () => {
+  const sql = await readFile(new URL("../migrations/0056_livestream_extension_payment_ledger.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes("ADD COLUMN payment_succeeded_at"));
+  assert.ok(sql.includes("WHERE status IN ('succeeded','refunded')"));
+});
