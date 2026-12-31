@@ -22,7 +22,7 @@ function sha256Hex(bytes) {
   );
 }
 
-async function recordFailure(env, job, object, code, notifyAdmin) {
+export async function recordFailure(env, job, object, code, notifyAdmin) {
   const safeCode = String(code || "archive_failed").slice(0, 80);
   if (object) {
     try {
@@ -32,9 +32,25 @@ async function recordFailure(env, job, object, code, notifyAdmin) {
       const source = await env.MEDIA_BUCKET.head(object.source_object_key);
       const archive = await env.MEDIA_BUCKET.head(object.archive_object_key);
       if (source && item?.object_key === object.source_object_key) {
+        // The original is still the active copy, so an incomplete archive is disposable.
         if (archive) await env.MEDIA_BUCKET.delete(object.archive_object_key);
         if (object.archive_upload_id && !archive) {
           try { await env.MEDIA_BUCKET.resumeMultipartUpload(object.archive_object_key, object.archive_upload_id).abort(); } catch {}
+        }
+      } else if (source && item?.object_key === object.archive_object_key) {
+        // A prior attempt may have switched the library pointer before the
+        // source deletion failed. Restore the pointer before deleting the
+        // archive; otherwise the failure handler could delete the live target.
+        const sourceIntact = source.size === Number(object.size_bytes) &&
+          (!object.source_etag || source.etag === object.source_etag);
+        if (sourceIntact) {
+          const restored = await env.DB.prepare(
+            "UPDATE media_items SET object_key=?,updated_at=? WHERE id=? AND account_id=? AND object_key=?"
+          ).bind(object.source_object_key, new Date().toISOString(), object.media_item_id,
+            job.account_id, object.archive_object_key).run();
+          if (Number(restored.meta?.changes || 0) === 1 && archive) {
+            await env.MEDIA_BUCKET.delete(object.archive_object_key);
+          }
         }
       } else if (!source && matchesVerifiedArchiveObject(object, archive) && object.status === "verified") {
         await env.DB.prepare(
