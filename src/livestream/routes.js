@@ -419,7 +419,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
   if (isStartBroadcast) {
     if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
     const broadcast = await env.DB.prepare(
-      "SELECT id,status,visibility,recording_choice,max_duration_ms,draft_expires_at,scheduled_start_at," +
+      "SELECT id,status,visibility,recording_choice,max_duration_ms,paid_through_ms,draft_expires_at,scheduled_start_at," +
       "initial_payment_status,initial_payment_ref,payment_provider,provider_provisioning_lease_until " +
       "FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(startBroadcastMatch[1], account.id).first();
@@ -468,7 +468,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
 
     let mux = null, meeting = null, participant = null;
     try {
-      const hardDeadlineAt = new Date(nowMs + Number(broadcast.max_duration_ms)).toISOString();
+      const hardDeadlineAt = new Date(nowMs + Number(broadcast.paid_through_ms)).toISOString();
       mux = await createMuxLiveStream({
         env, broadcastId: broadcast.id, visibility: broadcast.visibility,
         maxDurationMs: broadcast.max_duration_ms, fetchImpl
