@@ -513,10 +513,7 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin, existingLeaseU
   // the next minute's scheduled run can continue; a crashed Worker still
   // leaves the lease to expire naturally.
   if (!existingLeaseUntil) {
-    await env.DB.prepare(
-      "UPDATE media_archive_jobs SET cleanup_claimed_until=NULL,updated_at=? " +
-      "WHERE id=? AND status='deleting_active' AND cleanup_claimed_until=?"
-    ).bind(nowIso, job.id, deletionLeaseUntil).run();
+    await releaseHostedStorageArchiveProcessingLease(env, job.id, deletionLeaseUntil, nowIso);
   }
   return false;
 }
@@ -614,6 +611,24 @@ export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
 }
 
 /** Copy on day 88, SHA-256 verify on day 89, and only then remove active copies on day 90. */
+export async function claimHostedStorageArchiveProcessingLease(env, job, nowIso) {
+  const leaseUntil = new Date(Date.parse(nowIso) + 20 * 60 * 1000).toISOString();
+  const claim = await env.DB.prepare(
+    "UPDATE media_archive_jobs SET cleanup_claimed_until=?,updated_at=? WHERE id=? AND status=? " +
+    "AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+  ).bind(leaseUntil, nowIso, job.id, job.status, nowIso).run();
+  return Number(claim?.meta?.changes || 0) === 1 ? leaseUntil : null;
+}
+
+export async function releaseHostedStorageArchiveProcessingLease(env, jobId, leaseUntil, nowIso) {
+  if (!leaseUntil) return false;
+  const released = await env.DB.prepare(
+    "UPDATE media_archive_jobs SET cleanup_claimed_until=NULL,updated_at=? " +
+    "WHERE id=? AND cleanup_claimed_until=?"
+  ).bind(nowIso, jobId, leaseUntil).run();
+  return Number(released?.meta?.changes || 0) === 1;
+}
+
 export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEmail, nowMs = Date.now() } = {}) {
   if (!env.MEDIA_BUCKET || !env.DB) return 0;
   const nowIso = new Date(nowMs).toISOString();
@@ -680,12 +695,8 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     // Serialize normal archive copy/verification work against overlapping
     // cron invocations and resubscription cleanup. The same expiring lease is
     // used by cleanup and active-copy deletion.
-    const processingLeaseUntil = new Date(nowMs + 20 * 60 * 1000).toISOString();
-    const processingClaim = await env.DB.prepare(
-      "UPDATE media_archive_jobs SET cleanup_claimed_until=?,updated_at=? WHERE id=? AND status=? " +
-      "AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
-    ).bind(processingLeaseUntil, nowIso, job.id, job.status, nowIso).run();
-    if (Number(processingClaim?.meta?.changes || 0) !== 1) continue;
+    const processingLeaseUntil = await claimHostedStorageArchiveProcessingLease(env, job, nowIso);
+    if (!processingLeaseUntil) continue;
     try {
     const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
     if (!job.cancellation_notice_at && !await sendLifecycleNotice(env, job, 0, sendEmail, notifyAdmin, nowIso)) continue;
@@ -725,10 +736,7 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     } finally {
       // Release after a normally completed invocation; if the Worker is
       // terminated before finally runs, the lease expires and recovery resumes.
-      await env.DB.prepare(
-        "UPDATE media_archive_jobs SET cleanup_claimed_until=NULL,updated_at=? " +
-        "WHERE id=? AND cleanup_claimed_until=?"
-      ).bind(nowIso, job.id, processingLeaseUntil).run();
+      await releaseHostedStorageArchiveProcessingLease(env, job.id, processingLeaseUntil, nowIso);
     }
   }
   return processed;
