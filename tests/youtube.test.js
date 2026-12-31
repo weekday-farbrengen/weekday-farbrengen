@@ -461,7 +461,7 @@ test("hosted account owner must explicitly confirm and match the published YouTu
   assert.equal(removed.status, 200, JSON.stringify(removedBody));
   assert.equal(removedBody.status, "removed");
   assert.equal(calls.length, 1);
-  assert.match(calls[0].url, /videos\\?id=video-123/);
+  assert.match(calls[0].url, /videos\?id=video-123/);
   assert.equal(calls[0].method, "DELETE");
   assert.ok(statements.some(x => x.sql.includes("youtube.publication.owner_deleted")));
 });
