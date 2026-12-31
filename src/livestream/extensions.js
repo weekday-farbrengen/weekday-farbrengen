@@ -71,6 +71,11 @@ export async function applyConfirmedLivestreamExtension({
   if (row.status !== "pending") return { ignored: true, reason: "extension_not_pending" };
   if (paymentIntent.status !== "succeeded") return { pending: true, paymentStatus: paymentIntent.status };
 
+  await env.DB.prepare(
+    "UPDATE live_broadcast_extensions SET payment_succeeded_at=COALESCE(payment_succeeded_at,?),updated_at=? " +
+    "WHERE id=? AND payment_intent_id=?"
+  ).bind(nowIso, nowIso, extensionId, row.payment_intent_id).run();
+
   const nowMs = Date.parse(nowIso);
   const deadlineMs = Date.parse(row.hard_deadline_at || "");
   const paidThroughMs = Number(row.paid_through_ms);
