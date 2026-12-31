@@ -15,7 +15,7 @@ function validIntent(intent, row) {
 
 async function refundExpiredExtension({ env, row, nowIso, fetchImpl }) {
   try {
-    await refundLivestreamPayment({
+    const refund = await refundLivestreamPayment({
       env,
       paymentIntentId: row.payment_intent_id,
       amountCents: Number(row.extension_price_cents),
@@ -28,6 +28,9 @@ async function refundExpiredExtension({ env, row, nowIso, fetchImpl }) {
       },
       fetchImpl
     });
+    if (refund.status !== "succeeded") {
+      return { retry: true, reason: "extension_refund_pending", refundStatus: refund.status };
+    }
     await env.DB.prepare(
       "UPDATE live_broadcast_extensions SET status='refunded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
     ).bind(nowIso, row.id, row.payment_intent_id).run();
@@ -61,13 +64,19 @@ export async function applyConfirmedLivestreamExtension({
     return refundExpiredExtension({ env, row, nowIso, fetchImpl });
   }
   const newDeadline = new Date(Date.parse(row.started_at) + currentMaxMs + extensionMs).toISOString();
-  const updated = await env.DB.prepare(
-    "UPDATE live_broadcasts SET max_duration_ms=max_duration_ms+?,maximum_charge_cents=maximum_charge_cents+?," +
-    "hard_deadline_at=?,updated_at=? WHERE id=? AND account_id=? AND status='live' AND hard_deadline_at>? " +
-    "AND max_duration_ms=? AND EXISTS (SELECT 1 FROM live_broadcast_extensions WHERE id=? AND status='pending' AND payment_intent_id=?)"
-  ).bind(extensionMs, Number(row.extension_price_cents), newDeadline, nowIso, broadcastId, accountId,
-    nowIso, currentMaxMs, extensionId, row.payment_intent_id).run();
-  if (Number(updated?.meta?.changes || 0) !== 1) {
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE live_broadcasts SET max_duration_ms=max_duration_ms+?,maximum_charge_cents=maximum_charge_cents+?," +
+      "hard_deadline_at=?,updated_at=? WHERE id=? AND account_id=? AND status='live' AND hard_deadline_at>? " +
+      "AND max_duration_ms=? AND EXISTS (SELECT 1 FROM live_broadcast_extensions WHERE id=? AND status='pending' AND payment_intent_id=?)"
+    ).bind(extensionMs, Number(row.extension_price_cents), newDeadline, nowIso, broadcastId, accountId,
+      nowIso, currentMaxMs, extensionId, row.payment_intent_id),
+    env.DB.prepare(
+      "UPDATE live_broadcast_extensions SET status='succeeded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=? " +
+      "AND EXISTS (SELECT 1 FROM live_broadcasts WHERE id=? AND account_id=? AND max_duration_ms=? AND hard_deadline_at=?)"
+    ).bind(nowIso, extensionId, row.payment_intent_id, broadcastId, accountId, currentMaxMs + extensionMs, newDeadline)
+  ]);
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
     const current = await env.DB.prepare(
       "SELECT status,max_duration_ms,hard_deadline_at FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(broadcastId, accountId).first();
@@ -78,12 +87,6 @@ export async function applyConfirmedLivestreamExtension({
       return { processed: true, recovered: true, hardDeadlineAt: newDeadline };
     }
     return refundExpiredExtension({ env, row, nowIso, fetchImpl });
-  }
-  const saved = await env.DB.prepare(
-    "UPDATE live_broadcast_extensions SET status='succeeded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
-  ).bind(nowIso, extensionId, row.payment_intent_id).run();
-  if (Number(saved?.meta?.changes || 0) !== 1) {
-    return { retry: true, reason: "extension_ledger_checkpoint_pending", hardDeadlineAt: newDeadline };
   }
   return { processed: true, hardDeadlineAt: newDeadline, extensionMs, extensionPriceCents: Number(row.extension_price_cents) };
 }
@@ -102,7 +105,7 @@ export async function processLivestreamExtensionStripeEvent({ env, event, nowIso
     "SELECT id,broadcast_id,account_id,payment_intent_id,status FROM live_broadcast_extensions WHERE id=? AND broadcast_id=? AND account_id=?"
   ).bind(extensionId, broadcastId, accountId).first();
   if (!row || row.payment_intent_id !== intent.id) return { ignored: true };
-  if (event.type === "payment_intent.payment_failed" || event.type === "payment_intent.canceled") {
+  if (event.type === "payment_intent.canceled") {
     const saved = await env.DB.prepare(
       "UPDATE live_broadcast_extensions SET status='failed',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
     ).bind(nowIso, extensionId, intent.id).run();
