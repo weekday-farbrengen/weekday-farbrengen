@@ -531,8 +531,7 @@ export async function processUnstartedLivestreamRefunds(env, {
       "UPDATE live_broadcasts SET initial_payment_status=?,updated_at=? " +
       "WHERE id=? AND account_id=? AND initial_payment_ref=? AND updated_at=? " +
       "AND initial_payment_status IN ('succeeded','pending')"
-    ).bind(status, status === "failed" ? nowIso : retryAt,
-      due.id, due.account_id, due.initial_payment_ref, nowIso).run();
+    ).bind(status, nowIso, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
     return Number(updated?.meta?.changes || 0) === 1
       ? { due: true, claimed: true, refunded: false, paymentState: status, reason }
       : { due: true, claimed: true, refunded: false, staleAttempt: true, reason: "refund_attempt_superseded" };
@@ -708,7 +707,7 @@ export async function processUnstartedLivestreamRefunds(env, {
     const retryMarker = await env.DB.prepare(
       "UPDATE live_broadcasts SET initial_payment_status='succeeded',updated_at=? " +
       "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status IN ('succeeded','pending') AND updated_at=?"
-    ).bind(retryAt, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
+    ).bind(nowIso, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
     if (retryMarker?.meta?.changes !== 1) {
       return { due: true, claimed: true, refunded: false, staleAttempt: true, reason: "refund_attempt_superseded" };
     }
