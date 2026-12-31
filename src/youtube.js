@@ -313,7 +313,7 @@ async function removeOwnerYouTubeCopy({ request, env, json, body, fetchImpl = fe
   try { data = await body(request); } catch { return json({ error: "Send a valid JSON request." }, 400); }
   if (data.confirmDelete !== true) return json({ error: "Explicit owner confirmation is required before deleting a YouTube video." }, 400);
   const publication = await env.DB.prepare(
-    "SELECT id,media_item_id,status,youtube_video_id FROM youtube_publications WHERE media_item_id=? AND account_id=?"
+    "SELECT id,media_item_id,status,youtube_video_id,last_error_code FROM youtube_publications WHERE media_item_id=? AND account_id=?"
   ).bind(match[1], account.id).first();
   if (!publication) return json({ error: "No YouTube publication exists for this recording." }, 404);
   if (publication.status === "cancelled" && publication.last_error_code === "owner_deleted_on_youtube") {
