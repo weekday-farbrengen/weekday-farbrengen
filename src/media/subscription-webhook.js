@@ -89,7 +89,7 @@ async function findSubscription(env, stripeSubscriptionId, metadata = {}) {
   const localId = metadata?.hosted_storage_record_id;
   if (typeof localId === "string" && SAFE_ID.test(localId)) {
     const row = await env.DB.prepare(
-      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,last_payment_event_created,pending_storage_blocks,pending_effective_at,grace_started_at,grace_until " +
+      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,last_payment_event_created,pending_storage_blocks,pending_grant_bytes_included,pending_effective_at,grace_started_at,grace_until " +
       "FROM media_storage_subscriptions WHERE id=?"
     ).bind(localId).first();
     if (row && (!stripeSubscriptionId || !row.stripe_subscription_id || row.stripe_subscription_id === stripeSubscriptionId)) return row;
@@ -297,6 +297,8 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       "pending_storage_blocks=CASE WHEN ?=1 THEN NULL ELSE pending_storage_blocks END," +
       "pending_allocated_bytes=CASE WHEN ?=1 THEN NULL ELSE pending_allocated_bytes END," +
       "pending_unit_amount_cents=CASE WHEN ?=1 THEN NULL ELSE pending_unit_amount_cents END," +
+      "grant_bytes_included=CASE WHEN ?=1 AND pending_grant_bytes_included IS NOT NULL THEN pending_grant_bytes_included ELSE grant_bytes_included END," +
+      "pending_grant_bytes_included=CASE WHEN ?=1 THEN NULL ELSE pending_grant_bytes_included END," +
       "pending_consent_id=CASE WHEN ?=1 THEN NULL ELSE pending_consent_id END," +
       "pending_effective_at=CASE WHEN ?=1 THEN NULL ELSE pending_effective_at END," +
       "current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end),updated_at=? " +
@@ -305,7 +307,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       object.id || null, eventCreated, paid ? "paid" : requiresAction ? "requires_action" : "failed",
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
       applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
-      applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
+      applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0, applyPendingUpgrade ? 1 : 0,
       periodStartIso, unixIso(period.end), nowIso, row.id, subscriptionId, eventCreated, eventCreated, event.type).run();
     if (paid && /^in_[A-Za-z0-9]+$/.test(object.id || "") &&
         object.currency === "usd" && Number.isSafeInteger(object.amount_paid) && object.amount_paid > 0) {
