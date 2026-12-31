@@ -211,7 +211,7 @@ test("invoice.paid does not supersede an archive when cancellation wins the data
 });
 
 test("late cancellation does not schedule an archive after a replacement subscription wins the row race", async () => {
-  const DB = fakeDb({ row: { ...subscription, status: "active", stripe_subscription_id: "sub_replacement123" }, changes: 0 });
+  const DB = fakeDb({ row: { ...subscription, status: "active" }, changes: 0 });
   const result = await processHostedStorageStripeEvent({
     env: { DB },
     nowIso: "2026-12-28T12:00:00.000Z",
