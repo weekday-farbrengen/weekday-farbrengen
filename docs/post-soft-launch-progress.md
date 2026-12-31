@@ -1,12 +1,18 @@
 # Weekday Farbrengen — Post-Soft-Launch Progress
 
-**Last reconciled:** 2026-12-27 02:10 UTC  
+**Last reconciled:** 2026-12-30 (Production scheduler, upload gate, and account-authentication reconciliation)  
 **Current Production:** https://weekday-farbrengen.farbrengen.workers.dev  
 **Main commit at reconciliation:** `d0660b4cb6349a60a60bae2396bdd5625e17b1dc`
 
 This tracker is the current post-soft-launch execution snapshot. It supplements (and does not replace) the detailed acceptance steps in [Mandatory Post-Soft-Launch Issues](mandatory-post-soft-launch-issues.md), the [Full-Scope Launch Map](full-scope-launch-map.md), and the provider-specific release checklists.
 
 ## Current overall state
+
+- **Current operating rule:** Production-only development/configuration/testing until the full project reaches 100%; no Staging. Complete implementation and automated checks before combined owner acceptance. No synthetic events to Production Live webhooks, live charges/refunds, or destructive/irreversible tests.
+- Production hosted uploads are enabled by PR #191 / deployment #381. Earlier tracker wording that uploads are disabled is superseded; runtime acceptance is still pending.
+- PR #189 resolved the `unstarted_livestream_refunds` joined-query SQL ambiguity; the 02:00:01 UTC Production scheduled batch succeeded. No refund was triggered and refund lifecycle acceptance remains pending.
+- PR #201/#202 deployed the Workers-compatible password hashing and username-login query fixes (#389/#390); the owner confirmed sign-in works.
+- Production livestream checkout/provider startup remain fail-closed while `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset. Signed Stripe webhook pings were acknowledged for both destinations, but payment/refund lifecycle acceptance remains pending.
 
 - The controlled soft launch has begun.
 - Production deployment #316 (GitHub Actions run `52040327518`) completed successfully for main commit `679f2e11bf86845076ab258de61d2604ace9cf62`.
@@ -24,7 +30,7 @@ This tracker is the current post-soft-launch execution snapshot. It supplements 
 | 3 | Hachlotos / Sources / Resources | Pending live acceptance | Suggestion-to-review-to-publish path, Turnstile, and no-auto-publish behavior need verification. |
 | 4 | Blog / Nigunim / Duch / Contact | Pending live acceptance | Moderation, embeds/links, contact delivery, and admin routing need verification. |
 | 5 | Browser-only recording | Pending live acceptance | Permission, local recording, automatic download, no server upload, and failure recovery need device tests. |
-| 6 | Hosted media | Pending live acceptance; gated | R2 upload/import/playback/quota/checksum/isolation/delete tests remain; Production uploads stay disabled. |
+| 6 | Hosted media | Pending live acceptance; uploads enabled | Production `MEDIA_UPLOADS_ENABLED=true` deployed in #381; upload/resume/cancel/quota/checksum/isolation/download/playback/archive acceptance remains outstanding. |
 | 7 | Storage subscriptions | Pending live acceptance; gated | Stripe checkout, invoices, failures, consent, cancellation, portal, refunds, and retries remain; billing stays disabled. |
 | 8 | Livestreaming | Pending live acceptance; gated | Stripe, RealtimeKit/Mux interoperability, ingest/playback, reconnect/shutdown, refunds, and recording import remain; checkout stays fail-closed and external RTMP confirmation stays unset. |
 | 9 | Admin & financial actuals | Pending live acceptance | Admin/ordinary-user boundaries, durable inbox, moderation, and actuals reconciliation against real transactions/costs remain. Actuals must not include estimates. |
@@ -400,3 +406,13 @@ Continue safe code and configuration review without reopening completed webhook-
 ### Next acceptance step
 
 Perform a small, private, non-sensitive Production upload using an authorized owner/test account, then verify completion, listing, download/playback, and cleanup. Keep it private and avoid payment, livestream, public sharing, or destructive tests. Resume/cancel/quota and account-isolation checks require their own controlled evidence; do not mark them passed based on the initial upload.
+
+## Current implementation audit — December 30, 2026
+
+- Reconciled the README, release checklist, mandatory issue register, and operations inventory against current `wrangler.jsonc`, livestream route/provider gates, and Production deployment evidence.
+- Corrected stale claims that Production hosted uploads remain disabled. They are enabled; real hosted-media acceptance remains outstanding.
+- Confirmed the livestream route and RealtimeKit adapter fail closed until `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true`; the flag must remain unset until real provider interoperability is verified.
+- Confirmed PR #189 scheduler correction is deployed and the subsequent scheduled run succeeded. This does not prove an actual refund.
+- Confirmed auth fixes #201/#202 are deployed and owner sign-in succeeds.
+- Confirmed both Stripe webhook destinations acknowledged signed pings. No checkout, payment, refund, provider broadcast, R2 upload, or device acceptance is claimed by those pings.
+- Remaining code/configuration audit: inspect recording/no-record path behavior, provider partial-failure recovery, scheduled broadcast deadlines, private playback authorization, and storage reservation/reconciliation against current tests. Then complete the combined non-destructive acceptance plan without opening release gates prematurely.
