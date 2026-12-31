@@ -32,6 +32,36 @@ test("a nonzero count is recorded as succeeded", () => {
   });
 });
 
+test("provider shutdown retry_pending child outcomes make the scheduled run fail", () => {
+  const result = classifyScheduledOutcome("livestream_deadlines", {
+    checkedAt: "2026-12-31T12:00:00.000Z",
+    due: 1,
+    outcomes: [
+      { broadcastId: "broadcast-a", status: "retry_pending", failedProviders: 1 }
+    ]
+  });
+  assert.equal(result.status, "failed");
+  assert.match(result.reason, /broadcast-a/);
+});
+
+test("recording visibility reconciliation failure is not reported as success", () => {
+  const result = classifyScheduledOutcome("recording_imports", {
+    due: true, reconciledVisibility: false, errorCode: "recording_visibility_reconcile_failed"
+  });
+  assert.equal(result.status, "failed");
+  assert.match(result.reason, /recording_visibility_reconcile_failed/);
+});
+
+test("Mux cleanup with remaining assets is recorded as failed", () => {
+  const result = classifyScheduledOutcome("mux_cleanup", { checked: 4, cleaned: 2 });
+  assert.equal(result.status, "failed");
+  assert.match(result.reason, /2 Mux asset/);
+});
+
+test("email outbox retries and dead letters are visible as failed scheduled work", () => {
+  assert.equal(classifyScheduledOutcome("email_outbox", { processed: 3, sent: 1, retried: 1, dead: 1 }).status, "failed");
+});
+
 test("stale running scheduled history rows are failed with a recovery reason", async () => {
   let call;
   const env = {
