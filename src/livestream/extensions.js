@@ -165,6 +165,16 @@ export async function processLivestreamExtensionStripeEvent({ env, event, nowIso
     "SELECT id,broadcast_id,account_id,payment_intent_id,status FROM live_broadcast_extensions WHERE id=? AND broadcast_id=? AND account_id=?"
   ).bind(extensionId, broadcastId, accountId).first();
   if (!row || row.payment_intent_id !== intent.id) return { ignored: true };
+  const occurredAt = Number.isSafeInteger(event.created) && event.created > 0
+    ? new Date(event.created * 1000).toISOString() : nowIso;
+  const paymentStatus = event.type === "payment_intent.succeeded" && intent.status === "succeeded" ? "succeeded" :
+    event.type === "payment_intent.canceled" ? "failed" : "pending";
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO live_broadcast_payment_events" +
+    "(id,broadcast_id,provider,provider_event_id,event_type,payment_reference,amount_cents,status,created_at,processed_at,provider_occurred_at) " +
+    "VALUES(?,?,'stripe',?,?,?,?,?,?,?,?)"
+  ).bind(crypto.randomUUID(), broadcastId, event.id, event.type, intent.id, intent.amount, paymentStatus,
+    nowIso, nowIso, occurredAt).run();
   if (event.type === "payment_intent.canceled") {
     const saved = await env.DB.prepare(
       "UPDATE live_broadcast_extensions SET status='failed',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
