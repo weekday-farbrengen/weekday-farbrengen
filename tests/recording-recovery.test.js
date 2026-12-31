@@ -76,3 +76,12 @@ test("failed recorder startup removes its provisional recovery session so the us
   assert.match(recording, /Could not clear a failed local recording setup entry/);
   assert.match(recording, /recoverySessionId\?'Could not start recording\. A local recovery entry could not be cleared/);
 });
+
+
+test("recording start is blocked when prior recovery state cannot be inspected", () => {
+  assert.match(recording, /let recoveryInspectionFailed=false/);
+  assert.match(recording, /recoveryInspectionFailed\|\|!warning\.checked/);
+  assert.match(recording, /Could not check for an earlier saved recording on this device/);
+  assert.match(recording, /Reload this page before starting a new recording so earlier recovery data can be checked/);
+  assert.match(recording, /if\(!\('indexedDB' in window\)\)\{setStatus\('This browser does not provide local recovery storage/);
+});
