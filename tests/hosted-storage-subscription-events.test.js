@@ -210,6 +210,30 @@ test("invoice.paid does not supersede an archive when cancellation wins the data
   assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false);
 });
 
+test("late cancellation does not schedule an archive after a replacement subscription wins the row race", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "active", stripe_subscription_id: "sub_replacement123" }, changes: 0 });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_old_subscription_deleted_123",
+      type: "customer.subscription.deleted",
+      created: 1798460000,
+      data: { object: {
+        id: subscriptionId,
+        object: "subscription",
+        status: "canceled",
+        canceled_at: 1798460000,
+        ended_at: 1798460000,
+        metadata: { hosted_storage_record_id: localId }
+      } }
+    }
+  });
+  assert.equal(result.ignored, true);
+  assert.equal(result.reason, "subscription_replaced_before_cancellation");
+  assert.equal(DB.calls.some(x => x.sql.includes("INSERT OR IGNORE INTO media_archive_jobs")), false);
+});
+
 test("customer.subscription.deleted starts the 90-day archive grace period", async () => {
   const DB = fakeDb({ row: { ...subscription, status: "active", grace_started_at: null, grace_until: null } });
   const canceledAt = 1798460000;
