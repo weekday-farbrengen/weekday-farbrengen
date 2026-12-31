@@ -159,7 +159,24 @@ function renderDrafts(items){
 async function loadDrafts(){
  const response=await fetch("/api/livestream/mine",{credentials:"same-origin"});
  if(!response.ok)throw new Error("Could not load your livestream drafts.");
- const data=await response.json();renderDrafts(data.broadcasts||[]);
+ const data=await response.json();
+ const broadcasts=data.broadcasts||[];
+ await Promise.all(broadcasts.filter(item=>
+  ["pending","failed"].includes(item.initialPaymentStatus)||item.finalPaymentStatus==="pending"
+ ).map(async item=>{
+  try{
+   const statusResponse=await fetch("/api/livestream/broadcasts/"+encodeURIComponent(item.id)+"/payment-status",{
+    credentials:"same-origin",cache:"no-store"
+   });
+   if(!statusResponse.ok)return;
+   const status=await statusResponse.json();
+   item.initialPaymentStatus=status.initialPaymentStatus||item.initialPaymentStatus;
+   item.initialPaymentRequiresAction=!!status.initialPaymentRequiresAction;
+   item.finalPaymentStatus=status.finalPaymentStatus||item.finalPaymentStatus;
+   item.finalPaymentRequiresAction=!!status.finalPaymentRequiresAction;
+  }catch{}
+ }));
+ renderDrafts(broadcasts);
 }
 
 async function beginPayment(broadcastId,button){
