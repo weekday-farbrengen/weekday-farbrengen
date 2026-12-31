@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleHostedStorageSubscriptionRoute } from "../src/media/subscription-routes.js";
 import { SESSION_COOKIE_NAME } from "../src/media/foundation.js";
+import { HOSTED_STORAGE_CONSENT_VERSION } from "../src/media/subscription-billing.js";
 
 const price = {
   id: "price_hosted76", active: true, currency: "usd", unit_amount: 76,
@@ -64,7 +65,7 @@ test("a concurrent storage upgrade that loses the D1 claim never changes Stripe 
     },
     body: JSON.stringify({
       consent: true,
-      consentVersion: "hosted-storage-v1",
+      consentVersion: HOSTED_STORAGE_CONSENT_VERSION,
       idempotencyKey: "upgrade-request-123456",
       totalAmountCents: 152
     })
