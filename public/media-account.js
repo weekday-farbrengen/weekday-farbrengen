@@ -192,6 +192,49 @@ function mediaElement(item){
       youtubeArea.append(publish);
     }).catch(()=>{});
   }
+  const actions=document.createElement("div");
+  actions.className="record-actions";
+  const rename=document.createElement("button");
+  rename.type="button";rename.className="btn outline";rename.textContent="Rename";
+  rename.addEventListener("click",async()=>{
+    const displayName=prompt("Recording name:",item.display_name);
+    if(displayName===null||!displayName.trim())return;
+    rename.disabled=true;
+    try{
+      await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/name",{method:"POST",body:JSON.stringify({displayName})});
+      await loadLibrary();
+    }catch(error){showStatus(error.message,true)}
+    finally{rename.disabled=false}
+  });
+  const visibility=document.createElement("button");
+  visibility.type="button";visibility.className="btn outline";
+  visibility.textContent=item.visibility==="public"?"Make private":"Make public";
+  visibility.addEventListener("click",async()=>{
+    const next=item.visibility==="public"?"private":"public";
+    const warning=next==="public"
+      ?"Anyone with the public link will be able to view this recording. Make it public?"
+      :"Make this hosted recording private and revoke its public link? A copy already published to YouTube remains separate.";
+    if(!confirm(warning))return;
+    visibility.disabled=true;
+    try{
+      await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/visibility",{method:"POST",body:JSON.stringify({visibility:next})});
+      await loadLibrary();
+    }catch(error){showStatus(error.message,true)}
+    finally{visibility.disabled=false}
+  });
+  const remove=document.createElement("button");
+  remove.type="button";remove.className="btn outline";remove.textContent="Delete recording";
+  remove.addEventListener("click",async()=>{
+    if(!confirm("Permanently delete this hosted recording and free its storage? Any copy already published to YouTube remains separate and may stay public."))return;
+    remove.disabled=true;
+    try{
+      const result=await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/delete",{method:"POST",body:JSON.stringify({confirm:true})});
+      showStatus(result.message||"Deletion requested.");
+      await loadLibrary();
+    }catch(error){showStatus(error.message,true);remove.disabled=false}
+  });
+  actions.append(rename,visibility,remove);
+  card.append(actions);
   return card;
 }
 async function loadLibrary(){
