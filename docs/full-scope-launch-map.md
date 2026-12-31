@@ -116,3 +116,17 @@ This addendum supersedes stale status statements in this document that say the o
 - **Deployments/migrations:** separate explicit authorization is no longer required for normal Production deployments, remote D1 migrations, or Staging deployments. Continue the existing deployment safeguards and environment separation.
 - **Feature releases:** hosted uploads/storage billing, livestream charging/broadcast, and YouTube publishing remain gated until their own live acceptance evidence is recorded and the owner explicitly approves the relevant release.
 - **Remaining acceptance:** community/calendar/map/privacy, hosted-media/Stripe, livestream/RTMP/Mux, YouTube publish lifecycle, supported-device checks, Resend delivery (last), Worker configuration/secret recovery, RPO/RTO, and archive-retention decision remain tracked in the post-soft-launch progress and mandatory-issues documents.
+
+
+## Current hosted-media and livestream status — December 30, 2026
+
+This addendum supersedes older contradictory status statements in this roadmap.
+
+- Production hosted uploads are enabled (MEDIA_UPLOADS_ENABLED=true) with the private R2 binding. Live upload/resume/cancel/quota/checksum/account-isolation/download/playback/archive acceptance remains outstanding.
+- Hosted-storage billing is independently disabled (HOSTED_STORAGE_BILLING_ENABLED=false). Upload enablement does not enable subscription checkout or capacity upgrades.
+- Livestream checkout/provider startup remain fail-closed until actual RealtimeKit-to-Mux interoperability is verified; REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED remains unset.
+- Both Production Stripe webhook destinations have acknowledged signed pings. This confirms transport only, not billing lifecycle behavior.
+- PR #205 added a best-effort browser navigation warning while the host studio is ready/live. It does not guarantee that recording continues after closing the browser or device.
+- Livestream lifecycle/provider/recording-import code and regression tests have been reviewed; real provider, R2, payment, and supported-device acceptance remain open.
+- Hosted media & livestream remains approximately 65%. No percentage increase is warranted until acceptance evidence is completed.
+- Operating boundary: Production only until the full project reaches 100%; no Staging. Keep hosted-storage billing and livestream provider startup gates closed until the relevant evidence passes and the owner approves.
