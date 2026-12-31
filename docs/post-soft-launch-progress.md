@@ -1,8 +1,8 @@
 # Weekday Farbrengen — Post-Soft-Launch Progress
 
-**Last reconciled:** 2026-12-30 (Production scheduler, upload gate, and account-authentication reconciliation)  
+**Last reconciled:** 2026-12-31 (PR #246 Production deployment and hosted-media recovery audit)  
 **Current Production:** https://weekday-farbrengen.farbrengen.workers.dev  
-**Main commit at reconciliation:** `d0660b4cb6349a60a60bae2396bdd5625e17b1dc`
+**Main commit at reconciliation:** `d8519c676c92396cc6ad2bf6c1669a4ccf565bea`
 
 This tracker is the current post-soft-launch execution snapshot. It supplements (and does not replace) the detailed acceptance steps in [Mandatory Post-Soft-Launch Issues](mandatory-post-soft-launch-issues.md), the [Full-Scope Launch Map](full-scope-launch-map.md), and the provider-specific release checklists.
 
@@ -34,9 +34,9 @@ This tracker is the current post-soft-launch execution snapshot. It supplements 
 | 7 | Storage subscriptions | Pending live acceptance; gated | Stripe checkout, invoices, failures, consent, cancellation, portal, refunds, and retries remain; billing stays disabled. |
 | 8 | Livestreaming | Pending live acceptance; gated | Stripe, RealtimeKit/Mux interoperability, ingest/playback, reconnect/shutdown, refunds, and recording import remain; checkout stays fail-closed and external RTMP confirmation stays unset. |
 | 9 | Admin & financial actuals | Pending live acceptance | Admin/ordinary-user boundaries, durable inbox, moderation, and actuals reconciliation against real transactions/costs remain. Actuals must not include estimates. |
-| 10 | YouTube publishing | Pending owner authorization and live acceptance; gated | Official channel is not connected; review scopes and authorize channel/playlists, then test privacy/publish/unpublish/retry. Publishing remains false in all environments. |
+| 10 | YouTube publishing | Pending owner authorization and live acceptance; gated | Owner-confirmed official channel authorization is connected; publishing remains disabled. Per-recording consent, admin review, privacy/publish/unpublish/retry acceptance remain. |
 | 11 | Email / notifications / abuse | Pending live acceptance; Resend last | Turnstile/rate limits and durable inbox require live checks. Resend sender/domain and delivery testing remain intentionally last. |
-| 12 | Operations / security / recovery | In progress — D1 restore drill verified | Fresh enhanced remote restore passed: all 52 tables matched by row-content SHA-256, all 130 application schema objects matched, and temporary D1 cleanup succeeded. R2 object recovery, Worker configuration/bindings reconstruction, secrets recovery, and RPO/RTO/cutover procedures remain open. |
+| 12 | Operations / security / recovery | In progress — D1 and R2 fixture restore evidence exists | Latest enhanced remote D1 restore verified 53 tables and 133 application schema objects by row-content SHA-256; temporary D1 cleanup succeeded. A Production R2 source-fixture backup/restore also passed. Full hosted-media pointer reconciliation, Worker configuration/bindings reconstruction, secure secret recovery, and approved RPO/RTO/cutover procedures remain open. |
 
 ## Backup and restore — evidence and remaining work
 
