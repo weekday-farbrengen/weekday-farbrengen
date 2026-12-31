@@ -103,3 +103,7 @@ Production reconstruction, secret changes, database restore, R2 pointer changes,
 - Read-only hosted-media reconciliation is merged in private backup repository PRs #17 and #18. PR #18 adds independent checks for retained archive-object pointers as well as current ready-media pointers. The first post-merge scheduled reconciliation against a fresh D1/R2 snapshot has not run yet, so no Production reconciliation result is claimed.
 - No full Worker reconstruction rehearsal has yet been completed.
 - Approved targets are RPO no more than 24 hours and RTO no more than 8 hours. These remain unproven planning targets.
+
+
+- Scheduled-run history treats retry-pending provider shutdowns, failed visibility reconciliation, incomplete Mux cleanup, and retried/dead-lettered email outbox work as failed outcomes rather than successful runs.
+- Owner-requested media deletion is retried from the scheduled worker until the R2 source and any archived copies are removed.
