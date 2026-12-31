@@ -79,7 +79,7 @@ test("checkout.session.completed activates only the matching account subscriptio
   assert.equal(activate.args[5], sessionId);
   const consent = DB.calls.find(x => x.sql.includes("UPDATE media_storage_billing_consents SET checkout_session_id"));
   assert.ok(consent);
-  assert.deepEqual(consent.args, [sessionId, consentId, accountId, customerId]);
+  assert.deepEqual(consent.args, [sessionId, consentId, accountId, customerId, localId, accountId, subscriptionId]);
 });
 
 test("checkout.session.completed ignores a customer mismatch without activating an account subscription", async () => {
