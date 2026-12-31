@@ -21,7 +21,7 @@ export function classifyScheduledOutcome(name, result) {
       };
       if (skipped.length === result.outcomes.length) return { name, status: "skipped", reason: "All child tasks were skipped." };
     }
-    if (["retry_pending", "retry", "blocked", "failed", "pending"].includes(String(result.status || "").toLowerCase())) {
+    if (["retry_pending", "retry", "blocked", "failed", "pending", "processing", "in_progress"].includes(String(result.status || "").toLowerCase())) {
       return { name, status: "failed", reason: String(result.reason || result.errorCode || "The task remains pending and will need retry.").slice(0, 1000) };
     }
     for (const key of ["failed", "blocked", "retryPending", "retried", "dead"]) {
