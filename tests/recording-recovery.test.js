@@ -25,7 +25,7 @@ test("local recovery is explicitly device-only and warns that checkpoints are no
 
 test("host can request a fresh token and rejoin the same active broadcast after returning", () => {
   assert.match(studio, /\/host-token/);
-  assert.match(studio, /Reconnect to the existing broadcast/);
+  assert.match(studio, /reconnectHostButton/);
   assert.match(studio, /started=false;[\s\S]*?await startStudio\(\)/);
   assert.match(studioPage, /reopen the same studio link/);
   assert.match(studioPage, /id="reconnect-host"/);
