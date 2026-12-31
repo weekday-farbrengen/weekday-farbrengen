@@ -15,7 +15,7 @@ test("a concurrent storage upgrade that loses the D1 claim never changes Stripe 
   const existing = {
     id: "storage_local_123", status: "active", stripe_subscription_id: "sub_12345678",
     storage_blocks: 1, allocated_bytes: 2000000000, unit_amount_cents: 76,
-    current_period_end: "2027-01-24T03:00:00.000Z", grant_bytes_included: 0,
+    current_period_end: "2027-01-24T03:00:00.000Z", grant_snapshot_at: "2026-12-23T00:00:00.000Z",
     pending_storage_blocks: null, pending_allocated_bytes: null, pending_unit_amount_cents: null
   };
   const DB = {
