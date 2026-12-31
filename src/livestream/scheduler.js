@@ -356,7 +356,8 @@ export async function processPendingLivestreamSettlements(env, {
   const due = await env.DB.prepare(
     "SELECT b.id,b.account_id,a.email_normalized AS account_email,b.status,b.started_at,b.ended_at,b.maximum_charge_cents,b.initial_payment_cents," +
     "b.initial_payment_status,b.initial_payment_method_ref,b.provider_customer_ref,b.final_payment_ref," +
-    "b.final_payment_status,b.final_payment_attempted_at " +
+    "b.final_payment_status,b.final_payment_attempted_at," +
+    "COALESCE((SELECT SUM(e.extension_price_cents) FROM live_broadcast_extensions e WHERE e.broadcast_id=b.id AND e.status='succeeded'),0) AS extension_paid_cents " +
     "FROM live_broadcasts b JOIN media_accounts a ON a.id=b.account_id WHERE b.status IN ('ending','ended') AND b.ended_at IS NOT NULL " +
     "AND b.started_at IS NOT NULL AND b.initial_payment_status='succeeded' " +
     "AND b.final_payment_status IN ('not_started','pending') AND b.final_payment_ref IS NULL " +
@@ -378,8 +379,14 @@ export async function processPendingLivestreamSettlements(env, {
       !Number.isSafeInteger(initialCents) || initialCents !== 250) {
     return { due: true, settled: false, reason: "invalid_billing_limits" };
   }
+  const extensionPaidCents = Number(due.extension_paid_cents || 0);
+  if (!Number.isSafeInteger(extensionPaidCents) || extensionPaidCents < 0 ||
+      initialCents + extensionPaidCents > maximumTotalCents) {
+    return { due: true, settled: false, reason: "invalid_extension_payment_ledger" };
+  }
   const totalCents = Math.min(charge.totalCents, maximumTotalCents);
-  const finalBalanceCents = Math.max(0, totalCents - initialCents);
+  const finalBalanceCents = Math.max(0, totalCents - initialCents - extensionPaidCents);
+  const maximumRemainingCents = Math.max(0, maximumTotalCents - initialCents - extensionPaidCents);
 
   if (finalBalanceCents === 0) {
     const completed = await env.DB.prepare(
@@ -418,7 +425,7 @@ export async function processPendingLivestreamSettlements(env, {
       broadcastId: due.id,
       accountId: due.account_id,
       amountCents: finalBalanceCents,
-      maximumAuthorizedCents: maximumTotalCents - initialCents,
+      maximumAuthorizedCents: maximumRemainingCents,
       idempotencyKey: "wf-live-final-" + due.id,
       fetchImpl
     });
