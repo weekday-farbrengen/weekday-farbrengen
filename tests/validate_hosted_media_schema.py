@@ -52,6 +52,8 @@ db.execute(
     ("storage_sub_legacy", "acct_b", "price_test", 3, 6000000000, 228, "active", now, now),
 )
 db.executescript((root / "migrations/0050_hosted_storage_grant_allocation_snapshot.sql").read_text())
+db.executescript((root / "migrations/0052_hosted_storage_archive_delay_notice.sql").read_text())
+assert "day90_delay_notice_at" in [row[1] for row in db.execute("PRAGMA table_info(media_archive_jobs)")]
 assert db.execute(
     "SELECT grant_snapshot_at FROM media_storage_subscriptions WHERE id='storage_sub_legacy'"
 ).fetchone()[0] == now
