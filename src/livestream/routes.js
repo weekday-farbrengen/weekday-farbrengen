@@ -841,6 +841,8 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       "FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(extensionSessionMatch[1], account.id).first();
     if (!broadcast) return json({ error: "Livestream not found." }, 404);
+    const outstandingBalance = await getOutstandingLivestreamBalance(env, account.id);
+    if (outstandingBalance) return json(outstandingBalanceResponse(outstandingBalance), 402);
     if (broadcast.status !== "live" || !broadcast.started_at || Date.parse(broadcast.hard_deadline_at || "") <= nowMs) {
       return json({ error: "Extensions are available only while the broadcast is live and before its current deadline." }, 409);
     }
