@@ -65,11 +65,13 @@ async function pollBroadcastStatus(){
   if(!response.ok)throw new Error(data.error||"Could not refresh broadcast status.");
   broadcastState.classList.remove("hidden");
   if(data.status==="ready"){
+    shouldWarnBeforeUnload=true;
    broadcastState.textContent="Ready to broadcast. Join the camera and microphone setup above; the countdown begins when the live input is active.";
    endBroadcastButton.classList.add("hidden");
    countdownEl.classList.add("hidden");
    if(countdownTimer)clearInterval(countdownTimer);countdownTimer=null;activeDeadline=null;
   }else if(data.status==="live"){
+    shouldWarnBeforeUnload=true;
    broadcastState.textContent="LIVE — your broadcast is running. You can end it here at any time.";
    endBroadcastButton.classList.remove("hidden");
    endBroadcastButton.disabled=false;
@@ -81,11 +83,13 @@ async function pollBroadcastStatus(){
     countdownTimer=setInterval(()=>updateCountdown(activeDeadline),1000);
    }
   }else if(data.status==="ending"){
+    shouldWarnBeforeUnload=false;
    await leaveHostMeeting();
    broadcastState.textContent="Your broadcast is ending. The server is stopping the live providers and processing the selected recording.";
    endBroadcastButton.classList.add("hidden");
    if(countdownTimer)clearInterval(countdownTimer);countdownTimer=null;activeDeadline=null;
   }else if(data.status==="ended"){
+    shouldWarnBeforeUnload=false;
    await leaveHostMeeting();
    broadcastState.textContent=data.recordingChoice==="none"
     ?"Broadcast ended. No recording was requested."
@@ -94,6 +98,7 @@ async function pollBroadcastStatus(){
    if(countdownTimer)clearInterval(countdownTimer);countdownTimer=null;
    if(statusPollTimer)clearInterval(statusPollTimer);statusPollTimer=null;
   }else if(data.status==="failed"||data.status==="cancelled"||data.status==="expired"){
+    shouldWarnBeforeUnload=false;
    await leaveHostMeeting();
    broadcastState.textContent="Broadcast status: "+data.status+".";
    endBroadcastButton.classList.add("hidden");
