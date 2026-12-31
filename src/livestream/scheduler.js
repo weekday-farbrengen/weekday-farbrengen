@@ -568,8 +568,8 @@ export async function processUnstartedLivestreamRefunds(env, {
 
   if (paymentIntent.status !== "succeeded") {
     if (paymentIntent.status === "processing") {
-      await updateUnstartedPaymentState("pending", "payment_intent_still_processing");
-      return { due: true, claimed: true, refunded: false, reason: "payment_intent_still_processing", retryAt };
+      const retry = await updateUnstartedPaymentState("pending", "payment_intent_still_processing");
+      return retry.staleAttempt ? retry : { ...retry, retryAt };
     }
     if (paymentIntent.status !== "canceled") {
       try {
