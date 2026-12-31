@@ -742,7 +742,8 @@ async function requestMediaItemDeletion({ request, env, json }) {
     "UPDATE youtube_publications SET status='cancelled',updated_at=?,last_error_code='source_deleted' " +
     "WHERE media_item_id=? AND account_id=? AND status IN ('pending_review','approved','uploading')"
   ).bind(nowIso, id, account.id).run();
-  const deleted = await purgeDeletingMediaItems(env, { mediaItemId: id, nowIso });
+  const purge = await purgeDeletingMediaItems(env, { mediaItemId: id, nowIso });
+  const deleted = Number(purge.deleted || 0) === 1;
   return json({
     ok: true, id, status: deleted ? "deleted" : "deleting",
     message: deleted
@@ -759,8 +760,9 @@ export async function purgeDeletingMediaItems(env, { mediaItemId = null, nowIso 
     : "SELECT id,object_key FROM media_items WHERE status='deleting' ORDER BY updated_at LIMIT 25";
   const statement = env.DB.prepare(query);
   const result = mediaItemId ? await statement.bind(mediaItemId).all() : await statement.all();
-  let deleted = 0;
-  for (const item of result?.results || []) {
+  let deleted = 0, failed = 0;
+  const items = result?.results || [];
+  for (const item of items) {
     try {
       const archives = await env.DB.prepare(
         "SELECT source_object_key,archive_object_key FROM media_archive_objects WHERE media_item_id=?"
@@ -777,10 +779,11 @@ export async function purgeDeletingMediaItems(env, { mediaItemId = null, nowIso 
       ).bind(nowIso, nowIso, item.id).run();
       if (Number(finished?.meta?.changes || 0) === 1) deleted++;
     } catch (error) {
+      failed++;
       console.error("Owner-requested media deletion will retry", item.id, String(error?.message || "R2 deletion failed").slice(0, 120));
     }
   }
-  return deleted;
+  return { checked: items.length, deleted, failed };
 }
 
 export async function handleMediaUploadRoute(context) {
