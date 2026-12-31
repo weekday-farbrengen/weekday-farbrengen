@@ -91,6 +91,8 @@ const mediaFileInput=document.getElementById("media-file");
 let latestAvailableBytes=null;
 let quotaCheckGeneration=0;
 let selectedResumeUpload=null;
+let uploadAbortController=null;
+let uploadCancelPending=false;
 const digestHex=buffer=>Array.from(new Uint8Array(buffer),byte=>byte.toString(16).padStart(2,"0")).join("");
 function mediaApi(path,options={}){return api(path,options)}
 async function refreshUploadQuota(){
@@ -212,25 +214,29 @@ async function loadLibrary(){
 }
 async function loadStorageRequest(){if(!storageRequestStatus)return;try{const r=await mediaApi("/api/media/storage-requests",{method:"GET",headers:{}});const q=r.request;if(q?.status==="pending"){storageRequestStatus.textContent="Your request for an additional 2 GB is awaiting administrator review.";storageRequestButton.disabled=true}else if(q?.status==="approved"){storageRequestStatus.textContent="Your most recent 2 GB storage request was approved.";storageRequestButton.disabled=false}else if(q?.status==="rejected"){storageRequestStatus.textContent="Your most recent storage request was not approved. You may submit a new request if your needs change.";storageRequestButton.disabled=false}else{storageRequestStatus.textContent="";storageRequestButton.disabled=false}}catch(e){storageRequestStatus.textContent=e.message}}storageRequestForm?.addEventListener("submit",async e=>{e.preventDefault();if(!storageRequestForm.reportValidity())return;storageRequestButton.disabled=true;storageRequestStatus.textContent="Sending your request...";try{const reason=document.getElementById("media-storage-reason").value;await mediaApi("/api/media/storage-requests",{method:"POST",body:JSON.stringify({reason})});storageRequestForm.reset();storageRequestStatus.textContent="Your request for an additional 2 GB was sent for administrator review."}catch(e){storageRequestStatus.textContent=e.message||"Could not submit your request.";storageRequestButton.disabled=false}});
 uploadCancelButton?.addEventListener("click",async()=>{
-  if(!selectedResumeUpload?.mediaItemId)return;
+  if(!selectedResumeUpload?.mediaItemId||uploadCancelPending)return;
+  const upload=selectedResumeUpload;
+  uploadCancelPending=true;
   uploadCancelButton.disabled=true;
   uploadButton.disabled=true;
-  uploadStatus.textContent="Canceling the unfinished upload and safely releasing its reserved storage…";
+  if(uploadAbortController)uploadAbortController.abort();
+  uploadStatus.textContent="Stopping the current upload part and asking storage to cancel safely…";
   try{
-    const result=await mediaApi("/api/media/uploads/"+encodeURIComponent(selectedResumeUpload.mediaItemId)+"/cancel",{method:"POST",body:JSON.stringify({})});
+    const result=await mediaApi("/api/media/uploads/"+encodeURIComponent(upload.mediaItemId)+"/cancel",{method:"POST",body:JSON.stringify({})});
     if(result.status==="canceling"){
-      selectedResumeUpload.status="canceling";
+      upload.status="canceling";
       uploadStatus.textContent=result.error||"Cancellation is still being completed. Your reserved space remains protected; retry cancellation later.";
-      return;
+    }else{
+      if(selectedResumeUpload?.mediaItemId===upload.mediaItemId)selectedResumeUpload=null;
+      if(uploadCancelButton)uploadCancelButton.hidden=true;
+      uploadForm.reset();
+      uploadStatus.textContent="Upload canceled. Storage confirmed cleanup and released the reserved space.";
+      await loadLibrary();
     }
-    selectedResumeUpload=null;
-    if(uploadCancelButton)uploadCancelButton.hidden=true;
-    uploadForm.reset();
-    uploadStatus.textContent="Upload canceled. Its unfinished recording was removed and its reserved storage was released.";
-    await loadLibrary();
   }catch(error){
     uploadStatus.textContent=error.message||"Could not cancel the upload. Please retry.";
   }finally{
+    uploadCancelPending=false;
     uploadCancelButton.disabled=false;
     const selected=mediaFileInput?.files?.[0];
     uploadButton.disabled=!!selected&&(!selectedResumeUpload||selectedResumeUpload.status==="canceling");
@@ -244,6 +250,7 @@ uploadForm?.addEventListener("submit",async event=>{
   const type=file.type.toLowerCase();
   if(!["audio/mpeg","audio/mp4","audio/webm","audio/wav","audio/x-wav","video/mp4","video/webm","video/quicktime"].includes(type)){uploadStatus.textContent="This audio or video format is not supported.";return}
   uploadButton.disabled=true;
+  mediaFileInput.disabled=true;
   if(uploadCancelButton)uploadCancelButton.disabled=true;
   try{
     uploadStatus.textContent="Checking for a previous upload before starting…";
@@ -268,6 +275,7 @@ uploadForm?.addEventListener("submit",async event=>{
       intent=await mediaApi("/api/media/uploads/intents",{method:"POST",body:JSON.stringify({fileName:file.name,contentType:type,sizeBytes:file.size,idempotencyKey:crypto.randomUUID().replace(/-/g,"_")})});
     }
     selectedResumeUpload={...intent,fileName:file.name,contentType:type,sizeBytes:file.size};
+    if(uploadCancelButton){uploadCancelButton.hidden=false;uploadCancelButton.disabled=false}
     const completedParts=new Map((intent.completedParts||[]).map(part=>[part.partNumber,part]));
     for(let partNumber=1;partNumber<=intent.partCount;partNumber++){
       const start=(partNumber-1)*intent.partSizeBytes,end=Math.min(file.size,start+intent.partSizeBytes),chunk=file.slice(start,end);
@@ -284,13 +292,21 @@ uploadForm?.addEventListener("submit",async event=>{
       for(let attempt=0;attempt<3;attempt++){
         try{
           uploadStatus.textContent="Uploading recording… "+Math.round((start/file.size)*100)+"% ("+partNumber+" of "+intent.partCount+" parts)";
-          response=await fetch("/api/media/uploads/"+encodeURIComponent(intent.mediaItemId)+"/parts/"+partNumber,{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk});
+          if(uploadCancelPending)throw new Error("Upload cancellation was requested.");
+          const controller=new AbortController();
+          uploadAbortController=controller;
+          response=await fetch("/api/media/uploads/"+encodeURIComponent(intent.mediaItemId)+"/parts/"+partNumber,{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk,signal:controller.signal});
+          if(uploadAbortController===controller)uploadAbortController=null;
           if(response.ok)break;
           const body=await response.json().catch(()=>({}));
           lastError=new Error(body.error||"Upload part failed ("+response.status+").");
           if(response.status<500&&response.status!==429)break;
-        }catch(error){lastError=error}
-        if(attempt<2)await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));
+        }catch(error){
+          if(uploadAbortController?.signal.aborted)uploadAbortController=null;
+          if(uploadCancelPending)throw new Error("Upload cancellation was requested.");
+          lastError=error;
+        }
+        if(attempt<2&&!uploadCancelPending)await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));
       }
       if(!response?.ok)throw lastError||new Error("Upload part failed. Please try again.");
       await response.json();
@@ -302,8 +318,14 @@ uploadForm?.addEventListener("submit",async event=>{
     uploadForm.reset();
     uploadStatus.textContent="Upload complete. Your recording is now in your private library.";
     await loadLibrary();
-  }catch(error){uploadStatus.textContent=error.message||"Upload failed. Please try again."}
-  finally{if(uploadCancelButton)uploadCancelButton.disabled=false;const selected=mediaFileInput?.files?.[0];uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||selectedResumeUpload?.status==="canceling"||(!selectedResumeUpload&&(latestAvailableBytes===null||selected.size>latestAvailableBytes)))}
+  }catch(error){if(!uploadCancelPending)uploadStatus.textContent=error.message||"Upload failed. Please try again."}
+  finally{
+    uploadAbortController=null;
+    mediaFileInput.disabled=false;
+    if(uploadCancelButton)uploadCancelButton.disabled=uploadCancelPending;
+    const selected=mediaFileInput?.files?.[0];
+    uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||selectedResumeUpload?.status==="canceling"||(!selectedResumeUpload&&(latestAvailableBytes===null||selected.size>latestAvailableBytes)));
+  }
 });
 const billingCurrent=document.getElementById("media-billing-current");
 const billingQuote=document.getElementById("media-billing-quote");

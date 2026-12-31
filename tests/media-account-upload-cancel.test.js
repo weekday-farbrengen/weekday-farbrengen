@@ -1,0 +1,29 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const client = await readFile(new URL("../public/media-account.js", import.meta.url), "utf8");
+
+test("a newly created or resumed upload exposes its cancellation control", () => {
+  assert.match(client, /selectedResumeUpload=\{\.\.\.intent,fileName:file\.name,contentType:type,sizeBytes:file\.size\};\s*if\(uploadCancelButton\)\{uploadCancelButton\.hidden=false;uploadCancelButton\.disabled=false\}/);
+});
+
+test("active hosted upload part requests can be aborted before server-side cancellation", () => {
+  assert.match(client, /let uploadAbortController=null/);
+  assert.match(client, /if\(uploadAbortController\)uploadAbortController\.abort\(\)/);
+  assert.match(client, /signal:controller\.signal/);
+  assert.match(client, /if\(uploadCancelPending\)throw new Error\("Upload cancellation was requested\."/);
+});
+
+test("ambiguous cancellation keeps reserved storage protected and permits retry", () => {
+  assert.match(client, /result\.status==="canceling"/);
+  assert.match(client, /Your reserved space remains protected; retry cancellation later/);
+  assert.match(client, /Storage confirmed cleanup and released the reserved space/);
+  assert.match(client, /if\(!uploadCancelPending\)uploadStatus\.textContent/);
+});
+
+
+test("file selection stays locked while an upload is active so its cancel target cannot change", () => {
+  assert.match(client, /uploadButton\.disabled=true;\s*mediaFileInput\.disabled=true;/);
+  assert.match(client, /mediaFileInput\.disabled=false;/);
+});
