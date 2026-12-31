@@ -747,14 +747,14 @@ async function requestMediaItemDeletion({ request, env, json }) {
   return json({
     ok: true, id, status: deleted ? "deleted" : "deleting",
     message: deleted
-      ? "The hosted recording was deleted and its storage is available again. Any YouTube copy already published remains separate."
+      ? "The hosted recording was deleted and its storage is available again. Any YouTube copy already published or already uploading may remain separate and may need to be removed in YouTube Studio."
       : "Deletion has been queued for safe retry. The recording is no longer accessible from your library."
   }, deleted ? 200 : 202);
 }
 
 /** Retry object deletion after an owner has explicitly requested removal. */
 export async function purgeDeletingMediaItems(env, { mediaItemId = null, nowIso = new Date().toISOString() } = {}) {
-  if (!env.MEDIA_BUCKET || !env.DB) return 0;
+  if (!env.MEDIA_BUCKET || !env.DB) return { checked: 0, deleted: 0, failed: 0 };
   const query = mediaItemId
     ? "SELECT id,object_key FROM media_items WHERE id=? AND status='deleting' LIMIT 1"
     : "SELECT id,object_key FROM media_items WHERE status='deleting' ORDER BY updated_at LIMIT 25";
