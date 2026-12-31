@@ -13,9 +13,56 @@
   const download=document.getElementById('record-download');
   const menu=document.getElementById('record-menu');
   const nav=document.getElementById('record-nav');
-  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false,starting=false,interrupted=false,backgrounded=false;
+  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false,starting=false,interrupted=false,backgrounded=false,recoverySessionId=null,checkpointIndex=0,checkpointQueue=Promise.resolve();
 
   if(menu&&nav)menu.addEventListener('click',()=>nav.classList.toggle('open'));
+
+  const RECOVERY_DB='weekday-farbrengen-local-recordings-v1';
+  const openRecoveryDb=()=>new Promise((resolve,reject)=>{
+    if(!('indexedDB' in window)){reject(new Error('Local recovery storage is unavailable.'));return}
+    const request=indexedDB.open(RECOVERY_DB,1);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains('sessions'))db.createObjectStore('sessions',{keyPath:'id'});
+      if(!db.objectStoreNames.contains('chunks')){const store=db.createObjectStore('chunks',{keyPath:'key'});store.createIndex('sessionId','sessionId',{unique:false})}
+    };
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error||new Error('Could not open local recovery storage.'));
+  });
+  const recoveryWrite=(storeName,value)=>openRecoveryDb().then(db=>new Promise((resolve,reject)=>{
+    const tx=db.transaction(storeName,'readwrite');tx.objectStore(storeName).put(value);
+    tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)};
+  }));
+  const recoveryDelete=async id=>{
+    const db=await openRecoveryDb();
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction(['sessions','chunks'],'readwrite');
+      tx.objectStore('sessions').delete(id);
+      const index=tx.objectStore('chunks').index('sessionId');
+      const request=index.openKeyCursor(IDBKeyRange.only(id));
+      request.onsuccess=()=>{const cursor=request.result;if(cursor){tx.objectStore('chunks').delete(cursor.primaryKey);cursor.continue()}};
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+    });db.close();
+  };
+  const readRecoverableSession=async()=>{
+    const db=await openRecoveryDb();
+    const sessions=await new Promise((resolve,reject)=>{
+      const tx=db.transaction('sessions','readonly'),request=tx.objectStore('sessions').getAll();
+      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+    });
+    const session=sessions.filter(item=>item.state==='recording').sort((a,b)=>b.updatedAt-a.updatedAt)[0]||null;
+    if(!session){db.close();return null}
+    const chunks=await new Promise((resolve,reject)=>{
+      const tx=db.transaction('chunks','readonly'),request=tx.objectStore('chunks').index('sessionId').getAll(session.id);
+      request.onsuccess=()=>resolve(request.result.sort((a,b)=>a.index-b.index));request.onerror=()=>reject(request.error);
+    });
+    db.close();return {...session,chunks:chunks.map(item=>item.blob)};
+  };
+
+  const recoverPanel=document.getElementById('record-recovery');
+  const recoverButton=document.getElementById('record-recover');
+  const discardRecoveryButton=document.getElementById('record-discard-recovery');
+  let pendingRecovery=null;
   const supported=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
   const setStatus=message=>{status.textContent=message};
   const markInterrupted=message=>{
@@ -51,7 +98,7 @@
   };
   const setModeUi=()=>{facingWrap.hidden=mode.value!=='video'};
   const setControls=()=>{
-    startButton.disabled=!supported||!warning.checked||recording||starting;
+    startButton.disabled=!supported||!warning.checked||recording||starting||!!pendingRecovery;
     stopButton.disabled=!recording;
     mode.disabled=recording;
     facing.disabled=recording;
@@ -100,6 +147,30 @@
     chunks=[];
   };
   warning.addEventListener('change',setControls);
+  if(recoverButton&&discardRecoveryButton&&recoverPanel){
+    recoverButton.addEventListener('click',async()=>{
+      if(!pendingRecovery)return;
+      try{
+        const blob=new Blob(pendingRecovery.chunks,{type:pendingRecovery.mime||'application/octet-stream'});
+        if(!blob.size)throw new Error('No saved recording data was found.');
+        if(objectUrl)URL.revokeObjectURL(objectUrl);
+        objectUrl=URL.createObjectURL(blob);
+        const filename='weekday-farbrengen-recovered-'+new Date(pendingRecovery.startedAt||Date.now()).toISOString().replace(/[:.]/g,'-')+'.'+extension(blob.type);
+        download.href=objectUrl;download.download=filename;
+        resultDetail.textContent='Recovered file: '+filename+' · '+(blob.size/1024/1024).toFixed(1)+' MB · saved portion only';
+        result.hidden=false;setStatus('Recovered the locally checkpointed portion. Download it and verify the file before starting another recording.');
+      }catch(error){setStatus(error.message||'The saved portion could not be recovered.')}
+    });
+    discardRecoveryButton.addEventListener('click',async()=>{
+      if(!pendingRecovery)return;
+      if(!window.confirm('Permanently discard the locally saved unfinished recording?'))return;
+      try{await recoveryDelete(pendingRecovery.id);pendingRecovery=null;recoverPanel.hidden=true;setStatus('The unfinished local recovery was discarded.');setControls()}
+      catch{setStatus('Could not remove the local recovery data.')}
+    });
+    readRecoverableSession().then(session=>{
+      if(session&&session.chunks.length){pendingRecovery=session;recoverPanel.hidden=false;setStatus('An unfinished recording was found on this device. Recover the saved portion before continuing.');setControls()}
+    }).catch(error=>console.warn('Could not inspect local recovery data',error));
+  }
   mode.addEventListener('change',setModeUi);
   startButton.addEventListener('click',async()=>{
     if(!warning.checked){setStatus('Please acknowledge the technical warning before recording.');return}
@@ -116,13 +187,24 @@
       const mime=chooseMime(mode.value==='video');
       recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
       chunks=[];
-      recorder.addEventListener('dataavailable',event=>{if(event.data&&event.data.size)chunks.push(event.data)});
+      recoverySessionId=crypto.randomUUID();checkpointIndex=0;checkpointQueue=Promise.resolve();
+      await recoveryWrite('sessions',{id:recoverySessionId,createdAt:Date.now(),updatedAt:Date.now(),startedAt:Date.now(),mime:recorder.mimeType||mime||'application/octet-stream',mode:mode.value,state:'recording'});
+      recorder.addEventListener('dataavailable',event=>{
+        if(event.data&&event.data.size){
+          const index=checkpointIndex++;chunks.push(event.data);
+          const sessionId=recoverySessionId,blob=event.data;
+          checkpointQueue=checkpointQueue.then(()=>recoveryWrite('chunks',{key:sessionId+':'+index,sessionId,index,blob}))
+            .then(()=>recoveryWrite('sessions',{id:sessionId,createdAt:Date.now(),updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||mime||'application/octet-stream',mode:mode.value,state:'recording'}))
+            .catch(error=>{console.warn('Local recording checkpoint failed',error);setStatus('Recording continues, but a local recovery checkpoint could not be saved. Stop and download a copy as soon as possible.')});
+        }
+      });
       recorder.addEventListener('error',event=>{
         setStatus('The browser reported a recording error. Stop the recording and save any data that was captured.');
         console.error('Local recording error',event.error||event);
       });
       recorder.addEventListener('stop',()=>{
         recording=false;
+        if(recoverySessionId){checkpointQueue=checkpointQueue.then(()=>recoveryWrite('sessions',{id:recoverySessionId,createdAt:startedAt,updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||'application/octet-stream',mode:mode.value,state:'completed'})).catch(()=>{});}
         if(ticker){clearInterval(ticker);ticker=null}
         stopTracks();
         setControls();
