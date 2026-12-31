@@ -1,0 +1,127 @@
+import { refundLivestreamPayment } from "./providers/stripe.js";
+
+const MAX_DURATION_MS = 12 * 60 * 60 * 1000;
+
+function validIntent(intent, row) {
+  return intent && intent.paymentIntentId === row.payment_intent_id &&
+    intent.customerId === row.provider_customer_ref &&
+    intent.amountCents === Number(row.extension_price_cents) &&
+    intent.currency === "usd" &&
+    intent.metadata?.broadcast_id === row.broadcast_id &&
+    intent.metadata?.account_id === row.account_id &&
+    intent.metadata?.extension_id === row.id &&
+    intent.metadata?.payment_stage === "extension";
+}
+
+async function refundExpiredExtension({ env, row, nowIso, fetchImpl }) {
+  try {
+    await refundLivestreamPayment({
+      env,
+      paymentIntentId: row.payment_intent_id,
+      amountCents: Number(row.extension_price_cents),
+      idempotencyKey: "wf-live-extension-refund-" + row.id,
+      metadata: {
+        broadcast_id: row.broadcast_id,
+        account_id: row.account_id,
+        extension_id: row.id,
+        reason: "extension_not_applied_before_deadline"
+      },
+      fetchImpl
+    });
+    await env.DB.prepare(
+      "UPDATE live_broadcast_extensions SET status='refunded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
+    ).bind(nowIso, row.id, row.payment_intent_id).run();
+    return { refunded: true, reason: "broadcast_deadline_passed" };
+  } catch (error) {
+    return { retry: true, reason: "extension_refund_pending", errorCode: error?.code || "stripe_refund_failed" };
+  }
+}
+
+export async function applyConfirmedLivestreamExtension({
+  env, extensionId, broadcastId, accountId, paymentIntent, nowIso = new Date().toISOString(), fetchImpl = fetch
+}) {
+  const row = await env.DB.prepare(
+    "SELECT e.id,e.broadcast_id,e.account_id,e.extension_ms,e.extension_price_cents,e.payment_intent_id,e.status," +
+    "b.status AS broadcast_status,b.started_at,b.hard_deadline_at,b.max_duration_ms,b.maximum_charge_cents,b.provider_customer_ref " +
+    "FROM live_broadcast_extensions e JOIN live_broadcasts b ON b.id=e.broadcast_id AND b.account_id=e.account_id " +
+    "WHERE e.id=? AND e.broadcast_id=? AND e.account_id=?"
+  ).bind(extensionId, broadcastId, accountId).first();
+  if (!row) return { ignored: true, reason: "extension_not_found" };
+  if (!validIntent(paymentIntent, row)) return { ignored: true, reason: "extension_payment_identity_mismatch" };
+  if (row.status === "succeeded") return { processed: true, alreadyApplied: true };
+  if (row.status !== "pending") return { ignored: true, reason: "extension_not_pending" };
+  if (paymentIntent.status !== "succeeded") return { pending: true, paymentStatus: paymentIntent.status };
+
+  const nowMs = Date.parse(nowIso);
+  const deadlineMs = Date.parse(row.hard_deadline_at || "");
+  const currentMaxMs = Number(row.max_duration_ms);
+  const extensionMs = Number(row.extension_ms);
+  if (row.broadcast_status !== "live" || !Number.isFinite(deadlineMs) || deadlineMs <= nowMs ||
+      !Number.isSafeInteger(currentMaxMs) || currentMaxMs + extensionMs > MAX_DURATION_MS) {
+    return refundExpiredExtension({ env, row, nowIso, fetchImpl });
+  }
+  const newDeadline = new Date(Date.parse(row.started_at) + currentMaxMs + extensionMs).toISOString();
+  const updated = await env.DB.prepare(
+    "UPDATE live_broadcasts SET max_duration_ms=max_duration_ms+?,maximum_charge_cents=maximum_charge_cents+?," +
+    "hard_deadline_at=?,updated_at=? WHERE id=? AND account_id=? AND status='live' AND hard_deadline_at>? " +
+    "AND max_duration_ms=? AND EXISTS (SELECT 1 FROM live_broadcast_extensions WHERE id=? AND status='pending' AND payment_intent_id=?)"
+  ).bind(extensionMs, Number(row.extension_price_cents), newDeadline, nowIso, broadcastId, accountId,
+    nowIso, currentMaxMs, extensionId, row.payment_intent_id).run();
+  if (Number(updated?.meta?.changes || 0) !== 1) {
+    const current = await env.DB.prepare(
+      "SELECT status,max_duration_ms,hard_deadline_at FROM live_broadcasts WHERE id=? AND account_id=?"
+    ).bind(broadcastId, accountId).first();
+    if (Number(current?.max_duration_ms) === currentMaxMs + extensionMs && current?.hard_deadline_at === newDeadline) {
+      await env.DB.prepare(
+        "UPDATE live_broadcast_extensions SET status='succeeded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
+      ).bind(nowIso, extensionId, row.payment_intent_id).run();
+      return { processed: true, recovered: true, hardDeadlineAt: newDeadline };
+    }
+    return refundExpiredExtension({ env, row, nowIso, fetchImpl });
+  }
+  const saved = await env.DB.prepare(
+    "UPDATE live_broadcast_extensions SET status='succeeded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
+  ).bind(nowIso, extensionId, row.payment_intent_id).run();
+  if (Number(saved?.meta?.changes || 0) !== 1) {
+    return { retry: true, reason: "extension_ledger_checkpoint_pending", hardDeadlineAt: newDeadline };
+  }
+  return { processed: true, hardDeadlineAt: newDeadline, extensionMs, extensionPriceCents: Number(row.extension_price_cents) };
+}
+
+export async function processLivestreamExtensionStripeEvent({ env, event, nowIso, fetchImpl = fetch }) {
+  const intent = event?.data?.object || {};
+  const extensionId = intent.metadata?.extension_id;
+  const broadcastId = intent.metadata?.broadcast_id;
+  const accountId = intent.metadata?.account_id;
+  if (intent.metadata?.payment_stage !== "extension" ||
+      !/^[0-9a-f-]{36}$/i.test(extensionId || "") ||
+      !/^[0-9a-f-]{36}$/i.test(broadcastId || "") ||
+      !/^[0-9a-f-]{36}$/i.test(accountId || "") ||
+      !/^pi_[A-Za-z0-9]+$/.test(intent.id || "")) return { ignored: true };
+  const row = await env.DB.prepare(
+    "SELECT id,broadcast_id,account_id,payment_intent_id,status FROM live_broadcast_extensions WHERE id=? AND broadcast_id=? AND account_id=?"
+  ).bind(extensionId, broadcastId, accountId).first();
+  if (!row || row.payment_intent_id !== intent.id) return { ignored: true };
+  if (event.type === "payment_intent.payment_failed" || event.type === "payment_intent.canceled") {
+    const saved = await env.DB.prepare(
+      "UPDATE live_broadcast_extensions SET status='failed',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
+    ).bind(nowIso, extensionId, intent.id).run();
+    return { processed: Number(saved?.meta?.changes || 0) === 1, failed: true };
+  }
+  if (event.type !== "payment_intent.succeeded" || intent.status !== "succeeded") {
+    return { pending: true };
+  }
+  return applyConfirmedLivestreamExtension({
+    env, extensionId, broadcastId, accountId,
+    paymentIntent: {
+      paymentIntentId: intent.id,
+      customerId: typeof intent.customer === "string" ? intent.customer : intent.customer?.id || null,
+      amountCents: intent.amount,
+      currency: intent.currency,
+      status: intent.status,
+      metadata: intent.metadata || {}
+    },
+    nowIso,
+    fetchImpl
+  });
+}
