@@ -214,7 +214,7 @@ function mediaElement(item){
     const next=item.visibility==="public"?"private":"public";
     const warning=next==="public"
       ?"Anyone with the public link will be able to view this recording. Make it public?"
-      :"Make this hosted recording private and revoke its public link? A copy already published to YouTube remains separate.";
+      :"Make this hosted recording private and revoke its public link? A YouTube copy already published or already uploading may remain separate and may need to be removed in YouTube Studio.";
     if(!confirm(warning))return;
     visibility.disabled=true;
     try{
