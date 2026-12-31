@@ -56,3 +56,18 @@ test("customer account has a desktop sidebar and compact mobile navigation", () 
   assert.match(html, /class="account-mobile-nav"/);
   assert.match(html, /account-portal\.js/);
 });
+
+test("account, circle, media, livestream, and administrator data endpoints enforce authorization", () => {
+  const worker = readFileSync(join(root, "src", "worker.js"), "utf8");
+  const account = readFileSync(join(root, "src", "account-auth.js"), "utf8");
+  const media = readFileSync(join(root, "src", "media", "uploads.js"), "utf8");
+  const live = readFileSync(join(root, "src", "livestream", "routes.js"), "utf8");
+  const content = readFileSync(join(root, "src", "content.js"), "utf8");
+  assert.match(worker, /if\(u\.pathname\.startsWith\('\/api\/admin\/'\)\)\{if\(!await admin\(req,env\)\)return json\(\{error:'Admin authorization required\.'\},401\)/);
+  assert.match(worker, /async function admin\(req,env\)\{const session=await currentAdmin\(req,env\)/);
+  assert.match(worker, /owner_account_id=\?'/);
+  assert.match(account, /if\(path==="\/api\/account\/dashboard"&&request\.method==="GET"\)\{\s*const account=await currentUser\(request,env\);if\(!account\)return json\(\{error:"Sign in to view your account\."\},401\)/);
+  assert.match(media, /const account = await authenticatedAccount\(request, env, nowIso\);\s*if \(!account\) return json\(\{ error: "Sign in to your hosted media account first\." \}, 401\)/);
+  assert.match(live, /const account = needsAccount \? await authenticatedAccount\(request, env, nowIso\) : null;/);
+  assert.match(content, /if\(!await isAdmin\(req,env\)\)return json\(\{error:'Admin authorization required\.'\},401\)/);
+});
