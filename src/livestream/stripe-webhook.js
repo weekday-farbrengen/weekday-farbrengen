@@ -1,7 +1,7 @@
 import { getStripeWebhookSecret, verifyStripeWebhookSignature, retrieveStripePaymentIntent } from "./providers/stripe.js";
 import { retrieveThinStripeEvent } from "../media/subscription-webhook.js";
 import { enqueueLivestreamEmail } from "./notifications.js";
-import { processLivestreamExtensionStripeEvent } from "./extensions.js";
+import { processLivestreamExtensionStripeEvent, processLivestreamExtensionRefundEvent } from "./extensions.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
 
@@ -407,7 +407,10 @@ export async function handleStripeWebhookRoute({ request, env, json, notifyCusto
   let result = { ignored: true };
   if (event.type === "refund.created" || event.type === "refund.updated" ||
       event.type === "refund.failed" || event.type === "refund.canceled") {
-    result = await processRefundLifecycleEvent({ env, event, nowIso });
+    const extensionRefund = await processLivestreamExtensionRefundEvent({ env, event, nowIso });
+    result = extensionRefund.ignored
+      ? await processRefundLifecycleEvent({ env, event, nowIso })
+      : extensionRefund;
   } else if (event.type === "charge.refunded") {
     result = await processChargeRefundedEvent({ env, event, nowIso, notifyCustomer, fetchImpl });
   } else if (event.type === "payment_intent.succeeded" ||
