@@ -126,10 +126,22 @@ export async function handleMediaStorageAdminRoute({ request, env, json, body, s
 
   let emailSent = false;
   if (typeof sendEmail === "function") {
+    const latestSubscription = data.status === "approved"
+      ? await env.DB.prepare(
+          "SELECT status FROM media_storage_subscriptions WHERE account_id=? ORDER BY created_at DESC LIMIT 1"
+        ).bind(pending.account_id).first()
+      : null;
+    const paidOrPending = latestSubscription &&
+      ["active","trialing","past_due","unpaid","paused","cancel_pending","checkout_pending","incomplete"].includes(latestSubscription.status);
+    const approvedMessage = paidOrPending
+      ? "Your request was approved. Because your account has a paid or pending hosted-storage subscription, the additional 2 GB will not be activated automatically. Sign in to your hosted media account, review the updated monthly price, and explicitly accept it before the additional capacity is added."
+      : latestSubscription?.status === "canceled"
+        ? "Your request was approved. The additional 2 GB will be included in a future hosted-storage subscription quote. Cancellation does not reopen uploads during the archive grace period."
+        : "Your request was approved. An additional 2 GB has been added to your hosted media account.";
     emailSent = await sendEmail(env, pending.email_normalized,
       data.status === "approved" ? "Your Weekday Farbrengen storage request was approved" : "Your Weekday Farbrengen storage request was reviewed",
       data.status === "approved"
-        ? "Your request was approved. An additional 2 GB has been added to your hosted media account.\n\nWeekday Farbrengen"
+        ? approvedMessage + "\n\nWeekday Farbrengen"
         : "Your request for additional hosted media storage was not approved. Your current files remain available. You may contact the site administrator if you have questions.\n\nWeekday Farbrengen");
   }
   return json({ ok: true, status: data.status, grantBytes: data.status === "approved" ? STORAGE_INCREMENT_BYTES : 0, emailSent });
