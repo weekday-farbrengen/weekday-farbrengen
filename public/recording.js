@@ -148,7 +148,7 @@
     }
     chunks=[];
   };
-  download.addEventListener('click',()=>{if(recoverySessionId)checkpointQueue=checkpointQueue.then(()=>recoveryWrite('sessions',{id:recoverySessionId,createdAt:startedAt,updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||'application/octet-stream',mode:mode.value,state:'completed'})).catch(()=>{})});
+  download.addEventListener('click',()=>{if(recoverySessionId)checkpointQueue=checkpointQueue.then(()=>{if(recoveryCheckpointFailed)return;return recoveryWrite('sessions',{id:recoverySessionId,createdAt:startedAt,updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||'application/octet-stream',mode:mode.value,state:'completed'})}).catch(()=>{})});
   if(clearRecoveryButton){
     clearRecoveryButton.addEventListener('click',async()=>{
       if(!recoverySessionId){setStatus('There is no local recovery copy to clear.');return}
