@@ -157,6 +157,8 @@ test("completed superseded archive jobs are not selected for repeated cleanup", 
   assert.ok(selection);
   assert.match(selection.sql, /status='superseded' AND completed_at IS NULL/);
   assert.match(selection.sql, /status<>'superseded'/);
+  assert.ok(selection.sql.includes("'blocked'"));
+  assert.match(selection.sql, /status='blocked' AND EXISTS/);
 });
 
 test("resubscription cleanup never points to an archive that no longer matches its verified ETag", async () => {
