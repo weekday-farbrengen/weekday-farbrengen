@@ -153,7 +153,7 @@ test("Stripe webhook verifies signature and records a matching initial payment",
   assert.match(batches[0][0].sql, /provider_occurred_at/);
   assert.equal(batches[0][0].args[10], new Date((Math.floor(nowMs / 1000) - 60) * 1000).toISOString());
   assert.match(batches[0][1].sql, /initial_payment_status/);
-  assert.deepEqual(batches[0][1].args.slice(0, 3), ["succeeded", "succeeded", "pm_123456789"]);
+  assert.deepEqual(batches[0][1].args.slice(0, 5), ["succeeded", "succeeded", 0, 1, "pm_123456789"]);
 });
 
 test("an older PaymentIntent processing event cannot overwrite a newer failed payment state", async () => {
