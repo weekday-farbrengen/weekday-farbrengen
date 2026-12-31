@@ -9,3 +9,9 @@ ALTER TABLE live_broadcasts
 UPDATE live_broadcasts
 SET paid_through_ms=max_duration_ms
 WHERE started_at IS NOT NULL OR hard_deadline_at IS NOT NULL;
+
+-- A prepared but not-yet-started broadcast still has only its initial 30-minute
+-- payment. Its Mux activation webhook establishes the deadline from actual start.
+UPDATE live_broadcasts
+SET paid_through_ms=1800000
+WHERE status='ready' AND started_at IS NULL;
