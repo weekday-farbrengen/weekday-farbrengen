@@ -10,7 +10,7 @@ const generatePrivateLinkButton=document.getElementById("generate-private-link")
 const privateLinkResult=document.getElementById("private-link-result");
 const privateLinkUrl=document.getElementById("private-link-url");
 const copyPrivateLinkButton=document.getElementById("copy-private-link");
-let countdownTimer=null,statusPollTimer=null,currentBroadcastId=null,meetingClient=null,endingBroadcast=false,activeDeadline=null;
+let countdownTimer=null,statusPollTimer=null,currentBroadcastId=null,meetingClient=null,endingBroadcast=false,activeDeadline=null,shouldWarnBeforeUnload=false;
 const broadcastId=new URLSearchParams(location.search).get("broadcast");
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 let started=false;
@@ -187,6 +187,14 @@ endBroadcastButton.addEventListener("click",endBroadcast);
 copyPrivateLinkButton.addEventListener("click",copyPrivateLink);
 if(customElements.get("rtk-meeting"))startStudio();
 else window.addEventListener("realtimekit-ui-ready",startStudio,{once:true});
+
+// Warn before accidental navigation while a prepared/live host studio is open.
+// Browsers control the wording and may suppress this prompt in some situations.
+window.addEventListener("beforeunload",event=>{
+ if(!shouldWarnBeforeUnload)return;
+ event.preventDefault();
+ event.returnValue="";
+});
 
 // Browsers may suspend media capture when the host leaves the page or locks the device.
 let studioWasBackgrounded=false;
