@@ -174,7 +174,9 @@ async function uploadMediaPart({ request, env, json }) {
   // Upload-part requests bypass the IP-only edge limiter so large legitimate
   // uploads can complete reliably. Enforce a second 400/minute limit keyed to
   // the authenticated account to prevent distributing part traffic across IPs.
-  const accountRateKey = await hashOpaqueToken("media-upload-part-account|" + account.id);
+  const accountRateKey = hex(await crypto.subtle.digest(
+    "SHA-256", encoder.encode("media-upload-part-account|" + account.id)
+  ));
   const accountRateWindow = Math.floor(Date.parse(nowIso) / 60000);
   const accountRate = await env.DB.prepare(
     "INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) " +
