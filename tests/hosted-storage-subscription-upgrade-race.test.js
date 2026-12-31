@@ -25,6 +25,7 @@ test("a concurrent storage upgrade that loses the D1 claim never changes Stripe 
           sql, args,
           async first() {
             if (sql.includes("FROM media_sessions")) return { id: "account-123", email_normalized: "host@example.com" };
+            if (sql.includes("granted_at>?")) return { grant_bytes: 2000000000 };
             if (sql.includes("SUM(bytes) FROM media_storage_grants")) return { grant_bytes: 2000000000 };
             if (sql.includes("status='canceled'")) return null;
             if (sql.includes("status IN")) return existing;
