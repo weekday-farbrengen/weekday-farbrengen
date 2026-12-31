@@ -887,6 +887,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
         payment = await retrieveStripePaymentIntent({ env, paymentIntentId: extension.payment_intent_id, fetchImpl });
         if (payment.customerId !== broadcast.provider_customer_ref ||
             payment.amountCents !== pricing.extensionPriceCents || payment.currency !== "usd" ||
+            payment.metadata?.broadcast_id !== broadcast.id || payment.metadata?.account_id !== account.id ||
             payment.metadata?.extension_id !== extension.id || payment.metadata?.payment_stage !== "extension") {
           return json({ error: "The existing extension payment could not be verified." }, 409);
         }
