@@ -12,7 +12,7 @@ const price = {
   billing_scheme: "per_unit"
 };
 
-function setup({ activeSubscription = null, graceSubscription = null } = {}) {
+function setup({ activeSubscription = null, graceSubscription = null, grantBytes = 0 } = {}) {
   const queries = [];
   const env = {
     STRIPE_SECRET_KEY: "sk_test_hostedstorage",
@@ -24,7 +24,7 @@ function setup({ activeSubscription = null, graceSubscription = null } = {}) {
             return {
               async first() {
                 queries.push({ sql, args });
-                if (sql.includes("SUM(bytes) FROM media_storage_grants")) return { grant_bytes: 0 };
+                if (sql.includes("SUM(bytes) FROM media_storage_grants")) return { grant_bytes: grantBytes };
                 if (sql.includes("status='canceled'")) return graceSubscription;
                 if (sql.includes("status IN")) return activeSubscription;
                 return null;
@@ -60,12 +60,77 @@ test("resubscription quote preserves the previous paid allocation during the 90-
   assert.ok(mock.queries.some(query => query.sql.includes("status='canceled'") && query.args[1] === nowIso));
 });
 
+test("newly approved grants increase an existing paid subscriber's next consent quote", async () => {
+  const mock = setup({
+    activeSubscription: {
+      id: "active-sub",
+      status: "active",
+      storage_blocks: 1,
+      allocated_bytes: 2000000000,
+      grant_bytes_included: 0
+    },
+    grantBytes: 2000000000
+  });
+  const result = await quote(mock.env, "account-a", nowIso, mock.fetchImpl);
+  assert.equal(result.storageBlocks, 2);
+  assert.equal(result.allocatedBytes, 4000000000);
+  assert.equal(result.grantBytes, 2000000000);
+  assert.equal(result.totalAmountCents, 152);
+});
+
+test("grants already included in a paid allocation are not charged a second time", async () => {
+  const mock = setup({
+    activeSubscription: {
+      id: "active-sub",
+      status: "active",
+      storage_blocks: 2,
+      allocated_bytes: 4000000000,
+      grant_bytes_included: 2000000000
+    },
+    grantBytes: 2000000000
+  });
+  const result = await quote(mock.env, "account-a", nowIso, mock.fetchImpl);
+  assert.equal(result.storageBlocks, 2);
+  assert.equal(result.allocatedBytes, 4000000000);
+});
+
+test("a later grant is added to a paid allocation without recharging earlier grants", async () => {
+  const mock = setup({
+    activeSubscription: {
+      id: "active-sub",
+      status: "active",
+      storage_blocks: 5,
+      allocated_bytes: 10000000000,
+      grant_bytes_included: 2000000000
+    },
+    grantBytes: 4000000000
+  });
+  const result = await quote(mock.env, "account-a", nowIso, mock.fetchImpl);
+  assert.equal(result.storageBlocks, 6);
+  assert.equal(result.allocatedBytes, 12000000000);
+});
+
 test("expired canceled subscriptions do not preserve their former paid allocation", async () => {
   const mock = setup({ graceSubscription: null });
   const result = await quote(mock.env, "account-a", nowIso, mock.fetchImpl);
   assert.equal(result.storageBlocks, 1);
   assert.equal(result.allocatedBytes, 2000000000);
   assert.equal(result.totalAmountCents, 76);
+});
+
+test("new grants approved during cancellation grace are included in a replacement subscription quote", async () => {
+  const mock = setup({
+    grantBytes: 4000000000,
+    graceSubscription: {
+      storage_blocks: 2,
+      allocated_bytes: 4000000000,
+      grant_bytes_included: 2000000000,
+      grace_until: "2027-03-24T03:00:00.000Z"
+    }
+  });
+  const result = await quote(mock.env, "account-a", nowIso, mock.fetchImpl);
+  assert.equal(result.storageBlocks, 3);
+  assert.equal(result.allocatedBytes, 6000000000);
 });
 
 test("an active subscription remains authoritative over an older canceled allocation", async () => {
