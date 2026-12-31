@@ -264,3 +264,13 @@ This section supersedes earlier conflicting status rows and setup notes in Secti
 - **Hosted media & livestream progress remains approximately 65%.** Do not increase the estimate based on code review or deployments alone.
 
 The live acceptance rows in Section A remain Pending until their evidence is recorded. Continue Production-only implementation/configuration/testing until the entire project reaches 100%; do not use Staging. Do not send synthetic Live payment events, create live charges/refunds, or run destructive/irreversible tests.
+
+
+## L. Hosted media and livestream implementation reconciliation — December 31, 2026
+
+- PR #246 is merged and Production deployed as `d8519c676c92396cc6ad2bf6c1669a4ccf565bea`; deployment, remote D1 migrations, Security, and CodeQL passed.
+- Implemented in PR #246: owner media management (rename, visibility, revocation, deletion), retryable R2 cleanup coordinated with archive state, private no-store media responses, cursor-paginated library, paid livestream extensions and idempotent settlement, hosted-storage billing recovery/order guards, and scheduled-job outcome classification.
+- These changes do not close live acceptance rows in Section A. Keep those rows Pending until their specific evidence is recorded.
+- The source-level multipart follow-up adds bounded retries for persisting newly created R2 multipart upload IDs after transient D1 errors. If all D1 checkpoint attempts and R2 abort both fail, the upload remains conservatively held; there is no supported R2 Worker-binding API to enumerate and rediscover an unknown multipart upload ID. Do not release its quota or delete its source/archive object based on an unconfirmed cleanup.
+- Current release gates remain unchanged: Production hosted uploads are enabled; hosted-storage billing remains disabled; livestream checkout/provider startup remain fail-closed until actual RealtimeKit-to-Mux interoperability is verified and the owner approves the gate.
+- No Staging, live payment/refund, synthetic Live webhook event, destructive R2 operation, or real-customer data mutation was used.
