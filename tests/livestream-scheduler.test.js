@@ -928,7 +928,7 @@ test("final settlement credits a paid 30-minute extension before creating the re
   const row = {
     id: "12345678-1234-4234-8234-123456789abc", account_id: "acct_123456789",
     status: "ending", started_at: "2026-12-22T03:00:00.000Z",
-    ended_at: "2026-12-22T04:01:00.000Z", maximum_charge_cents: 3250,
+    ended_at: "2026-12-22T04:01:00.000Z", maximum_charge_cents: 3000,
     initial_payment_cents: 250, initial_payment_status: "succeeded",
     initial_payment_method_ref: "pm_123456789", provider_customer_ref: "cus_123456789",
     final_payment_ref: null, final_payment_status: "not_started", extension_paid_cents: 250
