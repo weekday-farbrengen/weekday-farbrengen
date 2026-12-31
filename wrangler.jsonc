@@ -96,7 +96,6 @@
       "vars": {
         "R2_BUCKET_NAME": "weekday-farbrengen-media-test",
         "MEDIA_UPLOADS_ENABLED": "true",
-      "HOSTED_STORAGE_BILLING_ENABLED": "false",
         "HOSTED_STORAGE_BILLING_ENABLED": "false",
         "YOUTUBE_PUBLISHING_ENABLED": "false"
       }
@@ -106,6 +105,7 @@
     "vars": {
       "R2_BUCKET_NAME": "weekday-farbrengen-media-test",
       "MEDIA_UPLOADS_ENABLED": "true",
+      "HOSTED_STORAGE_BILLING_ENABLED": "false",
       "YOUTUBE_PUBLISHING_ENABLED": "false"
     },
     "d1_databases": [
