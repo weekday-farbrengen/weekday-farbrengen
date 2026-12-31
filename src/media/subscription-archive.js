@@ -506,12 +506,13 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
 export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
   // Claim cleanup before touching R2. This serializes resubscription cleanup
   // against the irreversible active-copy deletion phase.
-  const claimExpiredBefore = new Date(Date.parse(nowIso) - 15 * 60 * 1000).toISOString();
+  const claimUntil = new Date(Date.parse(nowIso) + 20 * 60 * 1000).toISOString();
   const claim = await env.DB.prepare(
-    "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE id=? AND " +
+    "UPDATE media_archive_jobs SET status='superseded',cleanup_claimed_until=?,updated_at=? WHERE id=? " +
+    "AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?) AND " +
     "(status IN ('scheduled','copying','verifying','verified','blocked') OR " +
-    "(status='superseded' AND completed_at IS NULL AND updated_at<?))"
-  ).bind(nowIso, job.id, claimExpiredBefore).run();
+    "(status='superseded' AND completed_at IS NULL))"
+  ).bind(claimUntil, nowIso, job.id, nowIso).run();
   if (Number(claim.meta?.changes || 0) !== 1) return false;
   const { results: rows = [] } = await env.DB.prepare(
     "SELECT o.*,i.object_key AS current_object_key FROM media_archive_objects o " +
@@ -584,7 +585,7 @@ export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
     }
   }
   await env.DB.prepare(
-    "UPDATE media_archive_jobs SET status='superseded',completed_at=COALESCE(completed_at,?),updated_at=? " +
+    "UPDATE media_archive_jobs SET status='superseded',completed_at=COALESCE(completed_at,?),cleanup_claimed_until=NULL,updated_at=? " +
     "WHERE id=? AND status='superseded' AND completed_at IS NULL"
   ).bind(nowIso, nowIso, job.id).run();
   return true;
