@@ -96,7 +96,7 @@ async function findSubscription(env, stripeSubscriptionId, metadata = {}) {
   }
   if (typeof stripeSubscriptionId === "string" && /^sub_[A-Za-z0-9]+$/.test(stripeSubscriptionId)) {
     return env.DB.prepare(
-      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,last_payment_event_created,pending_storage_blocks,pending_effective_at,grace_started_at,grace_until " +
+      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,last_payment_event_created,pending_storage_blocks,pending_grant_bytes_included,pending_effective_at,grace_started_at,grace_until " +
       "FROM media_storage_subscriptions WHERE stripe_subscription_id=?"
     ).bind(stripeSubscriptionId).first();
   }
