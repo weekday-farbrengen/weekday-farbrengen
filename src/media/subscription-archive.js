@@ -437,7 +437,12 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin, existingLeaseU
 
   const deletionLeaseUntil = existingLeaseUntil || new Date(Date.parse(nowIso) + 20 * 60 * 1000).toISOString();
   const claimed = existingLeaseUntil
-    ? { meta: { changes: 1 } }
+    ? currentJob.status === "verified"
+      ? await env.DB.prepare(
+          "UPDATE media_archive_jobs SET status='deleting_active',updated_at=? " +
+          "WHERE id=? AND status='verified' AND cleanup_claimed_until=?"
+        ).bind(nowIso, job.id, existingLeaseUntil).run()
+      : { meta: { changes: 1 } }
     : currentJob.status === "verified"
       ? await env.DB.prepare(
           "UPDATE media_archive_jobs SET status='deleting_active',cleanup_claimed_until=?,updated_at=? " +
