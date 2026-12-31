@@ -76,7 +76,7 @@ test("newly approved grants increase an existing paid subscriber's next consent 
   const result = await quote(mock.env, "account-a", nowIso, mock.fetchImpl);
   assert.equal(result.storageBlocks, 2);
   assert.equal(result.allocatedBytes, 4000000000);
-  assert.equal(result.grantBytes, 2000000000);
+  assert.equal(result.grantSnapshotAt, nowIso);
   assert.equal(result.totalAmountCents, 152);
 });
 
