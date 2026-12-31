@@ -281,5 +281,106 @@ test("resubscription cleanup retains the multipart ID and retries when R2 abort 
     "the upload ID must remain available for the next scheduled retry");
   assert.equal(calls.some(call => call.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false,
     "the job must not be marked complete while R2 abort is unconfirmed");
-  assert.deepEqual(calls, [], "no D1 cleanup state is committed when R2 abort fails");
+  assert.equal(calls.length, 1, "only the initial atomic cleanup claim may be written");
+  assert.match(calls[0].sql, /SET status='superseded'/);
+});
+
+
+test("resubscription cleanup cannot claim an archive already in active-copy deletion", async () => {
+  const calls = [];
+  let bucketTouched = false;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args });
+                return { meta: { changes: 0 } };
+              },
+              async all() {
+                throw new Error("Cleanup must stop before reading archive objects when its claim loses.");
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head() { bucketTouched = true; return null; },
+      async delete() { bucketTouched = true; }
+    }
+  };
+
+  const result = await cleanSupersededArchive(
+    env,
+    { id: "job-deleting", account_id: "account-a", status: "deleting_active" },
+    "2026-12-31T03:00:00.000Z"
+  );
+
+  assert.equal(result, false);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /status IN \\('scheduled','copying','verifying','verified','blocked'\\)/);
+  assert.equal(bucketTouched, false);
+});
+
+test("an already-claimed active-copy deletion is resumed instead of superseded after resubscription", async () => {
+  const calls = [];
+  const job = {
+    id: "job-deleting",
+    account_id: "account-a",
+    subscription_id: "subscription-old",
+    grace_until: "2026-12-20T00:00:00.000Z",
+    status: "deleting_active",
+    cancellation_notice_at: "sent",
+    day88_notice_at: "sent",
+    day89_notice_at: "sent",
+    day90_notice_at: "sent"
+  };
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args, method: "run" });
+                return { meta: { changes: 1 } };
+              },
+              async first() {
+                calls.push({ sql, args, method: "first" });
+                if (sql.includes("SELECT COUNT(*) AS total")) return { total: 1, verified: 1 };
+                if (sql.includes("SELECT status,cancellation_notice_at")) return {
+                  status: "deleting_active",
+                  cancellation_notice_at: "sent",
+                  day88_notice_at: "sent",
+                  day89_notice_at: "sent",
+                  day90_notice_at: "sent"
+                };
+                if (sql.includes("SELECT COUNT(*) AS count FROM media_archive_objects")) return { count: 0 };
+                throw new Error("Unexpected first query: " + sql);
+              },
+              async all() {
+                calls.push({ sql, args, method: "all" });
+                if (sql.includes("FROM media_archive_jobs")) return { results: [job] };
+                if (sql.includes("FROM media_archive_objects") && sql.includes("status='verified'")) return { results: [] };
+                throw new Error("Unexpected all query: " + sql);
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {}
+  };
+
+  const processed = await processHostedStorageArchiveJobs(env, {
+    nowMs: Date.parse("2026-12-31T03:00:00.000Z")
+  });
+
+  assert.equal(processed, 1);
+  assert.equal(calls.some(call => call.sql.includes("FROM media_storage_subscriptions")), false,
+    "the deleting_active claim must be resumed without switching into superseded cleanup");
+  assert.ok(calls.some(call => call.sql.includes("SET status='completed'")));
 });
