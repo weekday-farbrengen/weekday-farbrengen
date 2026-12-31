@@ -791,7 +791,9 @@ test("completed Mux asset cleanup selects only ended recordings awaiting deletio
 });
 
 
-function makeSettlementDb(row, { correctEndBeforeClaim = false, correctStartBeforeClaim = false } = {}) {
+function makeSettlementDb(row, {
+  correctEndBeforeClaim = false, correctStartBeforeClaim = false, extensions = [], refundStates = {}
+} = {}) {
   const calls = [];
   const DB = {
     prepare(sql) {
@@ -799,9 +801,17 @@ function makeSettlementDb(row, { correctEndBeforeClaim = false, correctStartBefo
         return {
           async first() {
             calls.push({ sql, args, method: "first" });
+            if (sql.includes("FROM live_broadcast_extension_refunds WHERE extension_id=?")) {
+              return refundStates[args[0]] || { succeeded_cents: 0, pending_cents: 0, failed_attempts: 0 };
+            }
             if (sql.includes("b.ended_at<=?") && row &&
                 Date.parse(row.ended_at) > Date.parse(args[0])) return null;
             return row;
+          },
+          async all() {
+            calls.push({ sql, args, method: "all" });
+            if (sql.includes("FROM live_broadcast_extensions")) return { results: extensions };
+            return { results: [] };
           },
           async run() {
             calls.push({ sql, args, method: "run" });
@@ -949,6 +959,43 @@ test("final settlement credits a paid 30-minute extension before creating the re
   });
   assert.equal(result.finalBalanceCents, 250);
   assert.equal(result.saved, true);
+});
+
+test("unused paid extension intervals are refunded instead of retained as credits", async () => {
+  const row = {
+    id: "12345678-1234-4234-8234-123456789abc", account_id: "acct_123456789",
+    status: "ended", started_at: "2026-12-22T03:00:00.000Z",
+    ended_at: "2026-12-22T03:30:00.000Z", maximum_charge_cents: 3000,
+    initial_payment_cents: 250, initial_payment_status: "succeeded",
+    initial_payment_method_ref: "pm_123456789", provider_customer_ref: "cus_123456789",
+    final_payment_ref: null, final_payment_status: "not_started", extension_paid_cents: 250
+  };
+  const extension = {
+    id: "33333333-3333-4333-8333-333333333333",
+    payment_intent_id: "pi_extension123456",
+    extension_price_cents: 250
+  };
+  const { DB, calls } = makeSettlementDb(row, { extensions: [extension] });
+  const stripeCalls = [];
+  const result = await processPendingLivestreamSettlements({
+    DB, STRIPE_SECRET_KEY: "sk_test_123456789"
+  }, {
+    nowMs: Date.parse("2026-12-22T03:37:00.000Z"),
+    fetchImpl: async (_url, options) => {
+      const params = new URLSearchParams(options.body);
+      stripeCalls.push(params);
+      return new Response(JSON.stringify({
+        id: "re_extension123456", payment_intent: "pi_extension123456",
+        amount: 250, currency: "usd", status: "succeeded", created: 1797910620
+      }));
+    }
+  });
+  assert.equal(result.settled, true);
+  assert.equal(result.finalBalanceCents, 0);
+  assert.equal(stripeCalls.length, 1);
+  assert.equal(stripeCalls[0].get("amount"), "250");
+  assert.equal(stripeCalls[0].get("payment_intent"), "pi_extension123456");
+  assert.ok(calls.some(call => call.method === "run" && call.sql.includes("INSERT INTO live_broadcast_extension_refunds")));
 });
 
 test("concurrent settlement schedulers create only one final PaymentIntent", async () => {
