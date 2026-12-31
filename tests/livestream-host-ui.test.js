@@ -44,3 +44,13 @@ test("livestream review summarizes the selected setup and only mentions recordin
 test("livestream setup cannot be saved as a draft until paid checkout is ready", () => {
   assert.match(source, /if\(data\.paymentAvailable\)\{[\s\S]*?saveDraftButton\.classList\.remove\("hidden"\);[\s\S]*?\}else\{[\s\S]*?Paid checkout is not ready yet\.[\s\S]*?saveDraftButton\.classList\.add\("hidden"\);/);
 });
+
+test("host studio asks for browser confirmation before leaving while a broadcast is ready or live", () => {
+  const studioSource = await readFile(new URL("../public/livestream-studio.js", import.meta.url), "utf8");
+  assert.match(studioSource, /shouldWarnBeforeUnload=false/);
+  assert.match(studioSource, /if\(data\.status==="ready"\)\{\s*shouldWarnBeforeUnload=true/);
+  assert.match(studioSource, /if\(data\.status==="live"\)\{\s*shouldWarnBeforeUnload=true/);
+  assert.match(studioSource, /window\.addEventListener\("beforeunload",event=>\{\s*if\(!shouldWarnBeforeUnload\)return;\s*event\.preventDefault\(\);\s*event\.returnValue="";/);
+  assert.match(studioSource, /if\(data\.status==="ending"\)\{\s*shouldWarnBeforeUnload=false/);
+  assert.match(studioSource, /if\(data\.status==="ended"\)\{\s*shouldWarnBeforeUnload=false/);
+});
