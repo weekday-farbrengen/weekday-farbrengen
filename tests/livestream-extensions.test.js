@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyConfirmedLivestreamExtension, processLivestreamExtensionStripeEvent } from "../src/livestream/extensions.js";
+import { applyConfirmedLivestreamExtension, processLivestreamExtensionStripeEvent, processLivestreamExtensionRefundEvent } from "../src/livestream/extensions.js";
 
 const broadcastId = "11111111-1111-4111-8111-111111111111";
 const accountId = "22222222-2222-4222-8222-222222222222";
@@ -30,13 +30,15 @@ function makeEnv({ status = "pending", broadcastStatus = "live" } = {}) {
                 if (sql.includes("SELECT status,max_duration_ms,hard_deadline_at FROM live_broadcasts")) {
                   return { status: row.broadcast_status, max_duration_ms: row.max_duration_ms, hard_deadline_at: row.hard_deadline_at };
                 }
-                if (sql.includes("FROM live_broadcast_extensions WHERE id=?")) return row;
+                if (sql.includes("FROM live_broadcast_extensions WHERE id=?") ||
+                    sql.includes("FROM live_broadcast_extensions WHERE payment_intent_id=?")) return row;
                 return null;
               },
               run: async () => {
                 calls.push({ method: "run", sql, args });
                 if (sql.includes("SET status='succeeded'")) row.status = "succeeded";
                 if (sql.includes("SET status='failed'")) row.status = "failed";
+                if (sql.includes("SET status='refunded'")) row.status = "refunded";
                 return { meta: { changes: 1 } };
               }
             };
@@ -116,4 +118,20 @@ test("signed Stripe success events apply the matching extension", async () => {
   });
   assert.equal(result.processed, true);
   assert.equal(row.status, "succeeded");
+});
+
+test("Stripe refund updates are recorded against the extension payment and its account", async () => {
+  const { env, row, calls } = makeEnv();
+  const result = await processLivestreamExtensionRefundEvent({
+    env,
+    event: { type: "refund.updated", created: 1798720000, data: { object: {
+      id: "re_extension_123456", payment_intent: paymentIntentId,
+      amount: 250, currency: "usd", status: "succeeded"
+    } } },
+    nowIso: "2026-12-31T12:00:00.000Z"
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.refundStatus, "succeeded");
+  assert.equal(row.status, "refunded");
+  assert.ok(calls.some(call => call.method === "run" && call.sql.includes("INSERT INTO live_broadcast_extension_refunds")));
 });
