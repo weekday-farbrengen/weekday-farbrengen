@@ -62,15 +62,16 @@ Intersection verification uses Google Maps Geocoding only. There are no TomTom, 
 
 The map uses Leaflet/OpenStreetMap tiles. Listings without coordinates remain visible in list views but do not receive a map pin.
 
-## Livestream and hosted media — implementation present, launch verification outstanding
+## Livestream and hosted media — current Production status (December 30, 2026)
 
-The livestream and hosted-media code has substantial automated coverage, but external provider/device acceptance is not complete. These features are part of the full-scope launch target. Provider resources and credentials are configured as recorded in the Operations & Environment Inventory; remaining owner authorizations and decisions happen after soft launch. Perform all live provider/device acceptance only after soft launch.
+The current Production configuration is not the same as the older pre-launch snapshots below. Hosted uploads are enabled; their real upload/resume/cancel/quota/isolation/download/playback/archive acceptance is still outstanding. Livestream checkout and provider startup remain fail-closed because the RealtimeKit-to-Mux interoperability confirmation has not been made.
 
-- Paid livestream checkout and provider start remain fail-closed until required Stripe/Mux/RealtimeKit configuration is present. Production Stripe/Mux/RealtimeKit credentials are configured; set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` only after the post-launch live interoperability test passes. Do not set `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before that test.
-- Hosted recording uploads and hosted-storage billing remain **disabled in Production**. Do not enable `MEDIA_UPLOADS_ENABLED` or configure live hosted-storage billing without the separate release gates and explicit approval.
-- Hosted-storage pricing is $0.76 per decimal 2 GB block per month; once subscribed, the full approved allocation including the first 2 GB is billed. One subscription line item uses the total block count.
-- Google OAuth client credentials are configured; official channel authorization and playlist setup happen after soft launch. Keep publishing behind a release control until post-launch live publishing/privacy/unpublish/retry checks pass.
-- Real Stripe test-mode flows, Mux/RealtimeKit interoperability, R2 upload/import/playback/archive drills, and Android/iOS/desktop media acceptance remain outstanding.
+- Production `MEDIA_UPLOADS_ENABLED=true` is present in `wrangler.jsonc` and was deployed by PR #191 / Production deployment #381. The `MEDIA_BUCKET` binding targets the private Production bucket `weekday-farbrengen-media`. Do not describe hosted uploads as disabled; do not treat the flag as evidence that upload workflows have passed acceptance.
+- Hosted-storage billing has a separate `HOSTED_STORAGE_BILLING_ENABLED` release switch, defaulting to false in all configured environments. Upload availability does not turn on paid subscriptions or upgrades.
+- Livestream code requires Mux and RealtimeKit configuration plus `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED=true` before paid checkout/provider start can proceed. The confirmation flag remains unset. Do not set it until the actual RealtimeKit-to-Mux RTMP path, playback, shutdown, and recovery are verified.
+- The scheduler SQL ambiguity in `unstarted_livestream_refunds` was fixed in PR #189 and a subsequent Production scheduled run succeeded. That proves the query executes, not that a real refund lifecycle has been accepted.
+- Automated auth regression fixes in PRs #201 and #202 are deployed; the owner confirmed username/password sign-in works. This does not replace hosted-media/livestream acceptance.
+- Remaining evidence: hosted upload/resume/cancel/quota/account-isolation/download/playback/archive; Stripe billing and refund lifecycle; real RealtimeKit/Mux broadcast, playback, reconnect/shutdown, and recording import; and Android Chrome, iOS Safari, and desktop acceptance.
 
 ## Current release status
 
@@ -87,3 +88,8 @@ The current [soft-launch runbook](docs/soft-launch-runbook.md) and [operations i
 ## Soft-launch verification update — December 28, 2026
 
 The controlled soft launch is active. Live acceptance is permitted, but customer-impacting feature gates remain closed until each workstream passes its acceptance checks and the owner approves release. The official YouTube channel's saved OAuth authorization has passed a read-only refresh/channel-identity check; publishing remains disabled. The Production R2 backup/restore workflow has also passed against one actual harmless source-bucket test object. These checks do not constitute YouTube publishing or hosted-media product acceptance. See the current [post-soft-launch progress tracker](docs/post-soft-launch-progress.md) and [operations inventory](docs/operations-environment-inventory.md) for the remaining work.
+
+
+## Current operating boundary — December 30, 2026
+
+Until the full project reaches 100%, all development, configuration, and testing must target Production only; do not use Staging. Do not send synthetic payment events to Production Live webhooks, create live charges/refunds, or run destructive/irreversible tests. Complete implementation and automated checks before asking the owner to perform the combined manual acceptance. After the project reaches 100%, future feature work must first back up Production and restore it to Staging before Staging is used.

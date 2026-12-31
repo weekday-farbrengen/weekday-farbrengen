@@ -73,4 +73,4 @@ jobs:
       - name: Validate livestream migration against hosted-media schema
         run: python tests/validate_livestream_schema.py
       - name: Validate Worker build without deploying
-        run: npx wrangler deploy --env staging --dry-run
+        run: npx wrangler deploy --env="" --dry-run

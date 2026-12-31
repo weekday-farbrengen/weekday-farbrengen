@@ -1,20 +1,16 @@
 # Livestream release checklist
 
-This checklist separates pre-launch account/configuration integration from post-soft-launch live acceptance. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
+**Current operating rules — December 30, 2026 (supersede historical timing notes below):**
 
-**Timing rule:** Production provider resources and credentials are configured as recorded in the Operations & Environment Inventory; remaining owner-side authorization and decisions happen after soft launch. Do not deploy a live acceptance environment, send test transactions, upload media, send test emails, exercise provider endpoints, or run browser/device end-to-end tests before the full-scope soft launch. All live acceptance tests in this checklist begin only after soft launch. Automated CI/unit/static checks and non-live configuration review may run before launch.
+- The controlled soft launch is active. Continue implementation/configuration/testing against Production only until the full project reaches 100%; do not use Staging.
+- Complete implementation and automated checks before asking the owner to perform combined manual acceptance. Do not interrupt implementation with incremental owner acceptance requests.
+- Never send synthetic payment events to Production Live webhook destinations. Do not create live charges/refunds or perform destructive/irreversible tests. Live customer-impacting acceptance requires a separately approved safe plan; do not treat code tests or webhook pings as payment acceptance.
+- Production hosted uploads are enabled (`MEDIA_UPLOADS_ENABLED=true`) but hosted-media runtime acceptance remains pending. Hosted-storage billing lifecycle acceptance remains pending.
+- Livestream checkout/provider startup remain fail-closed while `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset. Do not set it until actual RealtimeKit-to-Mux RTMP interoperability and associated playback/shutdown behavior are verified.
+- The `unstarted_livestream_refunds` SQL ambiguity was fixed in PR #189 and the subsequent Production scheduled batch succeeded. This verifies query execution only, not an actual refund.
+- Older sections below are retained as historical test matrices. Where their Staging/pre-launch timing language conflicts with these current rules, this section controls.
 
-**Blocker rule:** Make a focused attempt to complete setup. If blocked, record the exact symptom, attempts, risk, required owner action, and next step in [mandatory post-soft-launch issues](mandatory-post-soft-launch-issues.md), then continue with other workstreams. Do not enter endless troubleshooting loops.
-
-# Livestream release checklist
-
-This checklist separates pre-launch account/configuration integration from post-soft-launch live acceptance. A passing GitHub Actions run is not proof that Stripe, Resend, Mux, or RealtimeKit is configured correctly.
-
-**Timing rule:** Before soft launch, create/configure all provider accounts, provision resources, set credentials/secrets/webhooks, and complete code/configuration integration. Do not deploy a live acceptance environment, send test transactions, upload media, send test emails, exercise provider endpoints, or run browser/device end-to-end tests before the full-scope soft launch. All live acceptance tests in this checklist begin only after soft launch. Automated CI/unit/static checks and non-live configuration review may run before launch.
-
-**Blocker rule:** Make a focused attempt to complete setup. If blocked, record the exact symptom, attempts, risk, required owner action, and next step in [mandatory post-soft-launch issues](mandatory-post-soft-launch-issues.md), then continue with other workstreams. Do not enter endless troubleshooting loops.
-
-> **Current status — 2026-12-23:** The hosted-media foundation and livestream implementation PRs #35–#49 have been reconciled/merged into `main`; code includes Stripe checkout/final settlement/recovery, payment-gated Mux/RealtimeKit provisioning, recording import, storage reservation, and scheduler recovery. Automated CI coverage is extensive. The remaining release blockers are external: verified Staging D1 migration/backup, actual Stripe test-mode webhook/payment scenarios, actual Mux + RealtimeKit interoperability, R2 recording upload/import/playback/archive drills, and Android/iOS/desktop acceptance. Production hosted uploads and hosted-storage billing remain disabled until those gates pass. Livestreaming, hosted media, subscriptions and YouTube are included in the same full-scope soft launch; see the [full-scope launch map](full-scope-launch-map.md) and [soft-launch runbook](soft-launch-runbook.md).
+**Blocker rule:** Make a focused attempt to resolve repository-side issues. If blocked by an owner-only credential, approval, or provider capability, record the exact symptom, risk, owner action, and next step, then continue other safe work. Do not enter endless troubleshooting loops.
 
 ## 1. Pre-launch provider account and configuration setup (no live tests)
 

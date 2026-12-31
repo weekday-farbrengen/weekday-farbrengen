@@ -4,9 +4,15 @@
 
 ## Operating rules
 
-- **No live testing before soft launch.** Do not perform live provider, browser/device, payment, media, or integrated end-to-end acceptance tests before the soft launch.
-- Before launch, create/configure every required provider account, provision resources, configure secrets/webhooks/OAuth, and complete code/configuration integration.
-- Automated CI, unit tests, static checks, and non-live configuration/code review may be performed before launch.
+**Current rules — December 30, 2026; these supersede historical pre-launch timing language in this document:**
+
+- The controlled soft launch is active. Until the full project reaches 100%, all development/configuration/testing is Production-only; do not use Staging.
+- Complete implementation and automated checks before asking the owner for combined manual acceptance; do not request incremental acceptance during implementation.
+- Never send synthetic payment events to Production Live webhook destinations. Do not create live charges/refunds or perform destructive/irreversible tests.
+- Hosted uploads are enabled in Production, but hosted-media runtime acceptance is not complete. Hosted-storage billing lifecycle acceptance remains pending.
+- Livestream checkout/provider startup remain fail-closed until actual RealtimeKit-to-Mux interoperability is verified and the explicit confirmation gate is deliberately approved.
+- Automated CI, unit tests, static checks, and non-live code/configuration review may proceed throughout implementation. A successful CI/deployment or webhook ping is not proof of provider, payment, media, or device acceptance.
+- Once the full project reaches 100%, back up Production and restore it to Staging before using Staging for future feature work.
 - Do not enter endless troubleshooting loops. Make a focused attempt; if blocked, record the blocker here with evidence, impact, owner action, and next step, then continue with other workstreams.
 - A recorded issue is not silently considered resolved or accepted. After launch, triage it and pause only the affected feature when necessary.
 - Security/privacy exposure, incorrect charges, lost media, unsafe deletion/archive behavior, and other material financial/data-loss risks remain stop-launch concerns.
@@ -236,3 +242,11 @@ PR [#164](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/164) is 
 - The latest daily Production D1/source snapshot `backup-20261228` passed the automatic isolated remote restore [#52308313280](https://github.com/ysero28/weekday-farbrengen-backup/actions/runs/52308313280): all 53 application tables matched by row count and row-content SHA-256, all 133 application-owned schema objects matched, and the temporary D1 was deleted. Production was not modified.
 - The private recovery workflow now runs this comparison automatically whenever `LATEST_BACKUP.txt` changes after a new daily backup. Manual dispatch remains available.
 - Operations/security/recovery remains **In progress**, not complete: Worker configuration/bindings reconstruction, secure secret restoration, approved RPO/RTO and recovery ownership, and full hosted-media library/pointer-reconciliation acceptance remain outstanding.
+
+## H. Current hosted-media and livestream evidence — December 30, 2026
+
+- Production hosted uploads are enabled by PR #191 / deployment #381 (`MEDIA_UPLOADS_ENABLED=true`, private `MEDIA_BUCKET` binding). Real upload, resume, cancel, quota, checksum, account-isolation, download/playback, and archive/pointer acceptance remain pending.
+- Production Stripe webhook destinations for livestream and hosted storage are enabled; signed pings returned `200 OK` on December 29. This verifies webhook transport only. It does not verify checkout, recurring billing, refunds, or customer lifecycle behavior.
+- PR #189 fixed the recurring `unstarted_livestream_refunds` SQL ambiguity. The subsequent Production scheduled batch succeeded; no refund was triggered. Real refund lifecycle acceptance remains pending.
+- Livestream checkout/provider startup remain fail-closed because `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset. Do not enable it without real RealtimeKit-to-Mux interoperability evidence.
+- PR #201/#202 Production deployments fixed credential hashing compatibility and the user-account login query. The owner confirmed username/password sign-in works.
