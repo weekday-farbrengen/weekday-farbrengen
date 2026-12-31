@@ -130,6 +130,7 @@ test("late checkout completion for a canceled subscription does not supersede it
   });
   assert.equal(result.processed, true);
   assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false);
+  assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_storage_billing_consents SET checkout_session_id")), false);
 });
 
 test("checkout.session.expired marks the pending subscription expired and revokes its consent", async () => {
