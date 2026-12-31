@@ -177,7 +177,7 @@
         const filename='weekday-farbrengen-recovered-'+new Date(pendingRecovery.startedAt||Date.now()).toISOString().replace(/[:.]/g,'-')+'.'+extension(blob.type);
         download.href=objectUrl;download.download=filename;
         resultDetail.textContent='Recovered file: '+filename+' · '+(blob.size/1024/1024).toFixed(1)+' MB · saved portion only';
-        result.hidden=false;recoverySessionId=pendingRecovery.id;pendingRecovery=null;recoverPanel.hidden=true;setControls();setStatus('Recovered the locally checkpointed portion. Download and verify it. You can then continue as a new recording segment.');
+        result.hidden=false;recoverySessionId=pendingRecovery.id;if(clearRecoveryButton)clearRecoveryButton.hidden=false;pendingRecovery=null;recoverPanel.hidden=true;setControls();setStatus('Recovered the locally checkpointed portion. Download and verify it. You can then continue as a new recording segment.');
       }catch(error){setStatus(error.message||'The saved portion could not be recovered.')}
     });
     discardRecoveryButton.addEventListener('click',async()=>{
@@ -195,6 +195,7 @@
     if(!warning.checked){setStatus('Please acknowledge the technical warning before recording.');return}
     if(!supported){setStatus('This browser does not support local recording. Try a current browser on HTTPS.');return}
     result.hidden=true;
+    if(clearRecoveryButton)clearRecoveryButton.hidden=false;
     if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}
     starting=true;setControls();
     try{
