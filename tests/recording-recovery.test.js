@@ -39,3 +39,9 @@ test("completed local recording recovery data is cleared only after explicit use
   assert.match(recordPage, /I verified the saved file — clear browser recovery copy/);
   assert.match(recordPage, /until you explicitly clear it after verification/);
 });
+
+
+test("local recovery cleanup control is restored for each new or recovered recording", () => {
+  assert.match(recording, /if\(clearRecoveryButton\)clearRecoveryButton\.hidden=false/);
+  assert.match(recording, /recoverySessionId=pendingRecovery\.id;if\(clearRecoveryButton\)clearRecoveryButton\.hidden=false/);
+});
