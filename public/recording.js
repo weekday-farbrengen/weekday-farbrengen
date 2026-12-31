@@ -64,6 +64,7 @@
   const recoverButton=document.getElementById('record-recover');
   const discardRecoveryButton=document.getElementById('record-discard-recovery');
   let pendingRecovery=null;
+  let recoveryCheckpointFailed=false;
   const supported=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
   const setStatus=message=>{status.textContent=message};
   const markInterrupted=message=>{
@@ -147,7 +148,7 @@
     }
     chunks=[];
   };
-  download.addEventListener('click',()=>{if(recoverySessionId)checkpointQueue=checkpointQueue.then(()=>recoveryWrite('sessions',{id:recoverySessionId,createdAt:startedAt,updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||'application/octet-stream',mode:mode.value,state:'completed'})).catch(()=>{})});
+  download.addEventListener('click',()=>{if(recoverySessionId)checkpointQueue=checkpointQueue.then(()=>{if(recoveryCheckpointFailed)return;return recoveryWrite('sessions',{id:recoverySessionId,createdAt:startedAt,updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||'application/octet-stream',mode:mode.value,state:'completed'})}).catch(()=>{})});
   if(clearRecoveryButton){
     clearRecoveryButton.addEventListener('click',async()=>{
       if(!recoverySessionId){setStatus('There is no local recovery copy to clear.');return}
@@ -209,7 +210,7 @@
       const mime=chooseMime(mode.value==='video');
       recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
       chunks=[];
-      recoverySessionId=crypto.randomUUID();checkpointIndex=0;checkpointQueue=Promise.resolve();
+      recoverySessionId=crypto.randomUUID();checkpointIndex=0;checkpointQueue=Promise.resolve();recoveryCheckpointFailed=false;
       await recoveryWrite('sessions',{id:recoverySessionId,createdAt:Date.now(),updatedAt:Date.now(),startedAt:Date.now(),mime:recorder.mimeType||mime||'application/octet-stream',mode:mode.value,state:'recording'});
       recorder.addEventListener('dataavailable',event=>{
         if(event.data&&event.data.size){
@@ -217,7 +218,7 @@
           const sessionId=recoverySessionId,blob=event.data;
           checkpointQueue=checkpointQueue.then(()=>recoveryWrite('chunks',{key:sessionId+':'+index,sessionId,index,blob}))
             .then(()=>recoveryWrite('sessions',{id:sessionId,createdAt:Date.now(),updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||mime||'application/octet-stream',mode:mode.value,state:'recording'}))
-            .catch(error=>{console.warn('Local recording checkpoint failed',error);setStatus('Recording continues, but a local recovery checkpoint could not be saved. Stop and download a copy as soon as possible.')});
+            .catch(error=>{recoveryCheckpointFailed=true;console.warn('Local recording checkpoint failed',error);setStatus('Recording continues, but a local recovery checkpoint could not be saved. Stop and download a copy as soon as possible.')});
         }
       });
       recorder.addEventListener('error',event=>{
@@ -225,11 +226,21 @@
         console.error('Local recording error',event.error||event);
       });
       recorder.addEventListener('stop',()=>{
+        const completedSessionId=recoverySessionId;
+        const completedStartedAt=startedAt;
+        const completedMime=recorder&&recorder.mimeType||chunks[0]&&chunks[0].type||'application/octet-stream';
+        const completedMode=mode.value;
         recording=false;
         if(ticker){clearInterval(ticker);ticker=null}
         stopTracks();
         setControls();
         saveBlob();
+        if(completedSessionId){
+          checkpointQueue=checkpointQueue.then(()=>{
+            if(recoveryCheckpointFailed)return;
+            return recoveryWrite('sessions',{id:completedSessionId,createdAt:completedStartedAt,updatedAt:Date.now(),startedAt:completedStartedAt,mime:completedMime,mode:completedMode,state:'completed'});
+          }).catch(error=>{console.warn('Could not mark local recording recovery as completed',error);setStatus('Your recording file was prepared, but its browser recovery status could not be finalized. Keep the saved file and recovery copy.');});
+        }
       },{once:true});
       bindTrackMonitoring();
       recorder.start(1000);
