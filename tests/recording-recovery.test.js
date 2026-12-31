@@ -69,3 +69,10 @@ test("stopping a local recording marks its recovery copy completed after pending
   assert.match(recording, /recoveryCheckpointFailed=false/);
   assert.match(recording, /download\.addEventListener\('click',[\s\S]*?if\(recoveryCheckpointFailed\)return;[\s\S]*?state:'completed'/);
 });
+
+
+test("failed recorder startup removes its provisional recovery session so the user can retry", () => {
+  assert.match(recording, /await recoveryDelete\(failedSessionId\);[\s\S]*?recoverySessionId=null;checkpointIndex=0;checkpointQueue=Promise\.resolve\(\)/);
+  assert.match(recording, /Could not clear a failed local recording setup entry/);
+  assert.match(recording, /recoverySessionId\?'Could not start recording\. A local recovery entry could not be cleared/);
+});
