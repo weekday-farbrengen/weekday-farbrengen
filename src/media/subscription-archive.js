@@ -543,7 +543,13 @@ export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
         if (row.archive_upload_id && !archive) {
           try {
             await env.MEDIA_BUCKET.resumeMultipartUpload(row.archive_object_key, row.archive_upload_id).abort();
-          } catch {}
+          } catch (error) {
+            // Keep the upload ID and the superseded job pending so the next
+            // scheduled run can retry. Never orphan an unconfirmed multipart abort.
+            console.warn("Superseded hosted-storage archive multipart abort is still pending",
+              job.id, row.id, String(error?.message || "abort failed").slice(0, 120));
+            return false;
+          }
         }
         await env.DB.prepare(
           "UPDATE media_archive_objects SET archive_upload_id=NULL,copy_parts_json=NULL,status=CASE WHEN status='deleted' THEN status ELSE 'failed' END," +
