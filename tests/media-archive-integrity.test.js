@@ -388,6 +388,68 @@ test("an already-claimed active-copy deletion is resumed instead of superseded a
   assert.ok(calls.some(call => call.sql.includes("SET status='completed'")));
 });
 
+test("a second active-copy deletion worker cannot enter while the deletion lease is held", async () => {
+  const calls = [];
+  let bucketTouched = false;
+  const job = {
+    id: "job-deleting-lease",
+    account_id: "account-a",
+    subscription_id: "subscription-old",
+    grace_until: "2026-12-20T00:00:00.000Z",
+    status: "deleting_active",
+    cancellation_notice_at: "sent",
+    day88_notice_at: "sent",
+    day89_notice_at: "sent",
+    day90_notice_at: "sent"
+  };
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args, method: "run" });
+                return { meta: { changes: sql.includes("SET cleanup_claimed_until") ? 0 : 1 } };
+              },
+              async first() {
+                calls.push({ sql, args, method: "first" });
+                if (sql.includes("SELECT COUNT(*) AS total")) return { total: 1, verified: 1 };
+                if (sql.includes("SELECT status,cancellation_notice_at")) return {
+                  status: "deleting_active",
+                  cancellation_notice_at: "sent",
+                  day88_notice_at: "sent",
+                  day89_notice_at: "sent",
+                  day90_notice_at: "sent"
+                };
+                throw new Error("Unexpected first query: " + sql);
+              },
+              async all() {
+                calls.push({ sql, args, method: "all" });
+                if (sql.includes("FROM media_archive_jobs")) return { results: [job] };
+                throw new Error("A worker without the deletion lease must not read archive objects.");
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head() { bucketTouched = true; return null; },
+      async delete() { bucketTouched = true; }
+    }
+  };
+
+  const processed = await processHostedStorageArchiveJobs(env, {
+    nowMs: Date.parse("2026-12-31T03:00:00.000Z")
+  });
+
+  assert.equal(processed, 1);
+  assert.ok(calls.some(call => call.sql.includes("status='deleting_active'") && call.sql.includes("cleanup_claimed_until")));
+  assert.equal(calls.some(call => call.sql.includes("FROM media_archive_objects")), false);
+  assert.equal(bucketTouched, false);
+});
+
 
 test("a live superseded-archive cleanup lease prevents a second worker from touching R2", async () => {
   const calls = [];
