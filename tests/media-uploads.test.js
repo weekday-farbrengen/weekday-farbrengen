@@ -15,7 +15,7 @@ const reservationId = "33333333-3333-4333-8333-333333333333";
 const objectKey = "accounts/" + account.id + "/items/" + itemId;
 const etag = "e".repeat(32);
 const digest = "a".repeat(64);
-function json(data, status = 200) { return new Response(JSON.stringify(data), { status }); }
+function json(data, status = 200, headers = {}) { return new Response(JSON.stringify(data), { status, headers }); }
 function row(overrides = {}) {
   return { id: itemId, media_item_id: itemId, account_id: account.id, object_key: objectKey, content_type: "video/mp4", sha256: null, size_bytes: 0,
     item_status: "uploading", reservation_id: reservationId,
@@ -26,15 +26,19 @@ function part(overrides = {}) {
   return { part_number: 1, size_bytes: valid.sizeBytes, sha256: digest, etag, ...overrides };
 }
 function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } },
-  headSequence = null, batchChanges = 1, uploadedParts = [], billingState = null } = {}) {
+  headSequence = null, batchChanges = 1, uploadedParts = [], billingState = null, accountPartRateCount = 1 } = {}) {
   const calls = { batches: 0, batchStatements: [], prepared: [], events: [], deletes: [], heads: [],
-    partNumbers: [], completed: 0, aborted: 0, created: 0, parts: uploadedParts, partInsertValues: null };
+    partNumbers: [], completed: 0, aborted: 0, created: 0, parts: uploadedParts, partInsertValues: null, accountRateLimit: null };
   const DB = {
     prepare(sql) {
       return { bind(...values) { const statement = { sql, values }; calls.prepared.push(statement); return {
         sql, values,
         first: async () => {
           if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return account;
+          if (sql.includes("INSERT INTO api_rate_limits")) {
+            calls.accountRateLimit = { key: values[0], window: values[1] };
+            return { count: accountPartRateCount };
+          }
           if (sql.startsWith("SELECT status FROM media_storage_subscriptions")) return billingState;
           if (sql.startsWith("SELECT status,cancel_requested_at FROM media_upload_reservations")) return { status: "active", cancel_requested_at: null };
           if (sql.includes("FROM media_items i JOIN media_upload_reservations")) return mediaRow;
@@ -200,6 +204,19 @@ test("part upload is authenticated, account-scoped, size-checked, hashed, and pe
   const bad = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", { method: "PUT", headers: badHeaders, body: new Uint8Array(1023) });
   const rejected = await handleMediaUploadRoute({ request: bad, env: mock.env, json });
   assert.equal(rejected.status, 411);
+});
+
+test("multipart part requests have an authenticated account-level rate limit across IPs", async () => {
+  const mock = mockEnv({ accountPartRateCount: 401 });
+  const headers = new Headers({ cookie: SESSION_COOKIE_NAME + "=" + token, "content-length": "1024" });
+  const request = new Request("https://example.test/api/media/uploads/" + itemId + "/parts/1", {
+    method: "PUT", headers, body: new Uint8Array(1024)
+  });
+  const response = await handleMediaUploadRoute({ request, env: mock.env, json });
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("retry-after"), "60");
+  assert.equal(mock.calls.partNumbers.length, 0, "R2 must not receive a part after the account limit is reached");
+  assert.equal(mock.calls.accountRateLimit.key.length, 64, "the D1 rate-limit key is a hash, not a raw account ID");
 });
 
 test("completion rejects missing or incorrect-sized server-recorded parts before storage access", async () => {

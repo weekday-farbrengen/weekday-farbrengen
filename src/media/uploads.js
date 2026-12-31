@@ -171,6 +171,22 @@ async function uploadMediaPart({ request, env, json }) {
   }
   const mediaItemId = pathParts[4], partNumber = Number(pathParts[6]);
   if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000) return json({ error: "Invalid upload part number." }, 400);
+  // Upload-part requests bypass the IP-only edge limiter so large legitimate
+  // uploads can complete reliably. Enforce a second 400/minute limit keyed to
+  // the authenticated account to prevent distributing part traffic across IPs.
+  const accountRateKey = hex(await crypto.subtle.digest(
+    "SHA-256", encoder.encode("media-upload-part-account|" + account.id)
+  ));
+  const accountRateWindow = Math.floor(Date.parse(nowIso) / 60000);
+  const accountRate = await env.DB.prepare(
+    "INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) " +
+    "ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END," +
+    "window_start=excluded.window_start RETURNING count"
+  ).bind(accountRateKey, accountRateWindow).first();
+  if (Number(accountRate?.count || 0) > 400) {
+    return json({ error: "Too many upload parts were sent for this account. Please wait a minute and retry." }, 429,
+      { "retry-after": "60" });
+  }
   const row = await env.DB.prepare(
     "SELECT i.id AS media_item_id,i.object_key,r.id AS reservation_id,r.account_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.cancel_requested_at,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
