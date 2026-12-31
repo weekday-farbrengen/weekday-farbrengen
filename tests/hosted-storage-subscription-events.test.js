@@ -23,7 +23,7 @@ const subscription = {
   grace_until: null
 };
 
-function fakeDb({ row = subscription, customer = { stripe_customer_id: customerId } } = {}) {
+function fakeDb({ row = subscription, customer = { stripe_customer_id: customerId }, changes = 1 } = {}) {
   const calls = [];
   return {
     calls,
@@ -40,7 +40,7 @@ function fakeDb({ row = subscription, customer = { stripe_customer_id: customerI
         },
         async run() {
           calls.push({ sql, args: this.args, method: "run" });
-          return { meta: { changes: 1 } };
+          return { meta: { changes } };
         }
       };
     }
@@ -79,7 +79,7 @@ test("checkout.session.completed activates only the matching account subscriptio
   assert.equal(activate.args[5], sessionId);
   const consent = DB.calls.find(x => x.sql.includes("UPDATE media_storage_billing_consents SET checkout_session_id"));
   assert.ok(consent);
-  assert.deepEqual(consent.args, [sessionId, consentId, accountId, customerId]);
+  assert.deepEqual(consent.args, [sessionId, consentId, accountId, customerId, localId, accountId, subscriptionId]);
 });
 
 test("checkout.session.completed ignores a customer mismatch without activating an account subscription", async () => {
@@ -105,6 +105,32 @@ test("checkout.session.completed ignores a customer mismatch without activating 
   });
   assert.equal(result.ignored, true);
   assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_storage_subscriptions SET stripe_subscription_id=?")), false);
+});
+
+test("late checkout completion for a canceled subscription does not supersede its archive", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "canceled" }, changes: 0 });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_checkout_late_after_cancel_123",
+      type: "checkout.session.completed",
+      data: { object: {
+        id: sessionId,
+        mode: "subscription",
+        payment_status: "paid",
+        subscription: subscriptionId,
+        customer: customerId,
+        metadata: {
+          hosted_storage_record_id: localId,
+          weekday_farbrengen_account_id: accountId
+        }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false);
+  assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_storage_billing_consents SET checkout_session_id")), false);
 });
 
 test("checkout.session.expired marks the pending subscription expired and revokes its consent", async () => {
@@ -133,6 +159,55 @@ test("checkout.session.expired marks the pending subscription expired and revoke
   const revoke = DB.calls.find(x => x.sql.includes("UPDATE media_storage_billing_consents SET revoked_at"));
   assert.ok(revoke);
   assert.deepEqual(revoke.args, ["2026-12-28T12:00:00.000Z", consentId, accountId]);
+});
+
+test("late invoice.paid for a canceled subscription records the receipt but preserves its archive", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "canceled" }, changes: 0 });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_invoice_paid_after_cancel_123",
+      type: "invoice.paid",
+      created: 1798462800,
+      data: { object: {
+        id: "in_12345678",
+        subscription: subscriptionId,
+        currency: "usd",
+        amount_paid: 500,
+        payment_intent: "pi_12345678",
+        status_transitions: { paid_at: 1798462800 },
+        lines: { data: [{ type: "subscription", price: "price_12345678", period: { start: 1798462800, end: 1801054800 } }] }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(result.status, "canceled");
+  assert.ok(DB.calls.some(x => x.sql.includes("INSERT INTO media_storage_receipts")));
+  assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false);
+});
+
+test("invoice.paid does not supersede an archive when cancellation wins the database race", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "active" }, changes: 0 });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_invoice_paid_cancel_race_123",
+      type: "invoice.paid",
+      created: 1798462800,
+      data: { object: {
+        id: "in_12345679",
+        subscription: subscriptionId,
+        currency: "usd",
+        amount_paid: 500,
+        payment_intent: "pi_12345679",
+        lines: { data: [{ type: "subscription", price: "price_12345678", period: { start: 1798462800, end: 1801054800 } }] }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false);
 });
 
 test("customer.subscription.deleted starts the 90-day archive grace period", async () => {
@@ -192,6 +267,27 @@ test("customer.subscription.updated reactivates a subscription and supersedes pe
   assert.ok(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")));
 });
 
+
+test("subscription update cannot supersede archive work when cancellation wins the database race", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "active" }, changes: 0 });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_subscription_update_cancel_race_123",
+      type: "customer.subscription.updated",
+      data: { object: {
+        id: subscriptionId,
+        object: "subscription",
+        status: "active",
+        cancel_at_period_end: false,
+        metadata: { hosted_storage_record_id: localId }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false);
+});
 
 test("customer.subscription.paused pauses hosted storage without starting archive work", async () => {
   const DB = fakeDb({ row: { ...subscription, status: "active" } });

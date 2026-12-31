@@ -138,16 +138,18 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       ? "cancel_pending"
       : ["active","trialing"].includes(status) && ["failed","requires_action"].includes(row.last_payment_status)
         ? "past_due" : status;
-    await env.DB.prepare(
+    const subscriptionUpdate = await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?," +
       "cancel_at_period_end=?,current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end)," +
       "updated_at=? WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
     ).bind(id, nextStatus, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, row.id, id).run();
-    if (row.status !== "canceled" && ["active","trialing"].includes(nextStatus)) {
+    if (row.status !== "canceled" && Number(subscriptionUpdate.meta?.changes || 0) === 1 &&
+        ["active","trialing"].includes(nextStatus)) {
       await env.DB.prepare(
         "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
-        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
-      ).bind(nowIso, row.account_id).run();
+        "AND status IN ('scheduled','copying','verifying','verified','blocked') " +
+        "AND EXISTS (SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND id=? AND stripe_subscription_id=? AND status<>'canceled')"
+      ).bind(nowIso, row.account_id, row.account_id, row.id, id).run();
     }
   }
   return { processed: true, subscriptionId: id, status };
@@ -177,22 +179,26 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?,updated_at=? " +
       "WHERE id=? AND account_id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?)"
     ).bind(subscriptionId, ["paid","no_payment_required"].includes(object.payment_status) ? "active" : "incomplete", nowIso, localId, accountId, object.id).run();
-    if (Number(result.meta?.changes || 0) !== 1) {
-      const existing = await env.DB.prepare("SELECT id,stripe_subscription_id FROM media_storage_subscriptions WHERE id=? AND account_id=?")
+    let maySupersedeArchive = Number(result.meta?.changes || 0) === 1;
+    if (!maySupersedeArchive) {
+      const existing = await env.DB.prepare("SELECT id,stripe_subscription_id,status FROM media_storage_subscriptions WHERE id=? AND account_id=?")
         .bind(localId, accountId).first();
       if (!existing || existing.stripe_subscription_id !== subscriptionId) return { retry: true, reason: "checkout_record_not_found" };
+      maySupersedeArchive = existing.status !== "canceled";
     }
-    if (typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
+    if (maySupersedeArchive && typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
       await env.DB.prepare(
         "UPDATE media_storage_billing_consents SET checkout_session_id=?,revoked_at=NULL " +
-        "WHERE id=? AND account_id=? AND stripe_customer_id=?"
-      ).bind(object.id, object.metadata.consent_id, accountId, customerId).run();
+        "WHERE id=? AND account_id=? AND stripe_customer_id=? AND EXISTS (" +
+        "SELECT 1 FROM media_storage_subscriptions WHERE id=? AND account_id=? AND stripe_subscription_id=? AND status<>'canceled')"
+      ).bind(object.id, object.metadata.consent_id, accountId, customerId, localId, accountId, subscriptionId).run();
     }
-    if (["paid","no_payment_required"].includes(object.payment_status)) {
+    if (maySupersedeArchive && ["paid","no_payment_required"].includes(object.payment_status)) {
       await env.DB.prepare(
         "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
-        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
-      ).bind(nowIso, accountId).run();
+        "AND status IN ('scheduled','copying','verifying','verified','blocked') " +
+        "AND EXISTS (SELECT 1 FROM media_storage_subscriptions WHERE id=? AND account_id=? AND stripe_subscription_id=? AND status<>'canceled')"
+      ).bind(nowIso, accountId, localId, accountId, subscriptionId).run();
     }
     return { processed: true, subscriptionId };
   }
@@ -278,7 +284,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       Number(line.quantity) === Number(row.pending_storage_blocks));
     const applyPendingUpgrade = paid && Number(row.pending_storage_blocks) > 0 && row.pending_effective_at &&
       periodStartIso && Date.parse(periodStartIso) >= Date.parse(row.pending_effective_at) && !!pendingLine;
-    await env.DB.prepare(
+    const subscriptionUpdate = await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?,last_invoice_id=?,last_payment_event_created=?,last_payment_status=?," +
       "storage_blocks=CASE WHEN ?=1 AND pending_storage_blocks IS NOT NULL THEN pending_storage_blocks ELSE storage_blocks END," +
       "allocated_bytes=CASE WHEN ?=1 AND pending_allocated_bytes IS NOT NULL THEN pending_allocated_bytes ELSE allocated_bytes END," +
@@ -308,13 +314,14 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       ).bind(object.id, row.account_id, /^pi_[A-Za-z0-9]+$/.test(paymentIntentId || "") ? paymentIntentId : null,
         object.amount_paid, "usd", unixIso(object.status_transitions?.paid_at) || unixIso(eventCreated) || nowIso, nowIso, nowIso).run();
     }
-    if (paid) {
+    if (paid && row.status !== "canceled" && Number(subscriptionUpdate.meta?.changes || 0) === 1) {
       await env.DB.prepare(
         "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
-        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
-      ).bind(nowIso, row.account_id).run();
+        "AND status IN ('scheduled','copying','verifying','verified','blocked') " +
+        "AND EXISTS (SELECT 1 FROM media_storage_subscriptions WHERE id=? AND account_id=? AND stripe_subscription_id=? AND status<>'canceled')"
+      ).bind(nowIso, row.account_id, row.id, row.account_id, subscriptionId).run();
     }
-    if (sendEmail && (!paid || row.status !== "active" || row.last_payment_status !== "paid")) {
+    if (sendEmail && row.status !== "canceled" && (!paid || row.status !== "active" || row.last_payment_status !== "paid")) {
       const owner = await env.DB.prepare("SELECT email_normalized FROM media_accounts WHERE id=?").bind(row.account_id).first();
       if (owner?.email_normalized) {
         const subject = paid
@@ -329,7 +336,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
         catch (error) { console.error("Hosted-storage payment notice failed", String(error?.message || "email failure").slice(0, 120)); }
       }
     }
-    return { processed: true, subscriptionId, status: paid ? "active" : "past_due" };
+    return { processed: true, subscriptionId, status: row.status === "canceled" ? "canceled" : paid ? "active" : "past_due" };
   }
 
   if (event.type === "checkout.session.expired") {
