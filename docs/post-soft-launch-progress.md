@@ -417,3 +417,29 @@ Perform a small, private, non-sensitive Production upload using an authorized ow
 - Confirmed both Stripe webhook destinations acknowledged signed pings. No checkout, payment, refund, provider broadcast, R2 upload, or device acceptance is claimed by those pings.
 - Remaining code/configuration audit: inspect recording/no-record path behavior, provider partial-failure recovery, scheduled broadcast deadlines, private playback authorization, and storage reservation/reconciliation against current tests. Then complete the combined non-destructive acceptance plan without opening release gates prematurely.
 - Added an independent hosted-storage billing release switch: checkout and capacity upgrades are server-blocked unless `HOSTED_STORAGE_BILLING_ENABLED=true`; Production, Staging, and Preview defaults are false. Existing subscription status, portal, and cancellation routes remain available.
+
+
+
+## Hosted media & livestream reconciliation — December 30, 2026 (PR #203–#205)
+
+This addendum supersedes conflicting earlier statements in this tracker.
+
+- **Current main commit:** `4815430ecde1e444328e9833acbbdd61c89f288d` (PR #205).
+- **Hosted uploads:** Production uploads are enabled (`MEDIA_UPLOADS_ENABLED=true`) with the private Production R2 binding. This is not a claim of live upload acceptance. Real upload, resume, cancellation, quota-boundary, cross-account isolation, download/playback, and archive/pointer recovery evidence remains outstanding.
+- **Hosted-storage billing:** PR #203 introduced the independent `HOSTED_STORAGE_BILLING_ENABLED` release switch. Production is explicitly `false`. New subscription checkout and capacity upgrades are server-blocked unless this switch is exactly `true`; the account UI also hides those purchase actions. Existing subscription status, portal, and cancellation paths remain available. Enabling uploads does not enable billing.
+- **Livestream checkout and provider startup:** remain fail-closed while `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset. Do not change this flag until the actual RealtimeKit-to-Mux RTMP interoperability and shutdown behavior are proven. No live payment or broadcast acceptance is claimed.
+- **Host navigation warning:** PR #205 added a browser `beforeunload` warning while a broadcast is prepared or live, and clears it for terminal/ending states. Browser wording is browser-controlled and may be suppressed; this is a best-effort warning, not a guarantee that recording continues after the browser or device closes. Production deployment #391 (GitHub Actions run `52885554501`) succeeded; Security and CodeQL also passed.
+- **Code-level review completed:** the current livestream provider, route, scheduler, webhook, payment, private-playback, and recording-import paths were reviewed alongside their regression tests. The recording importer validates provider ownership and lifecycle/lease state, restricts the source host and redirects, verifies imported object size, computes a streaming SHA-256, and finalizes visibility transactionally. The tests cover the principal race, retry, mismatch, and cleanup paths. This is repository-level review, not real provider/R2 acceptance.
+- **Upload implementation review:** the upload path enforces a 10,000,000,000-byte per-file maximum and 32 MiB multipart parts, records per-part SHA-256 values, derives a server-side part-manifest checksum, and verifies the completed R2 object's size and content type before marking it ready. This does not claim that a full-object SHA-256 was independently recomputed by reading the completed R2 object.
+- **No new confirmed source-level defect** was found in the reviewed livestream lifecycle/provider/recording-import paths. The provider interoperability gate must stay closed; no real provider calls, customer payments/refunds, synthetic Live webhook events, destructive tests, or customer-data mutations were performed.
+
+### Remaining acceptance evidence — still open
+
+1. Private Production hosted-media upload, listing, download/playback, and cleanup using a controlled non-sensitive owner/test file.
+2. Separate controlled evidence for upload resume, cancellation/cleanup, quota boundaries, account isolation, and checksum/pointer reconciliation.
+3. Hosted-storage Stripe checkout, invoices, payment failures, cancellation/resubscription, refunds, and webhook retry/reconciliation in the approved acceptance sequence. Billing remains disabled.
+4. RealtimeKit-to-Mux external RTMP interoperability, host join, reconnect/disconnect, shutdown, signed public/private playback, and actual recording import/cleanup. Livestream checkout remains fail-closed.
+5. Android Chrome, iOS Safari, and desktop host/viewer flows, including the browser-close warning's limitations.
+6. Only after the relevant evidence passes: explicit owner approval for each release-gate change.
+
+**Progress estimate:** Hosted media & livestream remains at the prior rough estimate of **65%**. The new implementation safeguards and successful deployments do not close live acceptance items, so the percentage is intentionally not increased. Continue Production-only work until the full project reaches 100%; do not use Staging.
