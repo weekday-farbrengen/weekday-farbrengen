@@ -817,7 +817,8 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     if (!job.cancellation_notice_at && !await sendLifecycleNotice(env, job, 0, sendEmail, notifyAdmin, nowIso)) continue;
     if (phase === "grace") continue;
     if (!job.day88_notice_at && !await sendLifecycleNotice(env, job, 88, sendEmail, notifyAdmin, nowIso)) continue;
-    if (phase === "day_90" && !job.day90_delay_notice_at) {
+    if (phase === "day_90" && ["scheduled", "copying", "verifying"].includes(job.status) &&
+        !job.day90_delay_notice_at) {
       await sendLifecycleNotice(env, job, 91, sendEmail, notifyAdmin, nowIso);
     }
     if (await activeUploadsRemain(env, job.account_id, nowIso)) continue;
