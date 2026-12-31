@@ -897,6 +897,19 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
           }
         }
       }
+      if (payment.status === "canceled") {
+        await env.DB.prepare(
+          "UPDATE live_broadcast_extensions SET status='failed',updated_at=? WHERE id=? AND status='pending'"
+        ).bind(nowIso, extension.id).run();
+        return json({ error: "Stripe canceled this extension payment. Start a new extension request if you still need more time." }, 409);
+      }
+      if (payment.status === "processing") {
+        return json({ ok: true, extensionId: extension.id, status: "processing", message: "Stripe is still processing the extension payment. Do not pay again; the deadline will update after confirmation." }, 202);
+      }
+      if (!["requires_payment_method","requires_action","requires_confirmation"].includes(payment.status) &&
+          payment.status !== "succeeded") {
+        return json({ error: "Stripe returned an unexpected extension payment state. Do not pay again; refresh the host page." }, 409);
+      }
       if (payment.status === "succeeded") {
         const applied = await applyConfirmedLivestreamExtension({
           env, extensionId: extension.id, broadcastId: broadcast.id, accountId: account.id,
