@@ -909,18 +909,73 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       if (customerSaved?.meta?.changes !== 1) {
         return json({ error: "The draft changed before its payment customer could be saved. Refresh your drafts." }, 409);
       }
-      const payment = await createInitialLivestreamPayment({
-        env, customerId, broadcastId: broadcast.id, accountId: account.id,
-        idempotencyKey: "wf-live-initial-" + broadcast.id, fetchImpl
-      });
+      let payment = null;
+      let replacementForReference = broadcast.initial_payment_ref || null;
+      if (broadcast.initial_payment_ref) {
+        try {
+          const existingPayment = await retrieveStripePaymentIntent({
+            env, paymentIntentId: broadcast.initial_payment_ref, fetchImpl
+          });
+          if (existingPayment.customerId !== customerId || existingPayment.amountCents !== Number(broadcast.initial_payment_cents) ||
+              existingPayment.currency !== "usd" || existingPayment.metadata?.broadcast_id !== broadcast.id ||
+              existingPayment.metadata?.account_id !== account.id || existingPayment.metadata?.payment_stage !== "initial") {
+            return json({ error: "The saved initial payment could not be verified against this livestream." }, 409);
+          }
+          if (existingPayment.status === "succeeded") {
+            await env.DB.prepare(
+              "UPDATE live_broadcasts SET initial_payment_status='succeeded',initial_payment_requires_action=0,updated_at=? " +
+              "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status<>'refunded'"
+            ).bind(nowIso, broadcast.id, account.id, broadcast.initial_payment_ref).run();
+            return json({ error: "The initial payment has already succeeded for this draft." }, 409);
+          }
+          if (existingPayment.status === "processing") {
+            await env.DB.prepare(
+              "UPDATE live_broadcasts SET initial_payment_status='pending',initial_payment_requires_action=0,updated_at=? " +
+              "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status<>'refunded'"
+            ).bind(nowIso, broadcast.id, account.id, broadcast.initial_payment_ref).run();
+            return json({ error: "Stripe is still processing the initial payment. Do not submit another payment; refresh the draft shortly." }, 409);
+          }
+          if (["requires_action", "requires_payment_method", "requires_confirmation"].includes(existingPayment.status)) {
+            payment = existingPayment;
+          } else if (existingPayment.status !== "canceled") {
+            return json({ error: "Stripe returned an unexpected initial payment state. Refresh the draft or contact support." }, 409);
+          }
+        } catch (error) {
+          if (error?.status !== 404) {
+            return json({ error: "The existing initial payment could not be checked safely. Please retry shortly; no second payment was created." }, 503);
+          }
+        }
+      }
+      if (!payment) {
+        payment = await createInitialLivestreamPayment({
+          env, customerId, broadcastId: broadcast.id, accountId: account.id,
+          idempotencyKey: replacementForReference
+            ? "wf-live-initial-retry-" + broadcast.id + "-" + replacementForReference
+            : "wf-live-initial-" + broadcast.id,
+          fetchImpl
+        });
+      }
+      const nextPaymentStatus = payment.status === "requires_action" ? "pending" :
+        ["requires_payment_method", "requires_confirmation"].includes(payment.status) ? "failed" : "pending";
+      const requiresAction = payment.status === "requires_action" ? 1 : 0;
+      if (!payment.clientSecret || payment.amountCents !== Number(broadcast.initial_payment_cents)) {
+        return json({ error: "Stripe did not return a usable initial payment session." }, 503);
+      }
       const updated = await env.DB.prepare(
         "UPDATE live_broadcasts SET status='awaiting_payment',payment_provider='stripe'," +
-        "provider_customer_ref=?,initial_payment_ref=?,initial_payment_status='pending',updated_at=? " +
+        "provider_customer_ref=?,initial_payment_ref=?,initial_payment_status=?,initial_payment_requires_action=?,updated_at=? " +
         "WHERE id=? AND account_id=? AND status IN ('draft','awaiting_payment') " +
-        "AND initial_payment_status<>'succeeded'"
-      ).bind(customerId, payment.paymentIntentId, nowIso, broadcast.id, account.id).run();
+        "AND initial_payment_ref IS ? AND initial_payment_status NOT IN ('succeeded','refunded')"
+      ).bind(customerId, payment.paymentIntentId, nextPaymentStatus, requiresAction, nowIso,
+        broadcast.id, account.id, replacementForReference).run();
       if (updated?.meta?.changes !== 1) {
-        return json({ error: "The draft changed while payment was being prepared. Refresh your drafts." }, 409);
+        const current = await env.DB.prepare(
+          "SELECT initial_payment_ref,initial_payment_status FROM live_broadcasts WHERE id=? AND account_id=?"
+        ).bind(broadcast.id, account.id).first();
+        if (current?.initial_payment_ref !== payment.paymentIntentId ||
+            !["pending", "failed"].includes(current.initial_payment_status)) {
+          return json({ error: "The draft changed while payment was being prepared. Refresh your drafts." }, 409);
+        }
       }
       return json({
         ok: true, broadcastId: broadcast.id, paymentIntentId: payment.paymentIntentId,
