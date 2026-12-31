@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const recording = await readFile(new URL("../public/recording.js", import.meta.url), "utf8");
+const recordPage = await readFile(new URL("../public/record.html", import.meta.url), "utf8");
+const studio = await readFile(new URL("../public/livestream-studio.js", import.meta.url), "utf8");
+const studioPage = await readFile(new URL("../public/livestream-studio.html", import.meta.url), "utf8");
+
+test("local recording checkpoints media chunks in IndexedDB and exposes unfinished-session recovery", () => {
+  assert.match(recording, /indexedDB\.open\(RECOVERY_DB,1\)/);
+  assert.match(recording, /recoveryWrite\('chunks'/);
+  assert.match(recording, /readRecoverableSession\(\)/);
+  assert.match(recording, /Recover the saved portion/);
+  assert.match(recordPage, /id="record-recovery"/);
+  assert.match(recordPage, /Recover saved portion/);
+  assert.match(recordPage, /Discard saved portion/);
+});
+
+test("local recovery is explicitly device-only and warns that checkpoints are not guaranteed backups", () => {
+  assert.match(recordPage, /not uploaded and the site keeps no copy/);
+  assert.match(recordPage, /not a guaranteed backup/);
+  assert.match(recording, /saved portion only/);
+});
+
+test("host can request a fresh token and rejoin the same active broadcast after returning", () => {
+  assert.match(studio, /\/host-token/);
+  assert.match(studio, /Reconnect to the existing broadcast/);
+  assert.match(studio, /started=false;[\s\S]*?await startStudio\(\)/);
+  assert.match(studioPage, /reopen the same studio link/);
+  assert.match(studioPage, /id="reconnect-host"/);
+});
