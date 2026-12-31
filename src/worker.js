@@ -17,6 +17,7 @@ import {handleMuxWebhookRoute} from './livestream/mux-webhook.js';
 import {handleStripeWebhookRoute} from './livestream/stripe-webhook.js';
 import {processLivestreamEmailOutbox} from './livestream/notifications.js';
 import {enforceLivestreamDeadlines,processPendingRecordingImports,cleanupCompletedMuxAssets,processPendingLivestreamSettlements,processUnstartedLivestreamRefunds} from './livestream/scheduler.js';
+import {classifyScheduledOutcome,recoverStaleScheduledRuns} from './scheduled-job-history.js';
 const SECURITY_HEADERS={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(self), microphone=(self), geolocation=(self)','content-security-policy-report-only':"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://js.stripe.com https://unpkg.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' https://unpkg.com https://cdn.jsdelivr.net https://rtk-assets.realtime.cloudflare.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com https://cdn.jsdelivr.net https://image.mux.com https://rtk-assets.realtime.cloudflare.com https://challenges.cloudflare.com; font-src 'self' data: https://unpkg.com https://rtk-assets.realtime.cloudflare.com; connect-src 'self' https://api.stripe.com https://timeapi.io https://stream.mux.com https://image.mux.com https://api.realtime.cloudflare.com wss://*.realtime.cloudflare.com https://r2.cloudflarestorage.com https://rtk-assets.realtime.cloudflare.com https://challenges.cloudflare.com; frame-src https://js.stripe.com https://hooks.stripe.com https://www.chabad.org https://challenges.cloudflare.com; media-src 'self' blob: https://stream.mux.com https://rtk-assets.realtime.cloudflare.com; worker-src 'self' blob:; report-uri /api/csp-report"};
 const json=(data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store',...SECURITY_HEADERS,...extraHeaders}});
 const secureResponse=response=>{const headers=new Headers(response.headers);for(const [key,value] of Object.entries(SECURITY_HEADERS))headers.set(key,value);return new Response(response.body,{status:response.status,statusText:response.statusText,headers})};
@@ -427,17 +428,31 @@ export default {async scheduled(event,env,ctx){
  const task=(async()=>{
   let inserted=false;
   try{
+   const recovered=await recoverStaleScheduledRuns(env,startedAt);
+   if(recovered)console.warn('Recovered stale scheduled job history rows',recovered);
+  }catch(error){console.error('Could not recover stale scheduled job history rows',error)}
+  try{
    await env.DB.prepare("INSERT INTO scheduled_job_runs(id,source,job_name,status,scheduled_at,started_at,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
     .bind(runId,'cloudflare_worker','Worker scheduled task batch','running',new Date(Number(event?.scheduledTime)||Date.now()).toISOString(),startedAt,JSON.stringify({cron}),startedAt).run();
    inserted=true;
   }catch(error){console.error('Could not record scheduled job start',error)}
   const outcomes=await Promise.all(jobs.map(async([name,fn])=>{
    if(!fn)return {name,status:'skipped',reason:'This cleanup runs only on the daily 17 04 * * * cron.'};
-   try{await fn();return {name,status:'succeeded'};}
-   catch(error){console.error('Scheduled task failed: '+name,error);return {name,status:'failed',reason:String(error?.message||error).slice(0,1000)};}
+   try{
+    const result=await fn();
+    if(name==='hosted_storage_archives'){
+     const blocked=await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM media_archive_jobs WHERE status='blocked' AND updated_at>=?"
+     ).bind(startedAt).first();
+     if(Number(blocked?.count||0)>0){
+      return {name,status:'failed',reason:Number(blocked.count)+' archive job(s) were blocked during this scheduled run.'};
+     }
+    }
+    return classifyScheduledOutcome(name,result);
+   }catch(error){console.error('Scheduled task failed: '+name,error);return {name,status:'failed',reason:String(error?.message||error).slice(0,1000)};}
   }));
   const failed=outcomes.filter(x=>x.status==='failed');
-  const status=failed.length?'failed':'succeeded';
+  const status=failed.length?'failed':outcomes.every(x=>x.status==='skipped')?'skipped':'succeeded';
   const finishedAt=new Date().toISOString();
   if(inserted){
    try{await env.DB.prepare('UPDATE scheduled_job_runs SET status=?,finished_at=?,duration_ms=?,details_json=? WHERE id=?')
