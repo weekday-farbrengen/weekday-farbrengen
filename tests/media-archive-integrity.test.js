@@ -459,7 +459,8 @@ test("archive copying continues after day 90 and sends a separate delay notice",
   const job = {
     id: "job-delayed-archive", account_id: "account-a", subscription_id: "subscription-old",
     grace_started_at: "2026-10-02T03:00:00.000Z", grace_until: "2026-12-31T03:00:00.000Z",
-    status: "copying", cancellation_notice_at: "sent", day88_notice_at: "sent",
+    status: "blocked", last_error_code: "archive_copy_not_complete_by_day_90",
+    cancellation_notice_at: "sent", day88_notice_at: "sent",
     day89_notice_at: "sent", day90_notice_at: null, day90_delay_notice_at: null,
     cleanup_claimed_until: null
   };
@@ -479,6 +480,9 @@ test("archive copying continues after day 90 and sends a separate delay notice",
               }
               if (sql.includes("SET day90_delay_notice_at=?")) {
                 job.day90_delay_notice_at = args[0]; return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET status=?,last_error_code=NULL")) {
+                job.status = args[0]; job.last_error_code = null; return { meta: { changes: 1 } };
               }
               if (sql.includes("SET status='verifying'")) {
                 job.status = "verifying"; return { meta: { changes: 1 } };
