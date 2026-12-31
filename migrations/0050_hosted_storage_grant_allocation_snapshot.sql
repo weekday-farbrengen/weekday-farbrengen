@@ -16,7 +16,7 @@ SET grant_bytes_included = COALESCE((
   SELECT SUM(g.bytes)
   FROM media_storage_grants g
   WHERE g.account_id = media_storage_subscriptions.account_id
-    AND g.revoked_at IS NULL
+    AND (g.revoked_at IS NULL OR g.revoked_at > media_storage_subscriptions.created_at)
     AND (g.expires_at IS NULL OR g.expires_at > media_storage_subscriptions.created_at)
     AND g.granted_at <= media_storage_subscriptions.created_at
 ), 0);
