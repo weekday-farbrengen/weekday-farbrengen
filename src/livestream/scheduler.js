@@ -429,7 +429,7 @@ export async function processPendingLivestreamSettlements(env, {
     "b.final_payment_status,b.final_payment_attempted_at," +
     "COALESCE((SELECT SUM(e.extension_price_cents-COALESCE((SELECT SUM(r.amount_cents) FROM live_broadcast_extension_refunds r " +
     "WHERE r.extension_id=e.id AND r.status='succeeded'),0)) FROM live_broadcast_extensions e " +
-    "WHERE e.broadcast_id=b.id AND e.status='succeeded'),0) AS extension_paid_cents " +
+    "WHERE e.broadcast_id=b.id AND e.payment_succeeded_at IS NOT NULL),0) AS extension_paid_cents " +
     "FROM live_broadcasts b JOIN media_accounts a ON a.id=b.account_id WHERE b.status IN ('ending','ended') AND b.ended_at IS NOT NULL " +
     "AND b.started_at IS NOT NULL AND b.initial_payment_status='succeeded' " +
     "AND b.final_payment_status IN ('not_started','pending') AND b.final_payment_ref IS NULL " +
