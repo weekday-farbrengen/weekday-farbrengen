@@ -595,6 +595,9 @@ test("active-copy deletion retries its D1 checkpoint after R2 confirms the sourc
         return { bind(...args) {
           return {
             async run() {
+              if (sql.startsWith("INSERT OR IGNORE INTO media_archive_jobs")) {
+                return { meta: { changes: 0 } };
+              }
               if (sql.includes("SET cleanup_claimed_until=?") && sql.includes("status='deleting_active'")) {
                 if (leaseUntil && leaseUntil > args[3]) return { meta: { changes: 0 } };
                 leaseUntil = args[0]; return { meta: { changes: 1 } };
@@ -623,6 +626,7 @@ test("active-copy deletion retries its D1 checkpoint after R2 confirms the sourc
               throw new Error("Unexpected first query: " + sql);
             },
             async all() {
+              if (sql.includes("FROM media_archive_jobs")) return { results: [job] };
               if (sql.includes("FROM media_archive_objects") && sql.includes("status='verified'")) {
                 return { results: objectStatus === "verified" ? [row] : [] };
               }
