@@ -7,6 +7,7 @@ test("scheduled jobs with no due work are recorded as skipped with a reason", ()
     name: "unstarted_livestream_refunds", status: "skipped", reason: "No due work was found."
   });
   assert.equal(classifyScheduledOutcome("archive", 0).status, "skipped");
+  assert.equal(classifyScheduledOutcome("livestream_deadlines", { due: 0, outcomes: [] }).status, "skipped");
 });
 
 test("retryable due work that did not complete is recorded as failed with its reason", () => {
