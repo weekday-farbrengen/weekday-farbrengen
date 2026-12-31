@@ -47,6 +47,11 @@ function setupDb({ authenticated = true, initialPaymentStatus = "not_started" } 
               broadcast.initial_payment_requires_action = args[1];
               return { meta: { changes: 1 } };
             }
+            if (sql.includes("UPDATE live_broadcasts SET final_payment_status=?")) {
+              broadcast.final_payment_status = args[0];
+              broadcast.final_payment_requires_action = args[1];
+              return { meta: { changes: 1 } };
+            }
             if (sql.includes("UPDATE live_broadcasts SET payment_provider='stripe'")) {
               broadcast.provider_customer_ref = args[0];
               return { meta: { changes: 1 } };
@@ -185,6 +190,36 @@ test("payment status polling reconciles a lost initial PaymentIntent success web
   assert.equal(payload.initialPaymentStatus, "succeeded");
   assert.equal(payload.initialPaymentRequiresAction, false);
   assert.ok(broadcast.last_payment_reconciled_at);
+});
+
+test("payment status polling reconciles a lost final PaymentIntent success webhook", async () => {
+  const { DB, broadcast } = setupDb({ initialPaymentStatus: "succeeded" });
+  broadcast.provider_customer_ref = customerId;
+  broadcast.final_payment_ref = "pi_final_123456789";
+  broadcast.final_payment_cents = 500;
+  broadcast.final_payment_status = "failed";
+  broadcast.final_payment_requires_action = 1;
+  const token = "a".repeat(64);
+  const request = new Request("https://example.com/api/livestream/broadcasts/" + broadcastId + "/payment-status", {
+    method: "GET", headers: { cookie: SESSION_COOKIE_NAME + "=" + token }
+  });
+  const response = await handleLivestreamRoute({
+    request, env: { DB, STRIPE_SECRET_KEY: "sk_test_123456789", STRIPE_PUBLISHABLE_KEY: "pk_test_123456789" },
+    json,
+    fetchImpl: async (url, options) => {
+      assert.equal(options.method, "GET");
+      assert.ok(String(url).endsWith("/payment_intents/" + broadcast.final_payment_ref));
+      return json({
+        id: broadcast.final_payment_ref, customer: customerId, amount: 500, currency: "usd", status: "succeeded",
+        metadata: { broadcast_id: broadcastId, account_id: account.id, payment_stage: "final_balance" }
+      });
+    },
+    nowMs: Date.parse(nowIso)
+  });
+  const payload = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(payload.finalPaymentStatus, "succeeded");
+  assert.equal(payload.finalPaymentRequiresAction, false);
 });
 
 test("Stripe payment intent route refuses unauthenticated callers", async () => {
