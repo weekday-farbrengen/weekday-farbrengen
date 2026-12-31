@@ -1039,7 +1039,8 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       return json({ error: "The livestream provider is not configured." }, 503);
     }
     try {
-      const hostTokenExpiresAt = new Date(Date.parse(broadcast.started_at) + Number(broadcast.max_duration_ms)).toISOString();
+      const startedAtMs = Date.parse(broadcast.started_at || "");
+      const hostTokenExpiresAt = new Date((Number.isFinite(startedAtMs) ? startedAtMs : nowMs) + Number(broadcast.max_duration_ms)).toISOString();
       const participant = await refreshRealtimeKitParticipantToken({
         env,
         meetingId: broadcast.realtimekit_meeting_id,
