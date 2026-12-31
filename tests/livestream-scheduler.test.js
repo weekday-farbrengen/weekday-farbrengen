@@ -1056,12 +1056,14 @@ test("final settlement stores a PaymentIntent that requires customer authenticat
 });
 
 
-test("unstarted failed broadcast receives an idempotent $2.50 refund to its original PaymentIntent", async () => {
+test("unstarted failed broadcast refunds only after Stripe confirms the original PaymentIntent succeeded", async () => {
   const due = {
     id: "12345678-1234-4234-8234-123456789abc",
     account_id: "acct_123456789",
     initial_payment_ref: "pi_initial_123456789",
-    initial_payment_status: "pending"
+    initial_payment_status: "pending",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250
   };
   const calls = [];
   const DB = {
@@ -1085,6 +1087,14 @@ test("unstarted failed broadcast receives an idempotent $2.50 refund to its orig
   }, {
     nowMs: Date.parse("2026-12-22T04:00:00.000Z"),
     fetchImpl: async (url, options) => {
+      if (options.method === "GET") {
+        assert.ok(String(url).endsWith("/payment_intents/" + due.initial_payment_ref));
+        return new Response(JSON.stringify({
+          id: due.initial_payment_ref, customer: due.provider_customer_ref,
+          amount: 250, currency: "usd", status: "succeeded",
+          metadata: { broadcast_id: due.id, account_id: due.account_id, payment_stage: "initial" }
+        }));
+      }
       assert.ok(String(url).endsWith("/refunds"));
       const params = new URLSearchParams(options.body);
       assert.equal(params.get("payment_intent"), due.initial_payment_ref);
@@ -1098,7 +1108,7 @@ test("unstarted failed broadcast receives an idempotent $2.50 refund to its orig
   });
   assert.deepEqual(result, { due: true, claimed: true, refunded: true, status: "refunded" });
   assert.ok(calls.some(call => call.method === "first" && call.sql.includes("initial_payment_status IN ('succeeded','pending')")));
-  assert.ok(calls.some(call => call.method === "run" && call.sql.includes("initial_payment_status IN ('succeeded','pending')") && call.sql.includes("updated_at<=?")));
+  assert.ok(calls.some(call => call.method === "run" && call.sql.includes("SET updated_at=?") && call.sql.includes("initial_payment_status IN ('succeeded','pending')")));
   assert.ok(calls.some(call => call.sql.includes("initial_payment_status=CASE")));
   const refundLedger = calls.find(call => call.sql.includes("INSERT INTO live_broadcast_refunds"));
   assert.ok(refundLedger, "the provider-confirmed refund is written to the financial refund ledger");
@@ -1109,12 +1119,101 @@ test("unstarted failed broadcast receives an idempotent $2.50 refund to its orig
   assert.equal(refundLedger.args[8], null, "the refund creation timestamp is not misrepresented as provider success time");
 });
 
+test("expired unstarted draft cancels an unpaid PaymentIntent instead of trying to refund it", async () => {
+  const due = {
+    id: "12345678-1234-4234-8234-123456789abc",
+    account_id: "acct_123456789",
+    initial_payment_ref: "pi_initial_123456789",
+    initial_payment_status: "pending",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250
+  };
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          sql, args,
+          async all() { return { results: [] }; },
+          async first() { return due; },
+          async run() { calls.push({ sql, args }); return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const providerCalls = [];
+  const result = await processUnstartedLivestreamRefunds({
+    DB, STRIPE_SECRET_KEY: "sk_test_123456789"
+  }, {
+    nowMs: Date.parse("2026-12-22T04:00:00.000Z"),
+    fetchImpl: async (url, options) => {
+      providerCalls.push({ url: String(url), method: options.method });
+      if (options.method === "GET") {
+        return new Response(JSON.stringify({
+          id: due.initial_payment_ref, customer: due.provider_customer_ref,
+          amount: 250, currency: "usd", status: "requires_action",
+          metadata: { broadcast_id: due.id, account_id: due.account_id, payment_stage: "initial" }
+        }));
+      }
+      assert.ok(String(url).endsWith("/payment_intents/" + due.initial_payment_ref + "/cancel"));
+      assert.equal(options.headers["idempotency-key"],
+        "wf-live-unstarted-cancel-" + due.id + "-" + due.initial_payment_ref);
+      return new Response(JSON.stringify({ id: due.initial_payment_ref, status: "canceled" }));
+    }
+  });
+  assert.equal(result.paymentState, "failed");
+  assert.equal(result.reason, "payment_intent_not_charged");
+  assert.equal(providerCalls.some(call => call.url.endsWith("/refunds")), false);
+  assert.ok(providerCalls.some(call => call.url.endsWith("/cancel")));
+  assert.ok(calls.some(call => call.sql.includes("SET initial_payment_status=?") && call.args[0] === "failed"));
+});
+
+test("an unstarted PaymentIntent still processing is left pending for provider reconciliation", async () => {
+  const due = {
+    id: "12345678-1234-4234-8234-123456789abc",
+    account_id: "acct_123456789",
+    initial_payment_ref: "pi_initial_123456789",
+    initial_payment_status: "pending",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250
+  };
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          sql, args,
+          async all() { return { results: [] }; },
+          async first() { return due; },
+          async run() { calls.push({ sql, args }); return { meta: { changes: 1 } }; }
+        };
+      }};
+    }
+  };
+  const result = await processUnstartedLivestreamRefunds({
+    DB, STRIPE_SECRET_KEY: "sk_test_123456789"
+  }, {
+    nowMs: Date.parse("2026-12-22T04:00:00.000Z"),
+    fetchImpl: async () => new Response(JSON.stringify({
+      id: due.initial_payment_ref, customer: due.provider_customer_ref,
+      amount: 250, currency: "usd", status: "processing",
+      metadata: { broadcast_id: due.id, account_id: due.account_id, payment_stage: "initial" }
+    }))
+  });
+  assert.equal(result.reason, "payment_intent_still_processing");
+  assert.equal(result.paymentState, "pending");
+  assert.equal(calls.some(call => call.sql.includes("SET initial_payment_status=?") && call.args[0] === "failed"), false);
+  assert.equal(calls.some(call => call.sql.includes("SET updated_at=?")), true);
+});
+
 test("an ambiguous unstarted-refund timeout retries with the same Stripe idempotency key", async () => {
   const broadcast = {
     id: "12345678-1234-4234-8234-123456789abc",
     account_id: "acct_123456789",
     initial_payment_ref: "pi_initial_123456789",
     initial_payment_status: "succeeded",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250,
     status: "failed",
     updated_at: "2026-12-22T03:50:00.000Z",
     provider_shutdown_status: "succeeded"
@@ -1136,21 +1235,23 @@ test("an ambiguous unstarted-refund timeout retries with the same Stripe idempot
               return broadcast.updated_at <= args[0] ? {
                 id: broadcast.id, account_id: broadcast.account_id,
                 initial_payment_ref: broadcast.initial_payment_ref,
+                initial_payment_status: broadcast.initial_payment_status,
+                provider_customer_ref: broadcast.provider_customer_ref,
+                initial_payment_cents: broadcast.initial_payment_cents,
                 account_email: "host@example.com"
               } : null;
             },
             async run() {
               calls.push({ sql, args, method: "run" });
-              if (sql.includes("SET initial_payment_status='pending',updated_at=?")) {
+              if (sql.includes("SET updated_at=?") && sql.includes("initial_payment_status IN ('succeeded','pending')")) {
                 if (broadcast.updated_at > args[3] || broadcast.initial_payment_status === "refunded") {
                   return { meta: { changes: 0 } };
                 }
-                broadcast.initial_payment_status = "pending";
                 broadcast.updated_at = args[0];
                 return { meta: { changes: 1 } };
               }
               if (sql.includes("SET initial_payment_status='succeeded',updated_at=?")) {
-                if (broadcast.initial_payment_status !== "pending" || broadcast.updated_at !== args[4]) {
+                if (!["pending", "succeeded"].includes(broadcast.initial_payment_status) || broadcast.updated_at !== args[4]) {
                   return { meta: { changes: 0 } };
                 }
                 broadcast.initial_payment_status = "succeeded";
@@ -1176,6 +1277,13 @@ test("an ambiguous unstarted-refund timeout retries with the same Stripe idempot
   }, {
     nowMs: Date.parse("2026-12-22T04:00:00.000Z"),
     fetchImpl: async (url, options) => {
+      if (options.method === "GET") {
+        return new Response(JSON.stringify({
+          id: broadcast.initial_payment_ref, customer: broadcast.provider_customer_ref,
+          amount: 250, currency: "usd", status: "succeeded",
+          metadata: { broadcast_id: broadcast.id, account_id: broadcast.account_id, payment_stage: "initial" }
+        }));
+      }
       idempotencyKeys.push(options.headers["idempotency-key"]);
       throw new TypeError("connection dropped after Stripe accepted the refund");
     },
@@ -1189,6 +1297,13 @@ test("an ambiguous unstarted-refund timeout retries with the same Stripe idempot
   }, {
     nowMs: Date.parse("2026-12-22T04:06:00.000Z"),
     fetchImpl: async (url, options) => {
+      if (options.method === "GET") {
+        return new Response(JSON.stringify({
+          id: broadcast.initial_payment_ref, customer: broadcast.provider_customer_ref,
+          amount: 250, currency: "usd", status: "succeeded",
+          metadata: { broadcast_id: broadcast.id, account_id: broadcast.account_id, payment_stage: "initial" }
+        }));
+      }
       idempotencyKeys.push(options.headers["idempotency-key"]);
       return new Response(JSON.stringify({
         id: "re_unstarted_recovered", payment_intent: broadcast.initial_payment_ref,
@@ -1390,6 +1505,8 @@ test("an older unstarted-refund failure cannot overwrite a newer retry claim", a
     account_id: "acct_123456789",
     initial_payment_ref: "pi_initial_123456789",
     initial_payment_status: "succeeded",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250,
     updated_at: "2026-12-22T03:50:00.000Z"
   };
   const calls = [];
@@ -1402,10 +1519,14 @@ test("an older unstarted-refund failure cannot overwrite a newer retry claim", a
             async first() { calls.push({ sql, args, method: "first" }); return due; },
             async run() {
               calls.push({ sql, args, method: "run" });
-              if (sql.includes("SET initial_payment_status='pending',updated_at=?")) {
-                due.initial_payment_status = "pending";
+              if (sql.includes("SET updated_at=?") && sql.includes("initial_payment_status IN ('succeeded','pending')")) {
+                if (due.updated_at > args[3]) return { meta: { changes: 0 } };
                 due.updated_at = args[0];
                 return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET initial_payment_status=?,updated_at=?")) {
+                assert.match(sql, /AND updated_at=\?/);
+                return { meta: { changes: due.updated_at === args[5] ? 1 : 0 } };
               }
               if (sql.includes("SET initial_payment_status='succeeded',updated_at=?")) {
                 assert.match(sql, /AND updated_at=\?/);
@@ -1425,12 +1546,12 @@ test("an older unstarted-refund failure cannot overwrite a newer retry claim", a
     nowMs: Date.parse(nowIso),
     fetchImpl: async () => {
       due.updated_at = newerClaim;
-      throw new Error("older refund request timed out");
+      throw new Error("older Stripe lookup timed out");
     }
   });
   assert.equal(result.staleAttempt, true);
   assert.equal(result.reason, "refund_attempt_superseded");
-  assert.equal(due.initial_payment_status, "pending");
+  assert.equal(due.initial_payment_status, "succeeded");
   assert.equal(due.updated_at, newerClaim);
 });
 
@@ -1440,6 +1561,8 @@ test("a definitive failed refund is recorded and retried later with a fresh idem
     account_id: "42345678-1234-4234-8234-123456789abc",
     initial_payment_ref: "pi_initial_123456789",
     initial_payment_status: "succeeded",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250,
     failed_refund_attempts: 2,
     account_email: "host@example.com"
   };
@@ -1477,6 +1600,13 @@ test("a definitive failed refund is recorded and retried later with a fresh idem
   }, {
     nowMs,
     fetchImpl: async (url, options) => {
+      if (options.method === "GET") {
+        return new Response(JSON.stringify({
+          id: due.initial_payment_ref, customer: due.provider_customer_ref,
+          amount: 250, currency: "usd", status: "succeeded",
+          metadata: { broadcast_id: due.id, account_id: due.account_id, payment_stage: "initial" }
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       stripeRequest = { url: String(url), headers: options.headers, body: options.body };
       return new Response(JSON.stringify({
         id: "re_failed_123456789", payment_intent: due.initial_payment_ref,
@@ -1508,6 +1638,8 @@ test("unstarted livestream refund sends one progress email when Stripe is still 
     account_id: "acct_123456789",
     initial_payment_ref: "pi_initial_123456789",
     initial_payment_status: "pending",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250,
     account_email: "host@example.com"
   };
   const calls = [];
@@ -1531,10 +1663,19 @@ test("unstarted livestream refund sends one progress email when Stripe is still 
   };
   const result = await processUnstartedLivestreamRefunds({ DB, STRIPE_SECRET_KEY: "sk_test_123456789" }, {
     nowMs: Date.parse("2026-12-22T04:00:00.000Z"),
-    fetchImpl: async () => new Response(JSON.stringify({
-      id: "re_unstarted_pending_123", payment_intent: due.initial_payment_ref,
-      amount: 250, currency: "usd", status: "pending"
-    }))
+    fetchImpl: async (url, options) => {
+      if (options.method === "GET") {
+        return new Response(JSON.stringify({
+          id: due.initial_payment_ref, customer: due.provider_customer_ref,
+          amount: 250, currency: "usd", status: "succeeded",
+          metadata: { broadcast_id: due.id, account_id: due.account_id, payment_stage: "initial" }
+        }));
+      }
+      return new Response(JSON.stringify({
+        id: "re_unstarted_pending_123", payment_intent: due.initial_payment_ref,
+        amount: 250, currency: "usd", status: "pending"
+      }));
+    }
   });
   assert.deepEqual(result, { due: true, claimed: true, refunded: false, status: "pending" });
   const queued = calls.find(call => call.sql.includes("live_broadcast_email_outbox"));

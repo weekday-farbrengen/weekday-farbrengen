@@ -71,20 +71,27 @@ async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer })
           "UPDATE live_broadcasts SET initial_payment_status=" +
           "CASE WHEN initial_payment_status='refunded' THEN 'refunded' WHEN ?='succeeded' OR initial_payment_status<>'succeeded' THEN ? ELSE initial_payment_status END," +
           "initial_payment_method_ref=COALESCE(?,initial_payment_method_ref),updated_at=? " +
-          "WHERE id=? AND account_id=? AND initial_payment_ref=? AND provider_customer_ref=? AND initial_payment_status<>'refunded'"
-        ).bind(nextStatus, nextStatus, paymentMethod, nowIso, broadcastId, accountId, intent.id, intent.customer)
+          "WHERE id=? AND account_id=? AND initial_payment_ref=? AND provider_customer_ref=? AND initial_payment_status<>'refunded' " +
+          "AND NOT EXISTS (SELECT 1 FROM live_broadcast_payment_events newer WHERE newer.broadcast_id=? " +
+          "AND newer.provider='stripe' AND newer.payment_reference=? AND newer.provider_occurred_at>?)"
+        ).bind(nextStatus, nextStatus, paymentMethod, nowIso, broadcastId, accountId, intent.id, intent.customer,
+          broadcastId, intent.id, stripeEventTimestamp(event, nowIso))
       : env.DB.prepare(
           "UPDATE live_broadcasts SET final_payment_status=" +
           "CASE WHEN final_payment_status='refunded' THEN 'refunded' WHEN ?='succeeded' OR final_payment_status<>'succeeded' THEN ? ELSE final_payment_status END," +
           "final_payment_requires_action=CASE WHEN final_payment_status IN ('refunded','succeeded') OR ? IN ('succeeded','processing') THEN 0 ELSE 1 END," +
-          "updated_at=? WHERE id=? AND account_id=? AND final_payment_ref=? AND provider_customer_ref=? AND final_payment_status<>'refunded'"
-        ).bind(nextStatus, nextStatus, nextStatus, nowIso, broadcastId, accountId, intent.id, intent.customer)
+          "updated_at=? WHERE id=? AND account_id=? AND final_payment_ref=? AND provider_customer_ref=? AND final_payment_status<>'refunded' " +
+          "AND NOT EXISTS (SELECT 1 FROM live_broadcast_payment_events newer WHERE newer.broadcast_id=? " +
+          "AND newer.provider='stripe' AND newer.payment_reference=? AND newer.provider_occurred_at>?)"
+        ).bind(nextStatus, nextStatus, nextStatus, nowIso, broadcastId, accountId, intent.id, intent.customer,
+          broadcastId, intent.id, stripeEventTimestamp(event, nowIso))
   ];
-  await env.DB.batch(statements);
+  const saved = await env.DB.batch(statements);
+  const paymentStateApplied = Number(saved?.[1]?.meta?.changes || 0) === 1;
   // A different webhook can settle or refund the payment between our initial
-  // read and this batch. Read the committed state before sending an email so
-  // a late success/processing event cannot contradict a refund or settlement
-  // that won the race.
+  // read and this batch. The provider timestamp guard also prevents an older
+  // processing/failure event from overwriting a newer state. Read committed
+  // state before sending email, and only notify when this event applied.
   const current = await env.DB.prepare(
     "SELECT initial_payment_status,final_payment_status FROM live_broadcasts WHERE id=? AND account_id=?"
   ).bind(broadcastId, accountId).first();
@@ -92,7 +99,7 @@ async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer })
     ? current?.initial_payment_status
     : current?.final_payment_status;
   const shouldNotify = ["payment_intent.succeeded", "payment_intent.processing", "payment_intent.requires_action"].includes(event.type);
-  if (shouldNotify && persistedStatus === nextStatus && broadcast.email_normalized) {
+  if (paymentStateApplied && shouldNotify && persistedStatus === nextStatus && broadcast.email_normalized) {
     const amount = (expectedAmount / 100).toFixed(2);
     const processing = event.type === "payment_intent.processing";
     const requiresAction = event.type === "payment_intent.requires_action";

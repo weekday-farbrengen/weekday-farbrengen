@@ -156,6 +156,27 @@ test("Stripe webhook verifies signature and records a matching initial payment",
   assert.deepEqual(batches[0][1].args.slice(0, 3), ["succeeded", "succeeded", "pm_123456789"]);
 });
 
+test("an older PaymentIntent processing event cannot overwrite a newer failed payment state", async () => {
+  const { DB, batches, row, runs } = setupDb(
+    { initial_payment_status: "failed" },
+    ({ row }) => { row.initial_payment_status = "failed"; }
+  );
+  const payload = event({ status: "processing" });
+  payload.type = "payment_intent.processing";
+  payload.created = Math.floor(nowMs / 1000) - 120;
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).processed, true);
+  assert.match(batches[0][1].sql, /NOT EXISTS \(SELECT 1 FROM live_broadcast_payment_events newer/);
+  assert.match(batches[0][1].sql, /newer\.provider_occurred_at>\?/);
+  assert.equal(batches[0][1].args.at(-1),
+    new Date(payload.created * 1000).toISOString());
+  assert.equal(row.initial_payment_status, "failed");
+  assert.equal(runs.some(run => run.sql.includes("live_broadcast_email_outbox")), false);
+});
+
 test("Stripe webhook rejects forged signatures and stale events", async () => {
   const { DB, batches } = setupDb();
   const forged = await handleStripeWebhookRoute({

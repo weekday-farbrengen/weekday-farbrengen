@@ -4,7 +4,10 @@ import { endRealtimeKitMeeting, getRealtimeKitMeeting, deleteRealtimeKitParticip
 import { deleteMuxAsset } from "./providers/mux.js";
 import { importMuxRecordingToR2 } from "./recording-import.js";
 import { calculateLivestreamCharge } from "./billing.js";
-import { createFinalLivestreamPayment, refundLivestreamPayment } from "./providers/stripe.js";
+import {
+  createFinalLivestreamPayment, refundLivestreamPayment,
+  retrieveStripePaymentIntent, cancelLivestreamPaymentIntent
+} from "./providers/stripe.js";
 import { releaseLivestreamStorageReservation } from "./storage.js";
 
 async function disableMuxAndConfirm({ env, liveStreamId, fetchImpl }) {
@@ -504,7 +507,8 @@ export async function processUnstartedLivestreamRefunds(env, {
     }
   }
   const due = await env.DB.prepare(
-    "SELECT b.id,b.account_id,b.initial_payment_ref,a.email_normalized AS account_email," +
+    "SELECT b.id,b.account_id,b.initial_payment_ref,b.initial_payment_status,b.provider_customer_ref," +
+    "b.initial_payment_cents,a.email_normalized AS account_email," +
     "COALESCE((SELECT COUNT(*) FROM live_broadcast_payment_events e WHERE e.broadcast_id=b.id " +
     "AND e.event_type='refund.unstarted' AND e.status='failed'),0) AS failed_refund_attempts " +
     "FROM live_broadcasts b JOIN media_accounts a ON a.id=b.account_id " +
@@ -515,11 +519,102 @@ export async function processUnstartedLivestreamRefunds(env, {
   if (!due) return { due: false };
 
   const claimed = await env.DB.prepare(
-    "UPDATE live_broadcasts SET initial_payment_status='pending',updated_at=? " +
+    "UPDATE live_broadcasts SET updated_at=? " +
     "WHERE id=? AND account_id=? AND status IN ('failed','expired') AND started_at IS NULL " +
     "AND initial_payment_status IN ('succeeded','pending') AND provider_shutdown_status IN ('not_required','succeeded') AND updated_at<=? AND initial_payment_ref=?"
   ).bind(nowIso, due.id, due.account_id, retryBefore, due.initial_payment_ref).run();
   if (claimed?.meta?.changes !== 1) return { due: true, claimed: false };
+
+  const retryAt = new Date(nowMs + 5 * 60 * 1000).toISOString();
+  const updateUnstartedPaymentState = async (status, reason) => {
+    const updated = await env.DB.prepare(
+      "UPDATE live_broadcasts SET initial_payment_status=?,updated_at=? " +
+      "WHERE id=? AND account_id=? AND initial_payment_ref=? AND updated_at=? " +
+      "AND initial_payment_status IN ('succeeded','pending')"
+    ).bind(status, nowIso, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
+    return Number(updated?.meta?.changes || 0) === 1
+      ? { due: true, claimed: true, refunded: false, paymentState: status, reason }
+      : { due: true, claimed: true, refunded: false, staleAttempt: true, reason: "refund_attempt_superseded" };
+  };
+
+  let paymentIntent;
+  try {
+    paymentIntent = await retrieveStripePaymentIntent({
+      env, paymentIntentId: due.initial_payment_ref, fetchImpl
+    });
+  } catch (error) {
+    if (error?.status === 404) {
+      return updateUnstartedPaymentState("failed", "payment_intent_not_found");
+    }
+    const retry = await updateUnstartedPaymentState(due.initial_payment_status, "payment_intent_lookup_failed");
+    if (retry.staleAttempt) return retry;
+    logger?.error?.("Unstarted livestream payment state could not be confirmed.", {
+      broadcastId: due.id, errorCode: error?.code || "stripe_payment_lookup_failed"
+    });
+    return { due: true, claimed: true, refunded: false, reason: "payment_intent_lookup_failed", retryAt };
+  }
+
+  if (paymentIntent.customerId !== due.provider_customer_ref ||
+      paymentIntent.amountCents !== Number(due.initial_payment_cents) ||
+      paymentIntent.currency !== "usd" ||
+      paymentIntent.metadata?.broadcast_id !== due.id ||
+      paymentIntent.metadata?.account_id !== due.account_id ||
+      paymentIntent.metadata?.payment_stage !== "initial") {
+    const retry = await updateUnstartedPaymentState(due.initial_payment_status, "payment_intent_identity_mismatch");
+    if (retry.staleAttempt) return retry;
+    logger?.error?.("Unstarted livestream PaymentIntent did not match its broadcast.", { broadcastId: due.id });
+    return { due: true, claimed: true, refunded: false, reason: "payment_intent_identity_mismatch", retryAt };
+  }
+
+  if (paymentIntent.status !== "succeeded") {
+    if (paymentIntent.status === "processing") {
+      const retry = await updateUnstartedPaymentState("pending", "payment_intent_still_processing");
+      return retry.staleAttempt ? retry : { ...retry, retryAt };
+    }
+    if (paymentIntent.status !== "canceled") {
+      try {
+        const canceled = await cancelLivestreamPaymentIntent({
+          env,
+          paymentIntentId: due.initial_payment_ref,
+          idempotencyKey: "wf-live-unstarted-cancel-" + due.id + "-" + due.initial_payment_ref,
+          fetchImpl
+        });
+        if (canceled.status !== "canceled") {
+          await updateUnstartedPaymentState("pending", "payment_intent_cancellation_unconfirmed");
+          return { due: true, claimed: true, refunded: false, reason: "payment_intent_cancellation_unconfirmed", retryAt };
+        }
+      } catch (error) {
+        let latest = null;
+        try {
+          latest = await retrieveStripePaymentIntent({
+            env, paymentIntentId: due.initial_payment_ref, fetchImpl
+          });
+        } catch {}
+        if (latest?.status === "succeeded") {
+          paymentIntent = latest;
+        } else if (latest?.status === "canceled") {
+          return updateUnstartedPaymentState("failed", "payment_intent_not_charged");
+        } else {
+          await updateUnstartedPaymentState("pending", "payment_intent_cancellation_pending");
+          logger?.error?.("Unstarted livestream PaymentIntent cancellation will retry.", {
+            broadcastId: due.id, errorCode: error?.code || "stripe_payment_cancel_failed"
+          });
+          return { due: true, claimed: true, refunded: false, reason: "payment_intent_cancellation_pending", retryAt };
+        }
+      }
+      if (paymentIntent.status !== "succeeded") {
+        return updateUnstartedPaymentState("failed", "payment_intent_not_charged");
+      }
+    } else {
+      return updateUnstartedPaymentState("failed", "payment_intent_not_charged");
+    }
+  }
+
+  await env.DB.prepare(
+    "UPDATE live_broadcasts SET initial_payment_status='succeeded',updated_at=? " +
+    "WHERE id=? AND account_id=? AND initial_payment_ref=? AND updated_at=? " +
+    "AND initial_payment_status IN ('succeeded','pending')"
+  ).bind(nowIso, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
 
   try {
     const refund = await refundLivestreamPayment({
@@ -539,7 +634,7 @@ export async function processUnstartedLivestreamRefunds(env, {
     // Leave this null so the signed webhook can fill the authoritative timestamp;
     // the report falls back to updated_at if webhook delivery is delayed or missed.
     const refundSucceededAt = null;
-    if (!Number.isSafeInteger(refund.amountCents) || refund.amountCents < 1) {
+    if (refund.amountCents !== 250) {
       throw new Error("Stripe returned an invalid unstarted-broadcast refund amount.");
     }
     // A definitive provider failure is not an ambiguous timeout. Record it and
@@ -613,15 +708,15 @@ export async function processUnstartedLivestreamRefunds(env, {
   } catch (error) {
     const retryMarker = await env.DB.prepare(
       "UPDATE live_broadcasts SET initial_payment_status='succeeded',updated_at=? " +
-      "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status='pending' AND updated_at=?"
+      "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status IN ('succeeded','pending') AND updated_at=?"
     ).bind(nowIso, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
     if (retryMarker?.meta?.changes !== 1) {
       return { due: true, claimed: true, refunded: false, staleAttempt: true, reason: "refund_attempt_superseded" };
     }
-    logger?.error?.("Unstarted livestream refund will retry.", {
+    logger?.error?.("Unstarted livestream refund will retry after Stripe payment state was confirmed successful.", {
       broadcastId: due.id,
       errorCode: error?.code || "stripe_refund_failed"
     });
-    return { due: true, claimed: true, refunded: false, reason: "refund_request_failed" };
+    return { due: true, claimed: true, refunded: false, reason: "refund_request_failed", retryAt };
   }
 }
