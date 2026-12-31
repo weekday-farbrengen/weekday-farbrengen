@@ -250,3 +250,17 @@ PR [#164](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/164) is 
 - PR #189 fixed the recurring `unstarted_livestream_refunds` SQL ambiguity. The subsequent Production scheduled batch succeeded; no refund was triggered. Real refund lifecycle acceptance remains pending.
 - Livestream checkout/provider startup remain fail-closed because `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset. Do not enable it without real RealtimeKit-to-Mux interoperability evidence.
 - PR #201/#202 Production deployments fixed credential hashing compatibility and the user-account login query. The owner confirmed username/password sign-in works.
+
+## K. Current hosted-media and livestream gate reconciliation — December 30, 2026
+
+This section supersedes earlier conflicting status rows and setup notes in Sections F, G, and H. Historical entries remain for audit context; do not use their old gate values as current state.
+
+- **Production hosted uploads are enabled** by PR #191 / Production deployment #381 (MEDIA_UPLOADS_ENABLED=true) with the private Production MEDIA_BUCKET binding. This does not mean runtime acceptance is complete. Private upload, resume, cancel/cleanup, quota, checksum, account isolation, download/playback, and archive/pointer reconciliation still require evidence.
+- **Hosted-storage billing is separately disabled** in Production by HOSTED_STORAGE_BILLING_ENABLED=false (PR #203). New checkout and capacity upgrades are server-blocked unless explicitly enabled. Existing subscription status, portal, and cancellation paths remain available. Do not describe uploads as disabled merely because billing is disabled.
+- **Livestream checkout and provider startup remain fail-closed** because REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED is unset. Keep it unset until real RealtimeKit-to-Mux interoperability, shutdown, playback, and recording-import acceptance passes and the owner explicitly approves the gate.
+- **Stripe webhook transport is verified:** both Production webhook destinations returned 200 OK for signed destination pings on December 29. This is transport-only evidence, not checkout, invoice, refund, or subscription lifecycle acceptance.
+- **Host close warning is implemented:** PR #205 added a browser beforeunload warning while the host studio is ready/live. Browsers control the wording and may suppress it. It cannot guarantee capture continues after the page/browser/device closes.
+- **Current code-level audit:** livestream provider, lifecycle, scheduler, webhook, payment, private playback, and recording-import paths and their regression tests were reviewed. No additional confirmed defect was found in those paths. This does not replace external provider, R2, payment, or device acceptance.
+- **Hosted media & livestream progress remains approximately 65%.** Do not increase the estimate based on code review or deployments alone.
+
+The live acceptance rows in Section A remain Pending until their evidence is recorded. Continue Production-only implementation/configuration/testing until the entire project reaches 100%; do not use Staging. Do not send synthetic Live payment events, create live charges/refunds, or run destructive/irreversible tests.
