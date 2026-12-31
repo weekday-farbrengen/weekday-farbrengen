@@ -27,6 +27,15 @@ test("work claimed by another worker is recorded as skipped rather than failed",
   });
 });
 
+test("pending or processing child work cannot be reported as a successful scheduled batch", () => {
+  assert.equal(classifyScheduledOutcome("archive", {
+    outcomes: [{ status: "processing", reason: "verification is still pending" }]
+  }).status, "failed");
+  assert.equal(classifyScheduledOutcome("recording_imports", {
+    outcomes: [{ status: "pending", reason: "provider is still processing" }]
+  }).status, "failed");
+});
+
 test("a nonzero count is recorded as succeeded", () => {
   assert.deepEqual(classifyScheduledOutcome("archive", 3), {
     name: "archive", status: "succeeded"
