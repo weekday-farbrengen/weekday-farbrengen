@@ -88,6 +88,28 @@ test("media library lists only the signed-in account's ready items and reports i
   assert.deepEqual(listQuery.values, [account.id]);
 });
 
+test("media library returns a stable cursor when more than 100 recordings exist", async () => {
+  const items = Array.from({ length: 101 }, (_, index) => ({
+    id: String(index).padStart(8, "0") + "-1111-4111-8111-111111111111",
+    display_name: "Recording " + index,
+    content_type: "video/mp4",
+    size_bytes: 1,
+    visibility: "private",
+    created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString()
+  }));
+  const mock = makeEnv({ items });
+  const response = await request("/api/media/items", {}, mock.env);
+  const result = await response.json();
+  assert.equal(result.items.length, 100);
+  assert.ok(result.nextCursor);
+  const cursor = result.nextCursor;
+  const next = await request("/api/media/items?cursor=" + encodeURIComponent(cursor), {}, mock.env);
+  assert.equal(next.status, 200);
+  const query = mock.calls.sql.find(call => call.sql.includes("created_at<?"));
+  assert.ok(query);
+  assert.equal(query.values[0], account.id);
+});
+
 test("private media stream verifies account ownership before reading R2", async () => {
   const mock = makeEnv({ item: null });
   const response = await request("/api/media/items/" + mediaId + "/content", {}, mock.env);
