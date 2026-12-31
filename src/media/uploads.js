@@ -702,7 +702,7 @@ async function updateMediaItem({ request, env, json, action }) {
   if (visibility === "private") {
     await env.DB.prepare(
       "UPDATE youtube_publications SET status='cancelled',updated_at=?,last_error_code='source_made_private' " +
-      "WHERE media_item_id=? AND account_id=? AND status IN ('pending_review','approved')"
+      "WHERE media_item_id=? AND account_id=? AND status IN ('pending_review','approved','uploading')"
     ).bind(nowIso, id, account.id).run();
   }
   return json({
@@ -740,7 +740,7 @@ async function requestMediaItemDeletion({ request, env, json }) {
   if (Number(marked?.meta?.changes || 0) !== 1) return json({ error: "The recording changed before deletion could begin. Refresh and try again." }, 409);
   await env.DB.prepare(
     "UPDATE youtube_publications SET status='cancelled',updated_at=?,last_error_code='source_deleted' " +
-    "WHERE media_item_id=? AND account_id=? AND status IN ('pending_review','approved')"
+    "WHERE media_item_id=? AND account_id=? AND status IN ('pending_review','approved','uploading')"
   ).bind(nowIso, id, account.id).run();
   const deleted = await purgeDeletingMediaItems(env, { mediaItemId: id, nowIso });
   return json({
