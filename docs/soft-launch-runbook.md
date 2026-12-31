@@ -271,3 +271,25 @@ Use the owner-directed priority order and current project tracker as the source 
 Update the relevant checklist/status evidence in each category whenever work completes, regardless of which category is currently the active priority. Do not repeat a test when its existing evidence still applies to the current Production code/configuration; rerun only when a relevant change invalidates that evidence.
 
 **This policy changes the working environment, not the release gates:** Production-only execution does not mean Production features are automatically enabled or that unverified payment/media flows may be exercised against real customers.
+
+
+## M. Owner-directed manual Cloudflare troubleshooting — December 30, 2026
+
+The owner reports that the Cloudflare dashboard diagnostic/observability card does not work. **Never ask the owner to use that card again.** Do not link to it, repeat its workflow, or treat it as a prerequisite. When owner-side Cloudflare inspection is genuinely necessary, provide normal dashboard navigation and concise, sequential manual instructions. Ask for one screen/action at a time and explain exactly what to read or copy. Do not ask the owner to repeat an operation merely to make a dashboard widget work.
+
+### Manual Worker log inspection
+
+Use the Cloudflare dashboard's standard navigation, not the nonworking card:
+
+1. Open the Cloudflare dashboard and select the account that owns the Weekday Farbrengen Production Worker.
+2. Open **Workers & Pages** and select **weekday-farbrengen** (Production, not the Staging Worker).
+3. Open **Observability** and then **Logs** / **Live Logs** (the exact tab label can vary with the dashboard layout).
+4. If retained logs are available, set the time range to the time of the reported failure. Otherwise, use the live log stream only when a new, explicitly approved, non-destructive reproduction is appropriate.
+5. Narrow the view to the request path and method, for example POST /api/account/credentials, and inspect the Worker exception/error entry around the reported time.
+6. Share only the exception type, safe error message, source file/line if shown, and timestamp. Never share request bodies, passwords, password hashes/salts, cookies, authorization headers, session tokens, or other secrets/personal data.
+
+Do not ask the owner to repeat credential enrollment just to generate a log. Do not ask for the password or any card/widget output. If the dashboard does not expose retained logs, continue with code review and a reviewed diagnostic change; only then ask for a new manual step if it is essential.
+
+### Current credential-enrollment incident
+
+The account settings page sends POST /api/account/credentials; the Worker routes it to handlePasswordAuthRoute, which resolves the signed-in account and calls setCredentials. The Worker outer catch logs the underlying exception server-side but returns only the generic “Server error.” response. The existing password-auth test is primarily static and does not execute a real credential-enrollment request against a D1 test database. Therefore the exact runtime exception remains unconfirmed until safe evidence is available. Do not claim a root cause or ask the owner to resubmit credentials. Add focused enrollment-path tests and safe diagnostics before considering a Production fix; diagnostics must never include credentials, hashes, salts, cookies, or session tokens.
