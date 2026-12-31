@@ -774,6 +774,7 @@ export async function handleYouTubeRoute(context) {
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}$/i.test(url.pathname)) return reviewPublication(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}\/retry$/i.test(url.pathname)) return retryFailedPublication(context);
   if (/^\\/api\\/media\\/items\\/[0-9a-f-]{36}\\/youtube-publication\\/remove$/i.test(url.pathname) && request.method === "POST") return removeOwnerYouTubeCopy(context);
+  if (/^\\/api\\/media\\/items\\/[0-9a-f-]{36}\\/youtube-publication\\/remove$/i.test(url.pathname) && request.method === "POST") return removeOwnerYouTubeCopy(context);
   if (url.pathname.startsWith("/api/media/items/") && url.pathname.endsWith("/youtube-publication") && request.method === "GET") return getOwnerPublication(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/youtube-publication$/i.test(url.pathname) && request.method === "POST") {
     return requestPublication(context);
