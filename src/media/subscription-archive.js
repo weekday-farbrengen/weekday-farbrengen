@@ -746,9 +746,11 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
       "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded','blocked') " +
       "AND ((status='superseded' AND completed_at IS NULL) OR " +
       "(status NOT IN ('superseded','blocked') AND (cancellation_notice_at IS NULL OR grace_until<=?)) OR " +
-      "(status='blocked' AND EXISTS (SELECT 1 FROM media_storage_subscriptions newer " +
+      "(status='blocked' AND (last_error_code IN ('archive_copy_not_complete_by_day_90'," +
+      "'archive_verification_not_complete_by_day_90','active_uploads_still_pending_at_day_90') OR " +
+      "EXISTS (SELECT 1 FROM media_storage_subscriptions newer " +
       "WHERE newer.account_id=media_archive_jobs.account_id AND newer.id<>media_archive_jobs.subscription_id " +
-      "AND newer.status IN ('active','trialing')))) ORDER BY grace_until LIMIT 5"
+      "AND newer.status IN ('active','trialing'))))) ORDER BY grace_until LIMIT 5"
     ).bind(new Date(nowMs + 2 * 24 * 60 * 60 * 1000).toISOString()).all();
     jobs = result.results || [];
   } catch (error) {
@@ -790,6 +792,20 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     }
     if (replacement && ["checkout_pending","incomplete","cancel_pending"].includes(replacement.status)) {
       continue;
+    }
+    if (job.status === "blocked" && [
+      "archive_copy_not_complete_by_day_90",
+      "archive_verification_not_complete_by_day_90",
+      "active_uploads_still_pending_at_day_90"
+    ].includes(job.last_error_code)) {
+      const resumedStatus = job.last_error_code === "archive_verification_not_complete_by_day_90" ? "verifying" : "copying";
+      const resumed = await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status=?,last_error_code=NULL,updated_at=? WHERE id=? " +
+        "AND status='blocked' AND last_error_code=? AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+      ).bind(resumedStatus, nowIso, job.id, job.last_error_code, nowIso).run();
+      if (Number(resumed?.meta?.changes || 0) !== 1) continue;
+      job.status = resumedStatus;
+      job.last_error_code = null;
     }
     // Serialize normal archive copy/verification work against overlapping
     // cron invocations and resubscription cleanup. The same expiring lease is
