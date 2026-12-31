@@ -8,7 +8,7 @@ import {handleAdminCostRoute} from './admin-costs.js';
 import {handleHostedStorageSubscriptionRoute} from './media/subscription-routes.js';
 import {handleHostedStorageStripeWebhookRoute} from './media/subscription-webhook.js';
 import {processHostedStorageArchiveJobs} from './media/subscription-archive.js';
-import {handleMediaUploadRoute,purgeExpiredUploadReservations} from './media/uploads.js';
+import {handleMediaUploadRoute,purgeExpiredUploadReservations,purgeDeletingMediaItems} from './media/uploads.js';
 import {handleContentRoute} from './content.js';
 import {handleMediaStorageRequestRoute,handleMediaStorageAdminRoute} from './media/storage-requests.js';
 import {handleLivestreamRoute} from './livestream/routes.js';
@@ -416,7 +416,8 @@ export default {async scheduled(event,env,ctx){
   ['unstarted_livestream_refunds',()=>processUnstartedLivestreamRefunds(env,{notifyCustomer:sendEmail})],
   ['livestream_email_outbox',()=>processLivestreamEmailOutbox(env,{sendEmail})],
   ['youtube_publications',()=>processYouTubePublications(env)],
-  ['hosted_storage_archives',()=>processHostedStorageArchiveJobs(env,{notifyAdmin,sendEmail})]
+  ['hosted_storage_archives',()=>processHostedStorageArchiveJobs(env,{notifyAdmin,sendEmail})],
+  ['owner_media_deletion_cleanup',()=>purgeDeletingMediaItems(env)]
  ];
  if(cron==="17 4 * * *"){
   jobs.push(['expired_record_cleanup',()=>purgeExpiredRecords(env)]);
