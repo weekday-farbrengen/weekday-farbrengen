@@ -184,7 +184,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       if (!existing || existing.stripe_subscription_id !== subscriptionId) return { retry: true, reason: "checkout_record_not_found" };
       maySupersedeArchive = existing.status !== "canceled";
     }
-    if (typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
+    if (maySupersedeArchive && typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
       await env.DB.prepare(
         "UPDATE media_storage_billing_consents SET checkout_session_id=?,revoked_at=NULL " +
         "WHERE id=? AND account_id=? AND stripe_customer_id=?"
