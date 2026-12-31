@@ -1061,7 +1061,7 @@ test("unstarted failed broadcast refunds only after Stripe confirms the original
     id: "12345678-1234-4234-8234-123456789abc",
     account_id: "acct_123456789",
     initial_payment_ref: "pi_initial_123456789",
-    initial_payment_status: "pending",
+    initial_payment_status: "failed",
     provider_customer_ref: "cus_123456789",
     initial_payment_cents: 250
   };
@@ -1107,8 +1107,8 @@ test("unstarted failed broadcast refunds only after Stripe confirms the original
     }
   });
   assert.deepEqual(result, { due: true, claimed: true, refunded: true, status: "refunded" });
-  assert.ok(calls.some(call => call.method === "first" && call.sql.includes("initial_payment_status IN ('succeeded','pending')")));
-  assert.ok(calls.some(call => call.method === "run" && call.sql.includes("SET updated_at=?") && call.sql.includes("initial_payment_status IN ('succeeded','pending')")));
+  assert.ok(calls.some(call => call.method === "first" && call.sql.includes("initial_payment_status IN ('succeeded','pending','failed')")));
+  assert.ok(calls.some(call => call.method === "run" && call.sql.includes("SET updated_at=?") && call.sql.includes("initial_payment_status IN ('succeeded','pending','failed')")));
   assert.ok(calls.some(call => call.sql.includes("initial_payment_status=CASE")));
   const refundLedger = calls.find(call => call.sql.includes("INSERT INTO live_broadcast_refunds"));
   assert.ok(refundLedger, "the provider-confirmed refund is written to the financial refund ledger");
@@ -1243,7 +1243,7 @@ test("an ambiguous unstarted-refund timeout retries with the same Stripe idempot
             },
             async run() {
               calls.push({ sql, args, method: "run" });
-              if (sql.includes("SET updated_at=?") && sql.includes("initial_payment_status IN ('succeeded','pending')")) {
+              if (sql.includes("SET updated_at=?") && sql.includes("initial_payment_status IN ('succeeded','pending','failed')")) {
                 if (broadcast.updated_at > args[3] || broadcast.initial_payment_status === "refunded") {
                   return { meta: { changes: 0 } };
                 }
@@ -1519,7 +1519,7 @@ test("an older unstarted-refund failure cannot overwrite a newer retry claim", a
             async first() { calls.push({ sql, args, method: "first" }); return due; },
             async run() {
               calls.push({ sql, args, method: "run" });
-              if (sql.includes("SET updated_at=?") && sql.includes("initial_payment_status IN ('succeeded','pending')")) {
+              if (sql.includes("SET updated_at=?") && sql.includes("initial_payment_status IN ('succeeded','pending','failed')")) {
                 if (due.updated_at > args[3]) return { meta: { changes: 0 } };
                 due.updated_at = args[0];
                 return { meta: { changes: 1 } };

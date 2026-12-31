@@ -6,9 +6,10 @@ const source = await readFile(new URL("../public/livestream-host.js", import.met
 const directorySource = await readFile(new URL("../public/all-farbrengens.js", import.meta.url), "utf8");
 const studioSource = await readFile(new URL("../public/livestream-studio.js", import.meta.url), "utf8");
 
-test("final-payment bank authentication can run without a mounted Payment Element", () => {
-  assert.ok(source.includes('(!stripeElements&&!(currentPaymentStage==="final_balance"&&!currentPaymentNeedsCard))'));
+test("initial and final bank authentication can run without a mounted Payment Element", () => {
+  assert.ok(source.includes('(!stripeElements&&currentPaymentNeedsCard)'));
   assert.ok(source.includes('?await stripeClient.handleNextAction({clientSecret:currentPaymentClientSecret})'));
+  assert.ok(source.includes('item.initialPaymentRequiresAction'));
 });
 
 test("already-processing and already-succeeded final payments wait for webhook confirmation without another charge", () => {

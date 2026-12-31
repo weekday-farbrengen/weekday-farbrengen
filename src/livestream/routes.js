@@ -173,12 +173,77 @@ function publicDraft(row, env) {
     expiresAt: row.draft_expires_at,
     scheduledStartAt: row.scheduled_start_at || null,
     initialPaymentStatus: row.initial_payment_status || "not_started",
+    initialPaymentRequiresAction: row.initial_payment_requires_action === 1,
     finalPaymentStatus: row.final_payment_status || "not_started",
     finalPaymentCents: Number(row.final_payment_cents || 0),
     finalPaymentRequiresAction: row.final_payment_requires_action === 1,
     paymentAvailable: availability.available,
     paymentBlockedBy: availability.blockedBy
   };
+}
+
+async function reconcilePendingPaymentIntents({ env, broadcast, accountId, nowIso, nowMs, fetchImpl }) {
+  const lastReconciledAt = Date.parse(broadcast.last_payment_reconciled_at || "");
+  if (Number.isFinite(lastReconciledAt) && nowMs - lastReconciledAt < 15000) return broadcast;
+  const cutoff = new Date(nowMs - 15000).toISOString();
+  const claimed = await env.DB.prepare(
+    "UPDATE live_broadcasts SET last_payment_reconciled_at=? WHERE id=? AND account_id=? " +
+    "AND (last_payment_reconciled_at IS NULL OR last_payment_reconciled_at<=?)"
+  ).bind(nowIso, broadcast.id, accountId, cutoff).run();
+  if (Number(claimed?.meta?.changes || 0) !== 1) return broadcast;
+
+  const stages = [
+    {
+      stage: "initial", reference: broadcast.initial_payment_ref,
+      status: broadcast.initial_payment_status, amount: Number(broadcast.initial_payment_cents),
+      statusColumn: "initial_payment_status", actionColumn: "initial_payment_requires_action"
+    },
+    {
+      stage: "final_balance", reference: broadcast.final_payment_ref,
+      status: broadcast.final_payment_status, amount: Number(broadcast.final_payment_cents || 0),
+      statusColumn: "final_payment_status", actionColumn: "final_payment_requires_action"
+    }
+  ];
+  for (const item of stages) {
+    if ((item.status !== "pending" && !(item.stage === "initial" && item.status === "failed")) || !item.reference) continue;
+    try {
+      const intent = await retrieveStripePaymentIntent({ env, paymentIntentId: item.reference, fetchImpl });
+      if (intent.customerId !== broadcast.provider_customer_ref ||
+          intent.amountCents !== item.amount || intent.currency !== "usd" ||
+          intent.metadata?.broadcast_id !== broadcast.id ||
+          intent.metadata?.account_id !== accountId ||
+          intent.metadata?.payment_stage !== item.stage) {
+        console.error("Livestream payment reconciliation found a PaymentIntent identity mismatch", broadcast.id, item.stage);
+        continue;
+      }
+      let nextStatus = "pending", requiresAction = 0;
+      if (intent.status === "succeeded") nextStatus = "succeeded";
+      else if (intent.status === "processing") nextStatus = "pending";
+      else if (intent.status === "requires_action") {
+        nextStatus = "pending";
+        requiresAction = 1;
+      } else if (["requires_payment_method", "requires_confirmation", "canceled"].includes(intent.status)) {
+        nextStatus = "failed";
+        requiresAction = item.stage === "final_balance" ? 1 : 0;
+      } else {
+        continue;
+      }
+      await env.DB.prepare(
+        "UPDATE live_broadcasts SET " + item.statusColumn + "=?," + item.actionColumn + "=?,updated_at=? " +
+        "WHERE id=? AND account_id=? AND " +
+        (item.stage === "initial" ? "initial_payment_ref=?" : "final_payment_ref=?") +
+        " AND " + item.statusColumn + (item.stage === "initial" ? " IN ('pending','failed')" : "='pending'")
+      ).bind(nextStatus, requiresAction, nowIso, broadcast.id, accountId, item.reference).run();
+    } catch (error) {
+      console.warn("Livestream PaymentIntent reconciliation will retry", broadcast.id, item.stage,
+        String(error?.message || "provider lookup failed").slice(0, 120));
+    }
+  }
+  return await env.DB.prepare(
+    "SELECT id,status,provider_customer_ref,initial_payment_ref,final_payment_ref,initial_payment_cents,final_payment_cents," +
+    "maximum_charge_cents,initial_payment_status,initial_payment_requires_action,final_payment_status,final_payment_requires_action,last_payment_reconciled_at " +
+    "FROM live_broadcasts WHERE id=? AND account_id=?"
+  ).bind(broadcast.id, accountId).first() || broadcast;
 }
 
 /** Authenticated livestream setup and draft endpoints. */
@@ -683,14 +748,20 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
 
   if (isGetPaymentStatus) {
     if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
-    const payment = await env.DB.prepare(
-      "SELECT id,status,initial_payment_status,final_payment_status,final_payment_requires_action,initial_payment_cents,maximum_charge_cents " +
+    let payment = await env.DB.prepare(
+      "SELECT id,status,provider_customer_ref,initial_payment_ref,final_payment_ref,initial_payment_cents,final_payment_cents," +
+      "maximum_charge_cents,initial_payment_status,initial_payment_requires_action,final_payment_status,final_payment_requires_action,last_payment_reconciled_at " +
       "FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(paymentStatusMatch[1], account.id).first();
     if (!payment) return json({ error: "Livestream draft not found." }, 404);
+    if ((["pending", "failed"].includes(payment.initial_payment_status) && payment.initial_payment_ref) ||
+        (payment.final_payment_status === "pending" && payment.final_payment_ref)) {
+      payment = await reconcilePendingPaymentIntents({ env, broadcast: payment, accountId: account.id, nowIso, nowMs, fetchImpl });
+    }
     return json({
       id: payment.id, status: payment.status,
       initialPaymentStatus: payment.initial_payment_status,
+      initialPaymentRequiresAction: payment.initial_payment_requires_action === 1,
       finalPaymentStatus: payment.final_payment_status,
       finalPaymentRequiresAction: payment.final_payment_requires_action === 1,
       initialPaymentCents: Number(payment.initial_payment_cents),
@@ -807,6 +878,9 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     if (broadcast.initial_payment_status === "succeeded") {
       return json({ error: "The initial payment has already succeeded for this draft." }, 409);
     }
+    if (broadcast.initial_payment_status === "refunded") {
+      return json({ error: "The initial payment was refunded. Create a new livestream draft to pay again." }, 409);
+    }
     let customerId = broadcast.provider_customer_ref;
     try {
       const savedCustomer = await env.DB.prepare(
@@ -838,18 +912,75 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       if (customerSaved?.meta?.changes !== 1) {
         return json({ error: "The draft changed before its payment customer could be saved. Refresh your drafts." }, 409);
       }
-      const payment = await createInitialLivestreamPayment({
-        env, customerId, broadcastId: broadcast.id, accountId: account.id,
-        idempotencyKey: "wf-live-initial-" + broadcast.id, fetchImpl
-      });
+      let payment = null;
+      let reusedExistingPayment = false;
+      let replacementForReference = broadcast.initial_payment_ref || null;
+      if (broadcast.initial_payment_ref) {
+        try {
+          const existingPayment = await retrieveStripePaymentIntent({
+            env, paymentIntentId: broadcast.initial_payment_ref, fetchImpl
+          });
+          if (existingPayment.customerId !== customerId || existingPayment.amountCents !== Number(broadcast.initial_payment_cents) ||
+              existingPayment.currency !== "usd" || existingPayment.metadata?.broadcast_id !== broadcast.id ||
+              existingPayment.metadata?.account_id !== account.id || existingPayment.metadata?.payment_stage !== "initial") {
+            return json({ error: "The saved initial payment could not be verified against this livestream." }, 409);
+          }
+          if (existingPayment.status === "succeeded") {
+            await env.DB.prepare(
+              "UPDATE live_broadcasts SET initial_payment_status='succeeded',initial_payment_requires_action=0,updated_at=? " +
+              "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status<>'refunded'"
+            ).bind(nowIso, broadcast.id, account.id, broadcast.initial_payment_ref).run();
+            return json({ error: "The initial payment has already succeeded for this draft." }, 409);
+          }
+          if (existingPayment.status === "processing") {
+            await env.DB.prepare(
+              "UPDATE live_broadcasts SET initial_payment_status='pending',initial_payment_requires_action=0,updated_at=? " +
+              "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status<>'refunded'"
+            ).bind(nowIso, broadcast.id, account.id, broadcast.initial_payment_ref).run();
+            return json({ error: "Stripe is still processing the initial payment. Do not submit another payment; refresh the draft shortly." }, 409);
+          }
+          if (["requires_action", "requires_payment_method", "requires_confirmation"].includes(existingPayment.status)) {
+            payment = existingPayment;
+            reusedExistingPayment = true;
+          } else if (existingPayment.status !== "canceled") {
+            return json({ error: "Stripe returned an unexpected initial payment state. Refresh the draft or contact support." }, 409);
+          }
+        } catch (error) {
+          if (error?.status !== 404) {
+            return json({ error: "The existing initial payment could not be checked safely. Please retry shortly; no second payment was created." }, 503);
+          }
+        }
+      }
+      if (!payment) {
+        payment = await createInitialLivestreamPayment({
+          env, customerId, broadcastId: broadcast.id, accountId: account.id,
+          idempotencyKey: replacementForReference
+            ? "wf-live-initial-retry-" + broadcast.id + "-" + replacementForReference
+            : "wf-live-initial-" + broadcast.id,
+          fetchImpl
+        });
+      }
+      const nextPaymentStatus = payment.status === "requires_action" ? "pending" :
+        reusedExistingPayment && ["requires_payment_method", "requires_confirmation"].includes(payment.status) ? "failed" : "pending";
+      const requiresAction = payment.status === "requires_action" ? 1 : 0;
+      if (!payment.clientSecret || payment.amountCents !== Number(broadcast.initial_payment_cents)) {
+        return json({ error: "Stripe did not return a usable initial payment session." }, 503);
+      }
       const updated = await env.DB.prepare(
         "UPDATE live_broadcasts SET status='awaiting_payment',payment_provider='stripe'," +
-        "provider_customer_ref=?,initial_payment_ref=?,initial_payment_status='pending',updated_at=? " +
+        "provider_customer_ref=?,initial_payment_ref=?,initial_payment_status=?,initial_payment_requires_action=?,updated_at=? " +
         "WHERE id=? AND account_id=? AND status IN ('draft','awaiting_payment') " +
-        "AND initial_payment_status<>'succeeded'"
-      ).bind(customerId, payment.paymentIntentId, nowIso, broadcast.id, account.id).run();
+        "AND initial_payment_ref IS ? AND initial_payment_status NOT IN ('succeeded','refunded')"
+      ).bind(customerId, payment.paymentIntentId, nextPaymentStatus, requiresAction, nowIso,
+        broadcast.id, account.id, replacementForReference).run();
       if (updated?.meta?.changes !== 1) {
-        return json({ error: "The draft changed while payment was being prepared. Refresh your drafts." }, 409);
+        const current = await env.DB.prepare(
+          "SELECT initial_payment_ref,initial_payment_status FROM live_broadcasts WHERE id=? AND account_id=?"
+        ).bind(broadcast.id, account.id).first();
+        if (current?.initial_payment_ref !== payment.paymentIntentId ||
+            !["pending", "failed"].includes(current.initial_payment_status)) {
+          return json({ error: "The draft changed while payment was being prepared. Refresh your drafts." }, 409);
+        }
       }
       return json({
         ok: true, broadcastId: broadcast.id, paymentIntentId: payment.paymentIntentId,
@@ -1080,7 +1211,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     ).bind(nowIso, account.id, nowIso).run();
     const { results = [] } = await env.DB.prepare(
       "SELECT id,visibility,circle_id,recording_choice,status,max_duration_ms,maximum_charge_cents," +
-      "created_at,draft_expires_at,scheduled_start_at,initial_payment_status,final_payment_status,final_payment_cents,final_payment_requires_action FROM live_broadcasts WHERE account_id=? AND status IN ('draft','awaiting_payment','expired','cancelled','ready','live','ending','ended','failed') " +
+      "created_at,draft_expires_at,scheduled_start_at,initial_payment_status,initial_payment_requires_action,final_payment_status,final_payment_cents,final_payment_requires_action FROM live_broadcasts WHERE account_id=? AND status IN ('draft','awaiting_payment','expired','cancelled','ready','live','ending','ended','failed') " +
       "ORDER BY created_at DESC LIMIT 50"
     ).bind(account.id).all();
     return json({ broadcasts: results.map(row => publicDraft(row, env)) });

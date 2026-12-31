@@ -51,7 +51,7 @@ async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer })
   }
 
   if (event.type === "payment_intent.succeeded" && intent.status === "succeeded") nextStatus = "succeeded";
-  else if (event.type === "payment_intent.requires_action" && stage === "final_balance") nextStatus = "pending";
+  else if (event.type === "payment_intent.requires_action") nextStatus = "pending";
   else if (event.type === "payment_intent.processing" && intent.status === "processing") nextStatus = "pending";
   else if (event.type === "payment_intent.payment_failed" || event.type === "payment_intent.canceled") nextStatus = "failed";
   else return { ignored: true };
@@ -70,11 +70,15 @@ async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer })
       ? env.DB.prepare(
           "UPDATE live_broadcasts SET initial_payment_status=" +
           "CASE WHEN initial_payment_status='refunded' THEN 'refunded' WHEN ?='succeeded' OR initial_payment_status<>'succeeded' THEN ? ELSE initial_payment_status END," +
+          "initial_payment_requires_action=CASE WHEN ?=1 THEN 1 WHEN ?=1 THEN 0 ELSE initial_payment_requires_action END," +
           "initial_payment_method_ref=COALESCE(?,initial_payment_method_ref),updated_at=? " +
           "WHERE id=? AND account_id=? AND initial_payment_ref=? AND provider_customer_ref=? AND initial_payment_status<>'refunded' " +
           "AND NOT EXISTS (SELECT 1 FROM live_broadcast_payment_events newer WHERE newer.broadcast_id=? " +
           "AND newer.provider='stripe' AND newer.payment_reference=? AND newer.provider_occurred_at>?)"
-        ).bind(nextStatus, nextStatus, paymentMethod, nowIso, broadcastId, accountId, intent.id, intent.customer,
+        ).bind(nextStatus, nextStatus,
+          event.type === "payment_intent.requires_action" ? 1 : 0,
+          ["payment_intent.succeeded", "payment_intent.processing", "payment_intent.payment_failed", "payment_intent.canceled"].includes(event.type) ? 1 : 0,
+          paymentMethod, nowIso, broadcastId, accountId, intent.id, intent.customer,
           broadcastId, intent.id, stripeEventTimestamp(event, nowIso))
       : env.DB.prepare(
           "UPDATE live_broadcasts SET final_payment_status=" +
@@ -113,7 +117,9 @@ async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer })
     const message = processing
       ? "Stripe is still processing your livestream payment of $" + amount + ". Do not submit another payment. Your account will update automatically when Stripe confirms the result; if it does not update, return to your livestream host page and refresh the payment status."
       : requiresAction
-        ? "Your final livestream balance of $" + amount + " needs a bank verification step. Please sign in to your Weekday Farbrengen account and open the livestream host page to complete the payment. Do not submit another payment; Stripe has already created the payment request. Your stream has ended and will not restart."
+        ? (stage === "initial"
+          ? "Your initial $2.50 livestream payment needs a bank verification step. Please sign in to your Weekday Farbrengen account and open the livestream host page to complete the payment. Do not submit another payment; Stripe has already created the payment request."
+          : "Your final livestream balance of $" + amount + " needs a bank verification step. Please sign in to your Weekday Farbrengen account and open the livestream host page to complete the payment. Do not submit another payment; Stripe has already created the payment request. Your stream has ended and will not restart.")
         : stage === "initial"
           ? "Your initial payment of $" + amount + " was successful and is credited toward your livestream total. You can return to your livestream host page to continue."
           : "Your final duration payment of $" + amount + " was successful. Your livestream balance is now settled. Thank you.";

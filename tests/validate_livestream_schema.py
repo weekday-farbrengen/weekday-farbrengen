@@ -33,6 +33,7 @@ db.executescript((root / "migrations/0042_hosted_storage_financial_receipts.sql"
 db.executescript((root / "migrations/0043_livestream_provider_financial_timestamps.sql").read_text())
 db.executescript((root / "migrations/0044_admin_refund_review_records.sql").read_text())
 db.executescript((root / "migrations/0045_media_account_issues.sql").read_text())
+db.executescript((root / "migrations/0051_livestream_payment_reconciliation.sql").read_text())
 
 now = "2026-12-21T12:00:00.000Z"
 for account_id, email in (("acct-a", "a@example.com"), ("acct-b", "b@example.com")):
@@ -82,14 +83,15 @@ assert db.execute(
     "SELECT account_id,recording_media_item_id FROM live_broadcasts WHERE id='broadcast-a'"
 ).fetchone() == ("acct-a", "item-a")
 broadcast_columns = {row[1]: row for row in db.execute("PRAGMA table_info(live_broadcasts)")}
-assert {"recording_import_status", "recording_import_attempts", "recording_import_lease_until", "recording_import_error_code", "initial_payment_status", "initial_payment_method_ref", "final_payment_status", "final_payment_attempted_at", "final_payment_cents", "final_payment_requires_action", "provider_provisioning_lease_until", "provider_provisioning_attempts", "provider_shutdown_status", "mux_shutdown_status", "realtimekit_shutdown_status", "realtimekit_host_revocation_status", "mux_last_connected_at", "mux_disconnected_at"} <= set(broadcast_columns)
+assert {"recording_import_status", "recording_import_attempts", "recording_import_lease_until", "recording_import_error_code", "initial_payment_status", "initial_payment_method_ref", "final_payment_status", "final_payment_attempted_at", "final_payment_cents", "final_payment_requires_action", "provider_provisioning_lease_until", "provider_provisioning_attempts", "provider_shutdown_status", "mux_shutdown_status", "realtimekit_shutdown_status", "realtimekit_host_revocation_status", "mux_last_connected_at", "mux_disconnected_at", "initial_payment_requires_action", "last_payment_reconciled_at"} <= set(broadcast_columns)
 assert broadcast_columns["provider_shutdown_status"][4] == "'not_required'"
 assert db.execute(
     "SELECT recording_import_status,recording_import_attempts FROM live_broadcasts WHERE id='broadcast-a'"
 ).fetchone() == ("not_required", 0)
 assert db.execute(
-    "SELECT realtimekit_host_revocation_status FROM live_broadcasts WHERE id='broadcast-a'"
-).fetchone() == ("not_required",)
+    "SELECT realtimekit_host_revocation_status,initial_payment_requires_action,last_payment_reconciled_at " +
+    "FROM live_broadcasts WHERE id='broadcast-a'"
+).fetchone() == ("not_required", 0, None)
 
 # Livestream storage reservations are account-bound and reconciled on completion.
 db.execute(

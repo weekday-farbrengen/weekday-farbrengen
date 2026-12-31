@@ -87,6 +87,11 @@ function renderDrafts(items){
   }else if(["failed","expired"].includes(item.status)&&["succeeded","pending"].includes(item.initialPaymentStatus)){
    const refundNote=document.createElement("div");refundNote.className="hint";refundNote.textContent=item.initialPaymentStatus==="pending"?"Your $2.50 refund is processing. Do not pay again; this page will update when Stripe confirms the refund.":"A $2.50 refund is being arranged because the broadcast did not start. The site will update this status when Stripe confirms it; if the refund request needs retrying, it will be retried automatically.";
    row.append(refundNote);
+  }else if(item.initialPaymentStatus==="pending"&&item.initialPaymentRequiresAction){
+   const paymentNote=document.createElement("div");paymentNote.className="hint";paymentNote.textContent="Your initial payment needs an additional bank verification step. Continue the existing payment below; do not start another charge.";
+   const verify=document.createElement("button");verify.type="button";verify.textContent="Complete initial payment verification";
+   verify.addEventListener("click",()=>beginPayment(item.id,verify));
+   row.append(paymentNote,verify);
   }else if(item.initialPaymentStatus==="pending"){
    const paymentNote=document.createElement("div");paymentNote.className="hint";paymentNote.textContent="Your initial payment is processing. Do not submit another payment; the site will update this status when Stripe confirms it.";
    row.append(paymentNote);
@@ -154,7 +159,24 @@ function renderDrafts(items){
 async function loadDrafts(){
  const response=await fetch("/api/livestream/mine",{credentials:"same-origin"});
  if(!response.ok)throw new Error("Could not load your livestream drafts.");
- const data=await response.json();renderDrafts(data.broadcasts||[]);
+ const data=await response.json();
+ const broadcasts=data.broadcasts||[];
+ await Promise.all(broadcasts.filter(item=>
+  ["pending","failed"].includes(item.initialPaymentStatus)||item.finalPaymentStatus==="pending"
+ ).map(async item=>{
+  try{
+   const statusResponse=await fetch("/api/livestream/broadcasts/"+encodeURIComponent(item.id)+"/payment-status",{
+    credentials:"same-origin",cache:"no-store"
+   });
+   if(!statusResponse.ok)return;
+   const status=await statusResponse.json();
+   item.initialPaymentStatus=status.initialPaymentStatus||item.initialPaymentStatus;
+   item.initialPaymentRequiresAction=!!status.initialPaymentRequiresAction;
+   item.finalPaymentStatus=status.finalPaymentStatus||item.finalPaymentStatus;
+   item.finalPaymentRequiresAction=!!status.finalPaymentRequiresAction;
+  }catch{}
+ }));
+ renderDrafts(broadcasts);
 }
 
 async function beginPayment(broadcastId,button){
@@ -168,13 +190,16 @@ async function beginPayment(broadcastId,button){
   const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not prepare payment.");
   if(typeof window.Stripe!=="function")throw new Error("Secure card checkout did not load. Refresh the page and try again.");
   stripeClient=window.Stripe(data.publishableKey);
-  stripeElements=stripeClient.elements({clientSecret:data.clientSecret});
-  const paymentElement=stripeElements.create("payment");
-  paymentElement.mount("#payment-element");
+  currentPaymentClientSecret=data.clientSecret;
+  currentPaymentNeedsCard=data.status!=="requires_action";
+  stripeElements=currentPaymentNeedsCard?stripeClient.elements({clientSecret:data.clientSecret}):null;
+  if(stripeElements)stripeElements.create("payment").mount("#payment-element");
   currentPaymentBroadcastId=broadcastId;currentPaymentStage="initial";
   $("payment-heading").textContent="Initial $2.50 payment";
-  $("payment-intro").textContent="Your card details are entered directly into Stripe’s secure payment element. The $2.50 payment is credited toward your final duration-based total.";
-  payButton.textContent="Pay $2.50";
+  $("payment-intro").textContent=currentPaymentNeedsCard
+   ?"Your card details are entered directly into Stripe’s secure payment element. The $2.50 payment is credited toward your final duration-based total."
+   :"Your bank requires an additional security check for the existing $2.50 payment. Complete that verification; do not submit another charge.";
+  payButton.textContent=currentPaymentNeedsCard?"Pay $2.50":"Complete secure verification";
   payButton.disabled=false;form.classList.remove("hidden");
   message.classList.add("hidden");
   panel.scrollIntoView({behavior:"smooth",block:"start"});
@@ -186,11 +211,11 @@ async function beginPayment(broadcastId,button){
 $("stripe-payment-form").addEventListener("submit",async event=>{
  event.preventDefault();
  const button=$("pay-button"),message=$("payment-message");
- if(!stripeClient||(!stripeElements&&!(currentPaymentStage==="final_balance"&&!currentPaymentNeedsCard))||!currentPaymentBroadcastId)return;
+ if(!stripeClient||(!stripeElements&&currentPaymentNeedsCard)||!currentPaymentBroadcastId)return;
  button.disabled=true;message.classList.remove("hidden","error","success");message.textContent="Confirming your card payment securely…";
  try{
   const returnUrl=location.origin+"/livestream-host.html?payment_broadcast="+encodeURIComponent(currentPaymentBroadcastId)+"&payment_stage="+encodeURIComponent(currentPaymentStage);
-  const result=currentPaymentStage==="final_balance"&&!currentPaymentNeedsCard
+  const result=!currentPaymentNeedsCard
    ?await stripeClient.handleNextAction({clientSecret:currentPaymentClientSecret})
    :await stripeClient.confirmPayment({elements:stripeElements,confirmParams:{return_url:returnUrl},redirect:"if_required"});
   if(result.error)throw new Error(result.error.message||"The card payment could not be completed.");

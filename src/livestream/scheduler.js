@@ -513,7 +513,7 @@ export async function processUnstartedLivestreamRefunds(env, {
     "AND e.event_type='refund.unstarted' AND e.status='failed'),0) AS failed_refund_attempts " +
     "FROM live_broadcasts b JOIN media_accounts a ON a.id=b.account_id " +
     "WHERE b.status IN ('failed','expired') AND b.started_at IS NULL " +
-    "AND initial_payment_status IN ('succeeded','pending') AND initial_payment_ref IS NOT NULL AND provider_shutdown_status IN ('not_required','succeeded') " +
+    "AND initial_payment_status IN ('succeeded','pending','failed') AND initial_payment_ref IS NOT NULL AND provider_shutdown_status IN ('not_required','succeeded') " +
     "AND b.updated_at<=? ORDER BY b.updated_at ASC LIMIT 1"
   ).bind(retryBefore).first();
   if (!due) return { due: false };
@@ -521,7 +521,7 @@ export async function processUnstartedLivestreamRefunds(env, {
   const claimed = await env.DB.prepare(
     "UPDATE live_broadcasts SET updated_at=? " +
     "WHERE id=? AND account_id=? AND status IN ('failed','expired') AND started_at IS NULL " +
-    "AND initial_payment_status IN ('succeeded','pending') AND provider_shutdown_status IN ('not_required','succeeded') AND updated_at<=? AND initial_payment_ref=?"
+    "AND initial_payment_status IN ('succeeded','pending','failed') AND provider_shutdown_status IN ('not_required','succeeded') AND updated_at<=? AND initial_payment_ref=?"
   ).bind(nowIso, due.id, due.account_id, retryBefore, due.initial_payment_ref).run();
   if (claimed?.meta?.changes !== 1) return { due: true, claimed: false };
 
@@ -530,7 +530,7 @@ export async function processUnstartedLivestreamRefunds(env, {
     const updated = await env.DB.prepare(
       "UPDATE live_broadcasts SET initial_payment_status=?,updated_at=? " +
       "WHERE id=? AND account_id=? AND initial_payment_ref=? AND updated_at=? " +
-      "AND initial_payment_status IN ('succeeded','pending')"
+      "AND initial_payment_status IN ('succeeded','pending','failed')"
     ).bind(status, nowIso, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
     return Number(updated?.meta?.changes || 0) === 1
       ? { due: true, claimed: true, refunded: false, paymentState: status, reason }
@@ -613,7 +613,7 @@ export async function processUnstartedLivestreamRefunds(env, {
   await env.DB.prepare(
     "UPDATE live_broadcasts SET initial_payment_status='succeeded',updated_at=? " +
     "WHERE id=? AND account_id=? AND initial_payment_ref=? AND updated_at=? " +
-    "AND initial_payment_status IN ('succeeded','pending')"
+    "AND initial_payment_status IN ('succeeded','pending','failed')"
   ).bind(nowIso, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
 
   try {
@@ -646,7 +646,7 @@ export async function processUnstartedLivestreamRefunds(env, {
       env.DB.prepare(
         "UPDATE live_broadcasts SET initial_payment_status=CASE WHEN initial_payment_status='refunded' THEN 'refunded' ELSE ? END,updated_at=? " +
         "WHERE id=? AND account_id=? AND initial_payment_ref=? AND updated_at=? " +
-        "AND initial_payment_status IN ('succeeded','pending')"
+        "AND initial_payment_status IN ('succeeded','pending','failed')"
       ).bind(status, savedAt, due.id, due.account_id, due.initial_payment_ref, nowIso),
       env.DB.prepare(
         "INSERT OR IGNORE INTO live_broadcast_payment_events " +
@@ -708,7 +708,7 @@ export async function processUnstartedLivestreamRefunds(env, {
   } catch (error) {
     const retryMarker = await env.DB.prepare(
       "UPDATE live_broadcasts SET initial_payment_status='succeeded',updated_at=? " +
-      "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status IN ('succeeded','pending') AND updated_at=?"
+      "WHERE id=? AND account_id=? AND initial_payment_ref=? AND initial_payment_status IN ('succeeded','pending','failed') AND updated_at=?"
     ).bind(nowIso, due.id, due.account_id, due.initial_payment_ref, nowIso).run();
     if (retryMarker?.meta?.changes !== 1) {
       return { due: true, claimed: true, refunded: false, staleAttempt: true, reason: "refund_attempt_superseded" };
