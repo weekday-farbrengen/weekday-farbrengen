@@ -128,7 +128,8 @@ export async function processLivestreamExtensionRefundEvent({ env, event, nowIso
     "SELECT id,broadcast_id,account_id,extension_price_cents FROM live_broadcast_extensions WHERE payment_intent_id=?"
   ).bind(paymentIntentId).first();
   if (!extension) return { ignored: true };
-  if (Number(extension.extension_price_cents) !== refund.amount) {
+  if (!Number.isSafeInteger(refund.amount) || refund.amount < 1 ||
+      refund.amount > Number(extension.extension_price_cents)) {
     return { ignored: true, reason: "extension_refund_amount_mismatch" };
   }
   const status = event.type === "refund.failed" || event.type === "refund.canceled" ||
