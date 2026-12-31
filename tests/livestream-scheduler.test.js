@@ -1201,7 +1201,7 @@ test("an unstarted PaymentIntent still processing is left pending for provider r
     }))
   });
   assert.equal(result.reason, "payment_intent_still_processing");
-  assert.equal(result.paymentState, undefined);
+  assert.equal(result.paymentState, "pending");
   assert.equal(calls.some(call => call.sql.includes("SET initial_payment_status=?") && call.args[0] === "failed"), false);
   assert.equal(calls.some(call => call.sql.includes("SET updated_at=?")), true);
 });
