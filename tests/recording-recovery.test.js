@@ -60,3 +60,11 @@ test("completed recovery sessions remain discoverable after a page reload", () =
   assert.match(recordPage, /Recording recovery copy found/);
   assert.match(recordPage, /Recover the saved portion to download it again/);
 });
+
+
+test("stopping a local recording marks its recovery copy completed after pending checkpoints settle", () => {
+  assert.match(recording, /const completedSessionId=recoverySessionId/);
+  assert.match(recording, /checkpointQueue=checkpointQueue\.then\(\(\)=>\{[\s\S]*?if\(recoveryCheckpointFailed\)return;[\s\S]*?state:'completed'/);
+  assert.match(recording, /recoveryCheckpointFailed=true/);
+  assert.match(recording, /recoveryCheckpointFailed=false/);
+});
