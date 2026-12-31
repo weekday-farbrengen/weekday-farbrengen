@@ -138,6 +138,21 @@ async function syncArchiveObjects(env, job, nowIso) {
   return items.length;
 }
 
+export async function abortResumedArchiveMultipartOrKeepPending(env, job, row) {
+  if (typeof row?.archive_upload_id !== "string" || !row.archive_upload_id) return true;
+  try {
+    await env.MEDIA_BUCKET.resumeMultipartUpload(row.archive_object_key, row.archive_upload_id).abort();
+    return true;
+  } catch (error) {
+    // The upload ID is already durable in D1. Keep the object pending so the
+    // next scheduled run can resume/retry rather than blocking the archive
+    // job and abandoning an R2 multipart upload.
+    console.warn("Resumed hosted-storage archive multipart abort is still pending", job.id, row.id,
+      String(error?.message || "abort failed").slice(0, 120));
+    return false;
+  }
+}
+
 export async function persistArchiveMultipartRetryCheckpoint(env, job, row, createdUpload) {
   if (typeof createdUpload?.uploadId !== "string" || !createdUpload.uploadId) return false;
   try {
@@ -282,6 +297,9 @@ async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
             return false;
           }
         }
+      } else if (row.archive_upload_id &&
+          !await abortResumedArchiveMultipartOrKeepPending(env, job, row)) {
+        return false;
       }
       await recordFailure(env, job, row, String(error?.message || "r2_archive_multipart_failed").slice(0, 80), notifyAdmin);
       return false;

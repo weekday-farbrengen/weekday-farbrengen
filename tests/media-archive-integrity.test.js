@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeUploadsRemain, claimHostedStorageArchiveProcessingLease, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs, persistArchiveMultipartRetryCheckpoint, recordFailure, releaseHostedStorageArchiveProcessingLease } from "../src/media/subscription-archive.js";
+import { activeUploadsRemain, claimHostedStorageArchiveProcessingLease, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs, persistArchiveMultipartRetryCheckpoint, abortResumedArchiveMultipartOrKeepPending, recordFailure, releaseHostedStorageArchiveProcessingLease } from "../src/media/subscription-archive.js";
 
 const row = { size_bytes: 8_000_000, archive_etag: "verified-etag-123" };
 
@@ -542,6 +542,54 @@ test("archive copy and verification work has one shared expiring lease across Wo
   assert.equal(writes.filter(write => write.sql.includes("SET cleanup_claimed_until=?")).length, 3);
 });
 
+
+test("a failed abort of a resumed archive multipart upload leaves its durable checkpoint pending", async () => {
+  let abortAttempts = 0;
+  const env = {
+    MEDIA_BUCKET: {
+      resumeMultipartUpload(key, uploadId) {
+        assert.equal(key, "archives/account-a/item-a");
+        assert.equal(uploadId, "already-persisted-upload-id");
+        return {
+          async abort() {
+            abortAttempts++;
+            throw new Error("R2 temporarily unavailable");
+          }
+        };
+      }
+    }
+  };
+  const keptPending = await abortResumedArchiveMultipartOrKeepPending(
+    env,
+    { id: "archive-job" },
+    {
+      id: "archive-object",
+      archive_object_key: "archives/account-a/item-a",
+      archive_upload_id: "already-persisted-upload-id"
+    }
+  );
+  assert.equal(keptPending, false);
+  assert.equal(abortAttempts, 1);
+});
+
+test("a successful abort of a resumed archive multipart upload permits normal failure handling", async () => {
+  let abortAttempts = 0;
+  const env = {
+    MEDIA_BUCKET: {
+      resumeMultipartUpload() {
+        return { async abort() { abortAttempts++; } };
+      }
+    }
+  };
+  const aborted = await abortResumedArchiveMultipartOrKeepPending(
+    env,
+    { id: "archive-job" },
+    { id: "archive-object", archive_object_key: "archives/account-a/item-a",
+      archive_upload_id: "already-persisted-upload-id" }
+  );
+  assert.equal(aborted, true);
+  assert.equal(abortAttempts, 1);
+});
 
 test("failed archive multipart abort persists its upload ID for the next scheduled retry", async () => {
   const calls = [];
