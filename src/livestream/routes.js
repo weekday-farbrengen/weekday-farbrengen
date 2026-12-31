@@ -205,7 +205,9 @@ async function reconcilePendingPaymentIntents({ env, broadcast, accountId, nowIs
     }
   ];
   for (const item of stages) {
-    if ((item.status !== "pending" && !(item.stage === "initial" && item.status === "failed")) || !item.reference) continue;
+    if ((item.status !== "pending" &&
+        !(item.status === "failed" && (item.stage === "initial" || broadcast.final_payment_requires_action === 1))) ||
+        !item.reference) continue;
     try {
       const intent = await retrieveStripePaymentIntent({ env, paymentIntentId: item.reference, fetchImpl });
       if (intent.customerId !== broadcast.provider_customer_ref ||
@@ -232,7 +234,7 @@ async function reconcilePendingPaymentIntents({ env, broadcast, accountId, nowIs
         "UPDATE live_broadcasts SET " + item.statusColumn + "=?," + item.actionColumn + "=?,updated_at=? " +
         "WHERE id=? AND account_id=? AND " +
         (item.stage === "initial" ? "initial_payment_ref=?" : "final_payment_ref=?") +
-        " AND " + item.statusColumn + (item.stage === "initial" ? " IN ('pending','failed')" : "='pending'")
+        " AND " + item.statusColumn + " IN ('pending','failed')"
       ).bind(nextStatus, requiresAction, nowIso, broadcast.id, accountId, item.reference).run();
     } catch (error) {
       console.warn("Livestream PaymentIntent reconciliation will retry", broadcast.id, item.stage,
@@ -822,7 +824,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     ).bind(paymentStatusMatch[1], account.id).first();
     if (!payment) return json({ error: "Livestream draft not found." }, 404);
     if ((["pending", "failed"].includes(payment.initial_payment_status) && payment.initial_payment_ref) ||
-        (payment.final_payment_status === "pending" && payment.final_payment_ref)) {
+        (["pending", "failed"].includes(payment.final_payment_status) && payment.final_payment_requires_action === 1 && payment.final_payment_ref)) {
       payment = await reconcilePendingPaymentIntents({ env, broadcast: payment, accountId: account.id, nowIso, nowMs, fetchImpl });
     }
     return json({
