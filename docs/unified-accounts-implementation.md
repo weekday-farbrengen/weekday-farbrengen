@@ -2,7 +2,7 @@
 
 ## Implementation status
 
-The implementation is under review in PR #194. It is not deployed to Production until the pull request's checks and review gates pass. Production remains the only deployment target; no Staging environment is used.
+The implementation was merged in PR #194 (squash commit 4e4470c55624203d220605bdd8f4cd1c55ce11e3) and deployed to Production on 2026-12-30. The deployment's application preflight, remote D1 migration, secret preparation, and atomic Worker/assets deployment all succeeded. Worker version: 3d240476-77d1-44f9-a052-8214d4baa05d. Manual end-to-end acceptance testing has not yet been performed. Production remains the only deployment target; no Staging environment is used.
 
 ## User accounts
 
