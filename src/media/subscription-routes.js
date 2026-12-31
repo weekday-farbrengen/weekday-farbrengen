@@ -152,6 +152,9 @@ export async function handleHostedStorageSubscriptionRoute({
   if ((isCheckout || isUpgrade) && env.HOSTED_STORAGE_BILLING_ENABLED !== "true") {
     return json({ error: "Hosted-storage subscriptions are not open yet. Your included storage and existing recordings remain available; no new payment will be taken." }, 503);
   }
+  if ((isCheckout || isUpgrade) && env.MEDIA_UPLOADS_ENABLED !== "true") {
+    return json({ error: "Hosted storage subscriptions are not available until hosted uploads are enabled for this environment." }, 503);
+  }
   if (isStatus) {
     const subscription = await env.DB.prepare(
       "SELECT status,storage_blocks,allocated_bytes,unit_amount_cents,currency,interval,current_period_start," +
@@ -172,10 +175,6 @@ export async function handleHostedStorageSubscriptionRoute({
   const parsed = await readJson(request);
   if (parsed.error) return json({ error: parsed.error }, parsed.status);
   const data = parsed.value;
-
-  if ((isCheckout || isUpgrade) && env.MEDIA_UPLOADS_ENABLED !== "true") {
-    return json({ error: "Hosted storage subscriptions are not available until hosted uploads are enabled for this environment." }, 503);
-  }
 
   if (isCheckout) {
     if (data.consent !== true || data.consentVersion !== HOSTED_STORAGE_CONSENT_VERSION) {
