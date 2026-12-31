@@ -267,6 +267,23 @@ export async function retrieveStripePaymentIntent({ env, paymentIntentId, fetchI
   };
 }
 
+/** Cancel an unconfirmed initial payment when its draft expires. */
+export async function cancelLivestreamPaymentIntent({
+  env, paymentIntentId, idempotencyKey, fetchImpl = fetch
+}) {
+  const id = validateReference(paymentIntentId, "Stripe payment intent reference");
+  const payload = await stripeRequest({
+    env,
+    path: "/payment_intents/" + encodeURIComponent(id) + "/cancel",
+    idempotencyKey,
+    fetchImpl
+  });
+  if (payload?.id !== id || typeof payload.status !== "string") {
+    throw new Error("Stripe did not confirm the payment intent cancellation.");
+  }
+  return { paymentIntentId: payload.id, status: payload.status };
+}
+
 /** Create a fresh on-session PaymentIntent to repay a previously refunded final balance. */
 export async function createFinalLivestreamRecoveryPayment({
   env, customerId, broadcastId, accountId, amountCents, maximumAuthorizedCents, idempotencyKey, fetchImpl = fetch
