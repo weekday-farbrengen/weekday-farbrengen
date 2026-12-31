@@ -198,10 +198,15 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       "SELECT stripe_customer_id FROM media_storage_billing_customers WHERE account_id=?"
     ).bind(accountId).first();
     if (!customer || customer.stripe_customer_id !== customerId) return { ignored: true };
+    const checkoutEventCreated = Number.isSafeInteger(Number(event.created)) && Number(event.created) > 0
+      ? Number(event.created) : null;
     const result = await env.DB.prepare(
-      "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?,updated_at=? " +
-      "WHERE id=? AND account_id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?)"
-    ).bind(subscriptionId, ["paid","no_payment_required"].includes(object.payment_status) ? "active" : "incomplete", nowIso, localId, accountId, object.id).run();
+      "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?,updated_at=?," +
+      "last_subscription_event_created=COALESCE(?,last_subscription_event_created) " +
+      "WHERE id=? AND account_id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?) " +
+      "AND (? IS NULL OR last_subscription_event_created IS NULL OR last_subscription_event_created<=?)"
+    ).bind(subscriptionId, ["paid","no_payment_required"].includes(object.payment_status) ? "active" : "incomplete",
+      nowIso, checkoutEventCreated, localId, accountId, object.id, checkoutEventCreated, checkoutEventCreated).run();
     let maySupersedeArchive = Number(result.meta?.changes || 0) === 1;
     if (!maySupersedeArchive) {
       const existing = await env.DB.prepare("SELECT id,stripe_subscription_id,status FROM media_storage_subscriptions WHERE id=? AND account_id=?")
