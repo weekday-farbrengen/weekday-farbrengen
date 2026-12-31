@@ -45,3 +45,10 @@ test("local recovery cleanup control is restored for each new or recovered recor
   assert.match(recording, /if\(clearRecoveryButton\)clearRecoveryButton\.hidden=false/);
   assert.match(recording, /recoverySessionId=pendingRecovery\.id;if\(clearRecoveryButton\)clearRecoveryButton\.hidden=false/);
 });
+
+
+test("a completed or recovered recovery copy must be cleared before another recording can start", () => {
+  assert.match(recording, /starting\|\|!!pendingRecovery\|\|!!recoverySessionId/);
+  assert.match(recording, /if\(recoverySessionId\)\{setStatus\('Verify and save the previous recording, then clear its browser recovery copy before starting another recording\.'/);
+  assert.match(recording, /The browser recovery copy has been cleared from this device\. You can start another recording now\.[\s\S]*?setControls\(\)/);
+});

@@ -99,7 +99,7 @@
   };
   const setModeUi=()=>{facingWrap.hidden=mode.value!=='video'};
   const setControls=()=>{
-    startButton.disabled=!supported||!warning.checked||recording||starting||!!pendingRecovery;
+    startButton.disabled=!supported||!warning.checked||recording||starting||!!pendingRecovery||!!recoverySessionId;
     stopButton.disabled=!recording;
     mode.disabled=recording;
     facing.disabled=recording;
@@ -157,7 +157,8 @@
         await recoveryDelete(recoverySessionId);
         recoverySessionId=null;
         clearRecoveryButton.hidden=true;
-        setStatus('The downloaded file was confirmed by you. The browser recovery copy has been cleared from this device.');
+        setStatus('The downloaded file was confirmed by you. The browser recovery copy has been cleared from this device. You can start another recording now.');
+        setControls();
       }catch(error){
         clearRecoveryButton.disabled=false;
         setStatus('The browser recovery copy could not be cleared. Your saved file is unchanged; you can try again.');
@@ -192,6 +193,7 @@
   }
   mode.addEventListener('change',setModeUi);
   startButton.addEventListener('click',async()=>{
+    if(recoverySessionId){setStatus('Verify and save the previous recording, then clear its browser recovery copy before starting another recording.');return}
     if(!warning.checked){setStatus('Please acknowledge the technical warning before recording.');return}
     if(!supported){setStatus('This browser does not support local recording. Try a current browser on HTTPS.');return}
     result.hidden=true;
