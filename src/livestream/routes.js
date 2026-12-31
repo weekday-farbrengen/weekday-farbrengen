@@ -913,6 +913,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
         return json({ error: "The draft changed before its payment customer could be saved. Refresh your drafts." }, 409);
       }
       let payment = null;
+      let reusedExistingPayment = false;
       let replacementForReference = broadcast.initial_payment_ref || null;
       if (broadcast.initial_payment_ref) {
         try {
@@ -940,6 +941,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
           }
           if (["requires_action", "requires_payment_method", "requires_confirmation"].includes(existingPayment.status)) {
             payment = existingPayment;
+            reusedExistingPayment = true;
           } else if (existingPayment.status !== "canceled") {
             return json({ error: "Stripe returned an unexpected initial payment state. Refresh the draft or contact support." }, 409);
           }
@@ -959,7 +961,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
         });
       }
       const nextPaymentStatus = payment.status === "requires_action" ? "pending" :
-        ["requires_payment_method", "requires_confirmation"].includes(payment.status) ? "failed" : "pending";
+        reusedExistingPayment && ["requires_payment_method", "requires_confirmation"].includes(payment.status) ? "failed" : "pending";
       const requiresAction = payment.status === "requires_action" ? 1 : 0;
       if (!payment.clientSecret || payment.amountCents !== Number(broadcast.initial_payment_cents)) {
         return json({ error: "Stripe did not return a usable initial payment session." }, 503);
