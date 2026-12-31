@@ -469,6 +469,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     let mux = null, meeting = null, participant = null;
     try {
       const hardDeadlineAt = new Date(nowMs + Number(broadcast.paid_through_ms)).toISOString();
+      const hostTokenExpiresAt = new Date(nowMs + Number(broadcast.max_duration_ms)).toISOString();
       mux = await createMuxLiveStream({
         env, broadcastId: broadcast.id, visibility: broadcast.visibility,
         maxDurationMs: broadcast.max_duration_ms, fetchImpl
@@ -492,7 +493,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       if (meetingCheckpoint?.meta?.changes !== 1) throw new Error("livestream_meeting_checkpoint_conflict");
       participant = await addRealtimeKitHostParticipant({
         env, meetingId: meeting.meetingId, broadcastId: broadcast.id,
-        hardDeadlineAt, nowMs, fetchImpl
+        hardDeadlineAt: hostTokenExpiresAt, nowMs, fetchImpl
       });
       const participantCheckpoint = await env.DB.prepare(
         "UPDATE live_broadcasts SET realtimekit_host_participant_id=?,realtimekit_host_revocation_status='pending',updated_at=? " +
@@ -1019,7 +1020,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
   if (isHostToken) {
     if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
     const broadcast = await env.DB.prepare(
-      "SELECT id,status,visibility,realtimekit_meeting_id,realtimekit_host_participant_id,hard_deadline_at " +
+      "SELECT id,status,visibility,realtimekit_meeting_id,realtimekit_host_participant_id,hard_deadline_at,started_at,max_duration_ms " +
       "FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(hostTokenMatch[1], account.id).first();
     if (!broadcast) return json({ error: "Livestream not found." }, 404);
@@ -1038,11 +1039,12 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       return json({ error: "The livestream provider is not configured." }, 503);
     }
     try {
+      const hostTokenExpiresAt = new Date(Date.parse(broadcast.started_at) + Number(broadcast.max_duration_ms)).toISOString();
       const participant = await refreshRealtimeKitParticipantToken({
         env,
         meetingId: broadcast.realtimekit_meeting_id,
         participantId: broadcast.realtimekit_host_participant_id,
-        hardDeadlineAt: broadcast.hard_deadline_at,
+        hardDeadlineAt: hostTokenExpiresAt,
         nowMs,
         fetchImpl
       });
