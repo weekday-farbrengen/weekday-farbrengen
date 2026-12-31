@@ -117,7 +117,7 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
     const grace = row.grace_started_at
       ? { graceStartedAt: row.grace_started_at, graceUntil: row.grace_until }
       : hostedStorageGraceDates(unixIso(subscription.ended_at) || unixIso(subscription.canceled_at) || nowIso);
-    await env.DB.prepare(
+    const cancellationUpdate = await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status='canceled'," +
       "cancel_at_period_end=0,canceled_at=COALESCE(canceled_at,?),current_period_start=COALESCE(?,current_period_start)," +
       "current_period_end=COALESCE(?,current_period_end),grace_started_at=COALESCE(grace_started_at,?), " +
@@ -125,6 +125,11 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?)"
     ).bind(id, unixIso(subscription.ended_at) || unixIso(subscription.canceled_at) || nowIso, periodStart, periodEnd,
       grace.graceStartedAt, grace.graceUntil, nowIso, row.id, id).run();
+    // A different subscription may have replaced this one after the row was read.
+    // Do not create an archive job unless this cancellation actually claimed the row.
+    if (Number(cancellationUpdate.meta?.changes || 0) !== 1) {
+      return { ignored: true, stale: true, reason: "subscription_replaced_before_cancellation" };
+    }
     await env.DB.prepare(
       "INSERT OR IGNORE INTO media_archive_jobs(id,account_id,subscription_id,grace_started_at,grace_until,status,created_at,updated_at) " +
       "VALUES(?,?,?,?,?,'scheduled',?,?)"
