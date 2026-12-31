@@ -21,6 +21,13 @@ test("password credentials are optional for users and administrators and preserv
  const login=await read("public/login.html");
  assert.match(login,/email sign-in link/i);
  assert.match(login,/password-login-form/);
+ const accountPage=await read("public/account.html");
+ assert.match(accountPage,/3–24 characters/);
+ assert.match(accountPage,/No spaces or other symbols/);
+ assert.match(accountPage,/pattern="\[A-Za-z0-9\]\[A-Za-z0-9._-\]\{2,23\}"/);
+ const accountScript=await read("public/account-credentials.js");
+ assert.match(accountScript,/setCustomValidity/);
+ assert.match(accountScript,/only letters, numbers, periods, underscores, and hyphens are allowed/);
  const admin=await read("public/admin-access.html");
  assert.match(admin,/admin-password-form/);
  assert.match(admin,/admin-invite-form/);
