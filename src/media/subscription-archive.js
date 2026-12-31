@@ -435,12 +435,17 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
     graceUntil: job.grace_until
   })) return false;
 
-  if (currentJob.status === "verified") {
-    const claimed = await env.DB.prepare(
-      "UPDATE media_archive_jobs SET status='deleting_active',updated_at=? WHERE id=? AND status='verified'"
-    ).bind(nowIso, job.id).run();
-    if (Number(claimed.meta?.changes || 0) !== 1) return false;
-  }
+  const deletionLeaseUntil = new Date(Date.parse(nowIso) + 20 * 60 * 1000).toISOString();
+  const claimed = currentJob.status === "verified"
+    ? await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='deleting_active',cleanup_claimed_until=?,updated_at=? " +
+        "WHERE id=? AND status='verified' AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+      ).bind(deletionLeaseUntil, nowIso, job.id, nowIso).run()
+    : await env.DB.prepare(
+        "UPDATE media_archive_jobs SET cleanup_claimed_until=?,updated_at=? " +
+        "WHERE id=? AND status='deleting_active' AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+      ).bind(deletionLeaseUntil, nowIso, job.id, nowIso).run();
+  if (Number(claimed.meta?.changes || 0) !== 1) return false;
   const { results: rows = [] } = await env.DB.prepare(
     "SELECT * FROM media_archive_objects WHERE job_id=? AND status='verified' ORDER BY id LIMIT ?"
   ).bind(job.id, MAX_OBJECTS_PER_RUN).all();
@@ -496,9 +501,11 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
     "SELECT COUNT(*) AS count FROM media_archive_objects WHERE job_id=? AND status<>'deleted'"
   ).bind(job.id).first();
   if (Number(remaining?.count || 0) === 0) {
-    await env.DB.prepare("UPDATE media_archive_jobs SET status='completed',completed_at=?,updated_at=? WHERE id=?")
-      .bind(nowIso, nowIso, job.id).run();
-    return true;
+    const completed = await env.DB.prepare(
+      "UPDATE media_archive_jobs SET status='completed',completed_at=?,cleanup_claimed_until=NULL,updated_at=? " +
+      "WHERE id=? AND status='deleting_active'"
+    ).bind(nowIso, nowIso, job.id).run();
+    return Number(completed.meta?.changes || 0) === 1;
   }
   return false;
 }
