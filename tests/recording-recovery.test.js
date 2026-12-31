@@ -52,3 +52,11 @@ test("a completed or recovered recovery copy must be cleared before another reco
   assert.match(recording, /if\(recoverySessionId\)\{setStatus\('Verify and save the previous recording, then clear its browser recovery copy before starting another recording\.'/);
   assert.match(recording, /The browser recovery copy has been cleared from this device\. You can start another recording now\.[\s\S]*?setControls\(\)/);
 });
+
+
+test("completed recovery sessions remain discoverable after a page reload", () => {
+  assert.match(recording, /item\.state==='recording'\|\|item\.state==='completed'/);
+  assert.match(recording, /session\.state==='completed'\?/);
+  assert.match(recordPage, /Recording recovery copy found/);
+  assert.match(recordPage, /Recover the saved portion to download it again/);
+});
