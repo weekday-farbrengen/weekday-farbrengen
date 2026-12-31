@@ -568,6 +568,24 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin, existingLeaseU
         "UPDATE media_archive_objects SET status='deleted',deleted_at=?,last_error_code=NULL WHERE id=? AND status='verified'"
       ).bind(nowIso, row.id).run();
     } catch (error) {
+      // R2 deletion may have succeeded even if its response or the following
+      // D1 status checkpoint failed. If the source is now absent and the
+      // verified archive is intact, leave the row verified and the job in
+      // deleting_active so the next scheduled run can safely checkpoint it.
+      try {
+        const [sourceAfterError, archiveAfterError] = await Promise.all([
+          env.MEDIA_BUCKET.head(row.source_object_key),
+          env.MEDIA_BUCKET.head(row.archive_object_key)
+        ]);
+        if (!sourceAfterError && matchesVerifiedArchiveObject(row, archiveAfterError)) {
+          console.warn("Hosted-storage archive deletion is complete; D1 checkpoint will retry",
+            job.id, row.id, String(error?.message || "checkpoint pending").slice(0, 120));
+          return false;
+        }
+      } catch (inspectionError) {
+        console.error("Could not confirm hosted-storage archive deletion after an error",
+          job.id, row.id, String(inspectionError?.message || "inspection failed").slice(0, 120));
+      }
       await recordFailure(env, job, row, "active_object_delete_failed", notifyAdmin);
       return false;
     }
