@@ -251,10 +251,20 @@
       setStatus('Recording locally · '+elapsed()+' · Nothing is being uploaded.');
       setControls();
     }catch(error){
-      stopTracks();recording=false;starting=false;setControls();
+      stopTracks();recording=false;starting=false;
+      if(recoverySessionId){
+        const failedSessionId=recoverySessionId;
+        try{
+          await recoveryDelete(failedSessionId);
+          recoverySessionId=null;checkpointIndex=0;checkpointQueue=Promise.resolve();
+        }catch(cleanupError){
+          console.warn('Could not clear a failed local recording setup entry',cleanupError);
+        }
+      }
+      setControls();
       const name=error&&error.name;
       const message=name==='NotAllowedError'?'Permission was denied. Allow microphone'+(mode.value==='video'?' and camera':'')+' access in your browser settings, then try again.':name==='NotFoundError'?'No compatible '+(mode.value==='video'?'camera or microphone':'microphone')+' was found.':'Could not start recording. Check browser permissions and make sure no other app is using the device.';
-      setStatus(message);
+      setStatus(recoverySessionId?'Could not start recording. A local recovery entry could not be cleared; reload this page before trying again.':message);
     }
   });
   stopButton.addEventListener('click',()=>{
