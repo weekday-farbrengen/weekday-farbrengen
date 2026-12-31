@@ -12,7 +12,7 @@ export function classifyScheduledOutcome(name, result) {
     }
     if (Array.isArray(result.outcomes)) {
       const retryable = result.outcomes.filter(item =>
-        ["failed", "retry_pending", "retry", "blocked", "provisioning_lease_lost"].includes(String(item?.status || "").toLowerCase())
+        ["failed", "retry_pending", "retry", "blocked", "pending", "processing", "in_progress", "provisioning_lease_lost"].includes(String(item?.status || "").toLowerCase())
       );
       const skipped = result.outcomes.filter(item => item?.status === "skipped");
       if (retryable.length) return {
