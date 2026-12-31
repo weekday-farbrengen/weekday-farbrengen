@@ -173,6 +173,7 @@ async function beginPayment(broadcastId,button){
   const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not prepare payment.");
   if(typeof window.Stripe!=="function")throw new Error("Secure card checkout did not load. Refresh the page and try again.");
   stripeClient=window.Stripe(data.publishableKey);
+  currentPaymentClientSecret=data.clientSecret;
   currentPaymentNeedsCard=data.status!=="requires_action";
   stripeElements=currentPaymentNeedsCard?stripeClient.elements({clientSecret:data.clientSecret}):null;
   if(stripeElements)stripeElements.create("payment").mount("#payment-element");
