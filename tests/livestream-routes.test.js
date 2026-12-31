@@ -220,7 +220,8 @@ test("a live host can prepare a paid 30-minute extension with an account-bound S
     id: "12345678-1234-4234-8234-123456789abc",
     status: "live",
     started_at: "2026-12-31T08:00:00.000Z",
-    hard_deadline_at: "2026-12-31T14:00:00.000Z",
+    hard_deadline_at: "2026-12-31T08:30:00.000Z",
+    paid_through_ms: 1800000,
     max_duration_ms: 21600000,
     maximum_charge_cents: 3000,
     provider_customer_ref: "cus_extension123456"
@@ -264,7 +265,7 @@ test("a live host can prepare a paid 30-minute extension with an account-bound S
     request: request("/api/livestream/broadcasts/" + broadcast.id + "/extension-session", {
       token, payload: { extensionMs: 1800000, idempotencyKey: "wf-extension-request-123456", consent: true }
     }),
-    env, json: jsonResponse, nowMs: Date.parse("2026-12-31T12:00:00.000Z"),
+    env, json: jsonResponse, nowMs: Date.parse("2026-12-31T08:15:00.000Z"),
     fetchImpl: async (_url, options) => {
       const params = new URLSearchParams(options.body);
       assert.equal(params.get("amount"), "250");
