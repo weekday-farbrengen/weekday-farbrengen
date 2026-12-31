@@ -160,25 +160,29 @@ export async function abortResumedArchiveMultipartOrKeepPending(env, job, row) {
 
 export async function persistArchiveMultipartRetryCheckpoint(env, job, row, createdUpload) {
   if (typeof createdUpload?.uploadId !== "string" || !createdUpload.uploadId) return false;
-  try {
-    const saved = await env.DB.prepare(
-      "UPDATE media_archive_objects SET archive_upload_id=?,last_error_code=? " +
-      "WHERE id=? AND job_id=? AND status='pending' AND archive_upload_id IS NULL"
-    ).bind(createdUpload.uploadId, "archive_multipart_abort_pending", row.id, job.id).run();
-    // A successful D1 write response is the durable checkpoint confirmation.
-    // Avoid a second read: if that read transiently fails after the write
-    // committed, treating the checkpoint as missing would unnecessarily block
-    // a recoverable archive job.
-    if (Number(saved.meta?.changes || 0) === 1) return true;
-    const checkpoint = await env.DB.prepare(
-      "SELECT archive_upload_id FROM media_archive_objects WHERE id=? AND job_id=? AND status='pending'"
-    ).bind(row.id, job.id).first();
-    return checkpoint?.archive_upload_id === createdUpload.uploadId;
-  } catch (error) {
-    console.error("Could not persist hosted-storage archive multipart retry checkpoint", job.id,
-      String(error?.message || "checkpoint failed").slice(0, 120));
-    return false;
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const saved = await env.DB.prepare(
+        "UPDATE media_archive_objects SET archive_upload_id=?,last_error_code=? " +
+        "WHERE id=? AND job_id=? AND status='pending' AND archive_upload_id IS NULL"
+      ).bind(createdUpload.uploadId, "archive_multipart_abort_pending", row.id, job.id).run();
+      // A successful D1 write response is the durable checkpoint confirmation.
+      // Avoid a second read: if that read transiently fails after the write
+      // committed, treating the checkpoint as missing would unnecessarily block
+      // a recoverable archive job.
+      if (Number(saved.meta?.changes || 0) === 1) return true;
+      const checkpoint = await env.DB.prepare(
+        "SELECT archive_upload_id FROM media_archive_objects WHERE id=? AND job_id=? AND status='pending'"
+      ).bind(row.id, job.id).first();
+      return checkpoint?.archive_upload_id === createdUpload.uploadId;
+    } catch (error) {
+      lastError = error;
+    }
   }
+  console.error("Could not persist hosted-storage archive multipart retry checkpoint", job.id,
+    String(lastError?.message || "checkpoint failed").slice(0, 120));
+  return false;
 }
 
 async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
