@@ -995,6 +995,7 @@ test("unused paid extension intervals are refunded instead of retained as credit
   assert.equal(stripeCalls.length, 1);
   assert.equal(stripeCalls[0].get("amount"), "250");
   assert.equal(stripeCalls[0].get("payment_intent"), "pi_extension123456");
+  assert.ok(calls.some(call => call.method === "first" && call.sql.includes("payment_succeeded_at IS NOT NULL")));
   assert.ok(calls.some(call => call.method === "run" && call.sql.includes("INSERT INTO live_broadcast_extension_refunds")));
 });
 
