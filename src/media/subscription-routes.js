@@ -208,7 +208,7 @@ export async function handleHostedStorageSubscriptionRoute({
     let pricing;
     try { pricing = await quote(env, account.id, nowIso, fetchImpl); }
     catch (error) { return json({ error: error.message || "Hosted-storage pricing is unavailable." }, 503); }
-    if (data.totalAmountCents !== pricing.totalAmountCents) {
+    if (!existing.pending_storage_blocks && data.totalAmountCents !== pricing.totalAmountCents) {
       return json({ error: "The monthly price changed. Review the updated amount and consent again.", quote: pricing }, 409);
     }
     if (pricing.existingSubscription) return json({ error: "An active or pending hosted-storage subscription already exists. Manage or update that subscription instead." }, 409);
@@ -310,7 +310,7 @@ export async function handleHostedStorageSubscriptionRoute({
     if (!existing.current_period_end || !Number.isFinite(Date.parse(existing.current_period_end))) {
       return json({ error: "The current Stripe billing period could not be verified. No storage increase was made." }, 409);
     }
-    if (pricing.storageBlocks <= Number(existing.storage_blocks)) {
+    if (!existing.pending_storage_blocks && pricing.storageBlocks <= Number(existing.storage_blocks)) {
       return json({ error: "There is no newly approved storage increment to add." }, 409);
     }
     if (data.totalAmountCents !== pricing.totalAmountCents) {
