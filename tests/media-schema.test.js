@@ -22,3 +22,9 @@ test("hosted media schema enforces account, session, and grant boundaries", asyn
   assert.match(sql, /revoked_at IS NULL AND revoked_by IS NULL/);
   assert.match(sql, /expires_at > created_at/);
 });
+
+test("hosted archive grace-deadline delays are recorded separately from final deletion notice", async () => {
+  const sql = await readFile(new URL("../migrations/0052_hosted_storage_archive_delay_notice.sql", import.meta.url), "utf8");
+  assert.match(sql, /ALTER TABLE media_archive_jobs/);
+  assert.match(sql, /ADD COLUMN day90_delay_notice_at TEXT/);
+});
