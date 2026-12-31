@@ -422,20 +422,20 @@ test("hosted account owner must explicitly confirm and match the published YouTu
     YOUTUBE_OAUTH_CLIENT_ID: "client-id", YOUTUBE_OAUTH_CLIENT_SECRET: "client-secret",
     YOUTUBE_TOKEN_ENCRYPTION_KEY: keyHex,
     DB: { prepare(sql) {
-      return { bind(...args) {
-        return {
-          async first() {
-            if (sql.includes("FROM media_sessions")) return { id: "account-1", email_normalized: "owner@example.test" };
-            if (sql.includes("FROM youtube_publications WHERE media_item_id")) return publication;
-            if (sql.includes("FROM youtube_channel_connection")) return {
-              access_token_ciphertext: encryptedAccess.ciphertext, access_token_iv: encryptedAccess.iv,
-              access_token_expires_at: new Date(Date.now() + 3600000).toISOString()
-            };
-            return null;
-          },
-          async run() { statements.push({ sql, args }); return { meta: { changes: 1 } }; }
-        };
-      } };
+      const statement = {
+        async first() {
+          if (sql.includes("FROM media_sessions")) return { id: "account-1", email_normalized: "owner@example.test" };
+          if (sql.includes("FROM youtube_publications WHERE media_item_id")) return publication;
+          if (sql.includes("FROM youtube_channel_connection")) return {
+            access_token_ciphertext: encryptedAccess.ciphertext, access_token_iv: encryptedAccess.iv,
+            access_token_expires_at: new Date(Date.now() + 3600000).toISOString()
+          };
+          return null;
+        },
+        bind(...args) { this.args = args; return this; },
+        async run() { statements.push({ sql, args: this.args || [] }); return { meta: { changes: 1 } }; }
+      };
+      return statement;
     } }
   };
   const token = "a".repeat(64);
