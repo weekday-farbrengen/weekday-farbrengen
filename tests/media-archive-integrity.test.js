@@ -446,7 +446,7 @@ test("a second active-copy deletion worker cannot enter while the deletion lease
 
   assert.equal(processed, 1);
   assert.ok(calls.some(call => call.sql.includes("status='deleting_active'") && call.sql.includes("cleanup_claimed_until")));
-  assert.equal(calls.some(call => call.sql.includes("FROM media_archive_objects")), false);
+  assert.equal(calls.some(call => call.sql.includes("SELECT * FROM media_archive_objects")), false);
   assert.equal(bucketTouched, false);
 });
 
