@@ -5,7 +5,7 @@ import { applyConfirmedLivestreamExtension, processLivestreamExtensionStripeEven
 const broadcastId = "11111111-1111-4111-8111-111111111111";
 const accountId = "22222222-2222-4222-8222-222222222222";
 const extensionId = "33333333-3333-4333-8333-333333333333";
-const paymentIntentId = "pi_extension_123456";
+const paymentIntentId = "pi_extension123456";
 
 function makeEnv({ status = "pending", broadcastStatus = "live" } = {}) {
   const row = {
@@ -15,7 +15,7 @@ function makeEnv({ status = "pending", broadcastStatus = "live" } = {}) {
     started_at: "2026-12-31T08:00:00.000Z",
     hard_deadline_at: "2026-12-31T14:00:00.000Z",
     max_duration_ms: 21600000, maximum_charge_cents: 3000,
-    provider_customer_ref: "cus_extension_123"
+    provider_customer_ref: "cus_extension123"
   };
   const calls = [];
   const env = {
@@ -24,6 +24,7 @@ function makeEnv({ status = "pending", broadcastStatus = "live" } = {}) {
         return {
           bind(...args) {
             return {
+              sql, args,
               first: async () => {
                 calls.push({ method: "first", sql, args });
                 if (sql.includes("FROM live_broadcast_extensions e JOIN live_broadcasts")) return row;
@@ -63,7 +64,7 @@ function makeEnv({ status = "pending", broadcastStatus = "live" } = {}) {
 
 function paymentIntent(overrides = {}) {
   return {
-    paymentIntentId, customerId: "cus_extension_123", amountCents: 250, currency: "usd", status: "succeeded",
+    paymentIntentId, customerId: "cus_extension123", amountCents: 250, currency: "usd", status: "succeeded",
     metadata: { broadcast_id: broadcastId, account_id: accountId, extension_id: extensionId, payment_stage: "extension" },
     ...overrides
   };
@@ -111,7 +112,7 @@ test("signed Stripe success events apply the matching extension", async () => {
     env,
     event: { id: "evt_extension_123456", type: "payment_intent.succeeded", data: { object: {
       id: paymentIntentId, status: "succeeded", amount: 250, currency: "usd",
-      customer: "cus_extension_123",
+      customer: "cus_extension123",
       metadata: { broadcast_id: broadcastId, account_id: accountId, extension_id: extensionId, payment_stage: "extension" }
     } } },
     nowIso: "2026-12-31T12:00:00.000Z"
@@ -125,7 +126,7 @@ test("Stripe refund updates are recorded against the extension payment and its a
   const result = await processLivestreamExtensionRefundEvent({
     env,
     event: { type: "refund.updated", created: 1798720000, data: { object: {
-      id: "re_extension_123456", payment_intent: paymentIntentId,
+      id: "re_extension123456", payment_intent: paymentIntentId,
       amount: 250, currency: "usd", status: "succeeded"
     } } },
     nowIso: "2026-12-31T12:00:00.000Z"
