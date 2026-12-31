@@ -341,3 +341,15 @@ Scale: 1 = straightforward; 5 = difficult/high-risk.
 - Mux pricing: https://www.mux.com/docs/pricing/overview
 - Mux live streaming latency and lack of direct WebRTC ingest: https://www.mux.com/docs/guides/live-streaming-faqs
 - R2 pricing: https://developers.cloudflare.com/r2/pricing/
+
+
+## Production status reconciliation — December 30, 2026
+
+This addendum supersedes older status statements above that say Production hosted uploads are disabled or that Staging/Preview is the current testing target.
+
+- Production hosted uploads are enabled (`MEDIA_UPLOADS_ENABLED=true`) with the private R2 binding. This is an approved feature-flag state, not proof that real upload, playback, quota, account-isolation, archive, or device acceptance is complete.
+- Hosted-storage billing is separately disabled (`HOSTED_STORAGE_BILLING_ENABLED=false`); new checkout and capacity upgrades remain blocked.
+- Livestream checkout and provider startup remain fail-closed because `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset. Do not enable it until real RealtimeKit-to-Mux interoperability and recording acceptance pass and the owner approves.
+- Signed Stripe webhook destination pings verify transport only. They do not establish billing lifecycle acceptance.
+- Until the full project reaches 100%, development/configuration/testing must target Production only; do not use Staging. Preserve the existing prohibition on synthetic Live payment events, real charges/refunds, destructive tests, and customer-data mutations.
+- Browser recording remains dependent on the page/device remaining active. The host navigation warning is best-effort and cannot guarantee recording continues after browser/device closure.
