@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeUploadsRemain, claimHostedStorageArchiveProcessingLease, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs, persistArchiveMultipartRetryCheckpoint, releaseHostedStorageArchiveProcessingLease } from "../src/media/subscription-archive.js";
+import { activeUploadsRemain, claimHostedStorageArchiveProcessingLease, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs, persistArchiveMultipartRetryCheckpoint, recordFailure, releaseHostedStorageArchiveProcessingLease } from "../src/media/subscription-archive.js";
 
 const row = { size_bytes: 8_000_000, archive_etag: "verified-etag-123" };
 
@@ -603,4 +603,109 @@ test("archive multipart retry remains blocked when the upload ID cannot be check
     { uploadId: "unpersisted-upload-id" }
   );
   assert.equal(persisted, false);
+});
+
+
+test("archive failure restores the original library pointer before deleting a failed archive copy", async () => {
+  const sourceKey = "accounts/account-a/items/item-a";
+  const archiveKey = "archives/hosted-media/account-a/job-a/item-a";
+  const calls = [];
+  const bucketCalls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                assert.match(sql, /SELECT object_key FROM media_items/);
+                return { object_key: archiveKey };
+              },
+              async run() {
+                calls.push({ sql, args });
+                return { meta: { changes: 1 } };
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head(key) {
+        if (key === sourceKey) return { size: 8000000, etag: "source-etag" };
+        if (key === archiveKey) return { size: 8000000, etag: "archive-etag" };
+        return null;
+      },
+      async delete(key) {
+        bucketCalls.push({ operation: "delete", key, pointerRestored: calls.some(call =>
+          call.sql.includes("UPDATE media_items SET object_key=?") && call.args[0] === sourceKey) });
+      }
+    }
+  };
+
+  await recordFailure(env, { id: "job-a", account_id: "account-a" }, {
+    id: "archive-object-a",
+    media_item_id: "item-a",
+    source_object_key: sourceKey,
+    archive_object_key: archiveKey,
+    size_bytes: 8000000,
+    source_etag: "source-etag",
+    status: "verified"
+  }, "active_object_delete_failed");
+
+  const pointerRestore = calls.find(call => call.sql.includes("UPDATE media_items SET object_key=?"));
+  assert.ok(pointerRestore);
+  assert.equal(pointerRestore.args[0], sourceKey);
+  assert.equal(bucketCalls.length, 1);
+  assert.equal(bucketCalls[0].key, archiveKey);
+  assert.equal(bucketCalls[0].pointerRestored, true,
+    "the archive must not be deleted until the library pointer is restored");
+  assert.ok(calls.some(call => call.sql.includes("SET status='blocked'")));
+});
+
+test("archive failure preserves the archive when the original source cannot be confirmed intact", async () => {
+  const sourceKey = "accounts/account-a/items/item-a";
+  const archiveKey = "archives/hosted-media/account-a/job-a/item-a";
+  const calls = [];
+  const bucketCalls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              async first() { return { object_key: archiveKey }; },
+              async run() {
+                calls.push(sql);
+                return { meta: { changes: 1 } };
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head(key) {
+        if (key === sourceKey) return { size: 7000000, etag: "unexpected-source-etag" };
+        if (key === archiveKey) return { size: 8000000, etag: "archive-etag" };
+        return null;
+      },
+      async delete(key) { bucketCalls.push(key); }
+    }
+  };
+
+  await recordFailure(env, { id: "job-a", account_id: "account-a" }, {
+    id: "archive-object-a",
+    media_item_id: "item-a",
+    source_object_key: sourceKey,
+    archive_object_key: archiveKey,
+    size_bytes: 8000000,
+    source_etag: "source-etag",
+    status: "verified"
+  }, "active_object_delete_failed");
+
+  assert.equal(calls.some(sql => sql.includes("UPDATE media_items SET object_key=?")), false);
+  assert.deepEqual(bucketCalls, [],
+    "retain the archive because the existing source cannot safely replace it");
+  assert.ok(calls.some(sql => sql.includes("SET status='blocked'")));
 });
