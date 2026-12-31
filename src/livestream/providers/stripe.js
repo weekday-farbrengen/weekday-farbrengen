@@ -102,6 +102,42 @@ export async function createInitialLivestreamPayment({
  * Charge only the unpaid balance after the server has calculated actual
  * elapsed time. Stripe may require the customer to return and authenticate.
  */
+/** Create an on-session card PaymentIntent for one already-consented live extension. */
+export async function createLivestreamExtensionPayment({
+  env, customerId, broadcastId, accountId, extensionId, amountCents, idempotencyKey, fetchImpl = fetch
+}) {
+  const amount = validateAmount(amountCents);
+  const customer = validateReference(customerId, "Stripe customer reference");
+  const broadcast = validateReference(broadcastId, "Broadcast reference");
+  const account = validateReference(accountId, "Account reference");
+  const extension = validateReference(extensionId, "Livestream extension reference");
+  const payload = await stripeRequest({
+    env, path: "/payment_intents", idempotencyKey, fetchImpl,
+    params: {
+      amount: String(amount),
+      currency: "usd",
+      customer,
+      capture_method: "automatic",
+      "payment_method_types[]": "card",
+      description: "Weekday Farbrengen livestream — paid time extension",
+      "metadata[broadcast_id]": broadcast,
+      "metadata[account_id]": account,
+      "metadata[extension_id]": extension,
+      "metadata[payment_stage]": "extension"
+    }
+  });
+  if (!payload.id || !payload.client_secret || payload.amount !== amount ||
+      payload.currency !== "usd" || payload.customer !== customer) {
+    throw new Error("Stripe did not return a valid livestream extension payment intent.");
+  }
+  return {
+    paymentIntentId: payload.id,
+    clientSecret: payload.client_secret,
+    amountCents: payload.amount,
+    status: payload.status
+  };
+}
+
 export async function createFinalLivestreamPayment({
   env, customerId, paymentMethodId, broadcastId, accountId, amountCents,
   maximumAuthorizedCents, idempotencyKey, fetchImpl = fetch
