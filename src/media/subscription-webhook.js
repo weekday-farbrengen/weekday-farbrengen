@@ -138,16 +138,18 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       ? "cancel_pending"
       : ["active","trialing"].includes(status) && ["failed","requires_action"].includes(row.last_payment_status)
         ? "past_due" : status;
-    await env.DB.prepare(
+    const subscriptionUpdate = await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?," +
       "cancel_at_period_end=?,current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end)," +
       "updated_at=? WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
     ).bind(id, nextStatus, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, row.id, id).run();
-    if (row.status !== "canceled" && ["active","trialing"].includes(nextStatus)) {
+    if (row.status !== "canceled" && Number(subscriptionUpdate.meta?.changes || 0) === 1 &&
+        ["active","trialing"].includes(nextStatus)) {
       await env.DB.prepare(
         "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
-        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
-      ).bind(nowIso, row.account_id).run();
+        "AND status IN ('scheduled','copying','verifying','verified','blocked') " +
+        "AND EXISTS (SELECT 1 FROM media_storage_subscriptions WHERE account_id=? AND id=? AND stripe_subscription_id=? AND status<>'canceled')"
+      ).bind(nowIso, row.account_id, row.account_id, row.id, id).run();
     }
   }
   return { processed: true, subscriptionId: id, status };
@@ -187,14 +189,16 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
     if (maySupersedeArchive && typeof object.metadata?.consent_id === "string" && SAFE_ID.test(object.metadata.consent_id)) {
       await env.DB.prepare(
         "UPDATE media_storage_billing_consents SET checkout_session_id=?,revoked_at=NULL " +
-        "WHERE id=? AND account_id=? AND stripe_customer_id=?"
-      ).bind(object.id, object.metadata.consent_id, accountId, customerId).run();
+        "WHERE id=? AND account_id=? AND stripe_customer_id=? AND EXISTS (" +
+        "SELECT 1 FROM media_storage_subscriptions WHERE id=? AND account_id=? AND stripe_subscription_id=? AND status<>'canceled')"
+      ).bind(object.id, object.metadata.consent_id, accountId, customerId, localId, accountId, subscriptionId).run();
     }
     if (maySupersedeArchive && ["paid","no_payment_required"].includes(object.payment_status)) {
       await env.DB.prepare(
         "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
-        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
-      ).bind(nowIso, accountId).run();
+        "AND status IN ('scheduled','copying','verifying','verified','blocked') " +
+        "AND EXISTS (SELECT 1 FROM media_storage_subscriptions WHERE id=? AND account_id=? AND stripe_subscription_id=? AND status<>'canceled')"
+      ).bind(nowIso, accountId, localId, accountId, subscriptionId).run();
     }
     return { processed: true, subscriptionId };
   }
@@ -313,8 +317,9 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
     if (paid && row.status !== "canceled" && Number(subscriptionUpdate.meta?.changes || 0) === 1) {
       await env.DB.prepare(
         "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE account_id=? " +
-        "AND status IN ('scheduled','copying','verifying','verified','blocked')"
-      ).bind(nowIso, row.account_id).run();
+        "AND status IN ('scheduled','copying','verifying','verified','blocked') " +
+        "AND EXISTS (SELECT 1 FROM media_storage_subscriptions WHERE id=? AND account_id=? AND stripe_subscription_id=? AND status<>'canceled')"
+      ).bind(nowIso, row.account_id, row.id, row.account_id, subscriptionId).run();
     }
     if (sendEmail && row.status !== "canceled" && (!paid || row.status !== "active" || row.last_payment_status !== "paid")) {
       const owner = await env.DB.prepare("SELECT email_normalized FROM media_accounts WHERE id=?").bind(row.account_id).first();
