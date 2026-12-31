@@ -389,6 +389,17 @@ test("owner deletion removes the R2 object and leaves a deleted tombstone", asyn
   assert.ok(mock.calls.updates.some(x => x.sql.includes("SET status='deleted'")));
 });
 
+test("owner deletion stays queued when R2 temporarily fails and can be retried by the scheduler", async () => {
+  const mock = makeMediaManagementEnv({ deleteFails: true });
+  const response = await managementRequest("/api/media/items/" + mediaId + "/delete", {
+    body: { confirm: true }
+  }, mock.env);
+  assert.equal(response.status, 202);
+  assert.equal((await response.json()).status, "deleting");
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("SET status='deleting'")));
+  assert.equal(mock.calls.updates.some(x => x.sql.includes("SET status='deleted'")), false);
+});
+
 test("owner deletion refuses to race an active cancellation archive", async () => {
   const mock = makeMediaManagementEnv({ archive: { id: "archive-a", status: "copying" } });
   const response = await managementRequest("/api/media/items/" + mediaId + "/delete", {
