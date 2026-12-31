@@ -232,8 +232,8 @@ async function reconcilePendingPaymentIntents({ env, broadcast, accountId, nowIs
         "UPDATE live_broadcasts SET " + item.statusColumn + "=?," + item.actionColumn + "=?,updated_at=? " +
         "WHERE id=? AND account_id=? AND " +
         (item.stage === "initial" ? "initial_payment_ref=?" : "final_payment_ref=?") +
-        " AND " + item.statusColumn + "='pending' AND " + item.actionColumn + "<>?"
-      ).bind(nextStatus, requiresAction, nowIso, broadcast.id, accountId, item.reference, requiresAction).run();
+        " AND " + item.statusColumn + "='pending'"
+      ).bind(nextStatus, requiresAction, nowIso, broadcast.id, accountId, item.reference).run();
     } catch (error) {
       console.warn("Livestream PaymentIntent reconciliation will retry", broadcast.id, item.stage,
         String(error?.message || "provider lookup failed").slice(0, 120));
