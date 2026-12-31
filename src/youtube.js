@@ -304,6 +304,55 @@ async function requestPublication({ request, env, json, notifyAdmin = async () =
   return json({ ok: true, status: "pending_review", id }, 201);
 }
 
+async function removeOwnerYouTubeCopy({ request, env, json, body, fetchImpl = fetch }) {
+  const match = new URL(request.url).pathname.match(/^\\/api\\/media\\/items\\/([0-9a-f-]{36})\\/youtube-publication\\/remove$/i);
+  if (!match || request.method !== "POST") return null;
+  const account = await authenticatedAccount(request, env, new Date().toISOString());
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  let data = {};
+  try { data = await body(request); } catch { return json({ error: "Send a valid JSON request." }, 400); }
+  if (data.confirmDelete !== true) return json({ error: "Explicit owner confirmation is required before deleting a YouTube video." }, 400);
+  const publication = await env.DB.prepare(
+    "SELECT id,media_item_id,status,youtube_video_id FROM youtube_publications WHERE media_item_id=? AND account_id=?"
+  ).bind(match[1], account.id).first();
+  if (!publication) return json({ error: "No YouTube publication exists for this recording." }, 404);
+  if (publication.status === "cancelled" && publication.last_error_code === "owner_deleted_on_youtube") {
+    return json({ ok: true, status: "removed", message: "The YouTube copy was already removed." });
+  }
+  if (publication.status !== "published" || !publication.youtube_video_id) {
+    return json({ error: "There is no confirmed published YouTube video to remove. Pending uploads are canceled when the hosted recording is made private." }, 409);
+  }
+  if (data.videoId !== publication.youtube_video_id) {
+    return json({ error: "The YouTube video changed. Refresh the library and review the video link before confirming deletion." }, 409);
+  }
+  try {
+    const accessToken = await getYouTubeAccessToken(env, false, fetchImpl);
+    let response;
+    try {
+      response = await fetchImpl(YOUTUBE_API + "/videos?id=" + encodeURIComponent(publication.youtube_video_id), {
+        method: "DELETE", headers: { authorization: "Bearer " + accessToken }
+      });
+    } catch {
+      throw youtubeError("youtube_delete_network_error", "The deletion request could not reach YouTube. The video was not confirmed deleted.", true);
+    }
+    if (!response.ok) await youtubeJson(response);
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE youtube_publications SET status='cancelled',last_error_code='owner_deleted_on_youtube',updated_at=? WHERE id=? AND account_id=? AND status='published' AND youtube_video_id=?"
+    ).bind(nowIso, publication.id, account.id, publication.youtube_video_id).run();
+    await env.DB.prepare(
+      "INSERT INTO media_audit_log(id,account_id,actor_type,actor_id,action,target_type,target_id,outcome,metadata_json,created_at) VALUES(?,?,'account',?,'youtube.publication.owner_deleted','media_item',?,'success',?,?)"
+    ).bind(crypto.randomUUID(), account.id, account.id, publication.media_item_id,
+      JSON.stringify({ youtubeVideoId: publication.youtube_video_id, ownerConfirmed: true }), nowIso).run();
+    return json({ ok: true, status: "removed", message: "YouTube accepted the permanent deletion request for the separate video copy." });
+  } catch (error) {
+    const code = String(error?.code || "youtube_delete_failed").slice(0, 100);
+    await env.DB.prepare("UPDATE youtube_publications SET last_error_code=?,updated_at=? WHERE id=? AND account_id=?")
+      .bind(code, new Date().toISOString(), publication.id, account.id).run();
+    return json({ error: "YouTube did not confirm deletion. The hosted recording is unchanged. " + (error?.message || "Try again or remove the video in YouTube Studio."), code }, 502);
+  }
+}
+
 async function getOwnerPublication({ request, env, json }) {
   const path = new URL(request.url).pathname;
   const prefix = "/api/media/items/";
@@ -724,6 +773,7 @@ export async function handleYouTubeRoute(context) {
   if (url.pathname === "/api/admin/youtube/publications" && request.method === "GET") return listAdminPublications(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}$/i.test(url.pathname)) return reviewPublication(context);
   if (/^\/api\/admin\/youtube\/publications\/[0-9a-f-]{36}\/retry$/i.test(url.pathname)) return retryFailedPublication(context);
+  if (/^\\/api\\/media\\/items\\/[0-9a-f-]{36}\\/youtube-publication\\/remove$/i.test(url.pathname) && request.method === "POST") return removeOwnerYouTubeCopy(context);
   if (url.pathname.startsWith("/api/media/items/") && url.pathname.endsWith("/youtube-publication") && request.method === "GET") return getOwnerPublication(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/youtube-publication$/i.test(url.pathname) && request.method === "POST") {
     return requestPublication(context);
