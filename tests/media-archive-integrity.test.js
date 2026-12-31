@@ -80,6 +80,7 @@ test("resubscription restores the source pointer when its superseded archive obj
   assert.ok(calls.some(call => call.sql.includes("UPDATE media_archive_objects SET archive_upload_id=NULL")));
   const completedJob = calls.find(call => call.sql.includes("completed_at=COALESCE"));
   assert.ok(completedJob);
+  assert.ok(completedJob.sql.includes("cleanup_claimed_until=NULL"));
   assert.match(completedJob.sql, /completed_at=COALESCE\(completed_at,\?\)/);
 });
 
