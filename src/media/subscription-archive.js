@@ -90,7 +90,8 @@ export async function activeUploadsRemain(env, accountId, nowIso) {
 }
 
 async function sendLifecycleNotice(env, job, day, sendEmail, notifyAdmin, nowIso) {
-  const column = day === 0 ? "cancellation_notice_at" : day === 88 ? "day88_notice_at" : day === 89 ? "day89_notice_at" : "day90_notice_at";
+  const column = day === 0 ? "cancellation_notice_at" : day === 88 ? "day88_notice_at" :
+    day === 89 ? "day89_notice_at" : day === 91 ? "day90_delay_notice_at" : "day90_notice_at";
   if (job[column]) return true;
   if (!sendEmail) return false;
   const account = await env.DB.prepare("SELECT email_normalized FROM media_accounts WHERE id=? AND status<>'closed'")
@@ -106,9 +107,13 @@ async function sendLifecycleNotice(env, job, day, sendEmail, notifyAdmin, nowIso
       ? "Your hosted-storage account is in its 90-day cancellation grace period. We are now creating a full-quality private archive copy of your retained recordings. Your active recordings remain available."
       : day === 89
       ? "The private archive copies have been created. We are now independently verifying their sizes and SHA-256 integrity evidence. No active recording will be deleted unless every archive object passes verification."
-      : "The 90-day grace period has ended. The archive has passed verification. We are now removing active copies; your library records will continue pointing to the verified archive copies.";
+      : day === 91
+        ? "The 90-day grace period has ended, but the private archive copy or integrity verification is still in progress. Your active recordings remain available. We will not remove active copies until every archive object passes verification. You can continue to access your recordings while this completes."
+        : "The 90-day grace period has ended. The archive has passed verification. We are now removing active copies; your library records will continue pointing to the verified archive copies.";
   const sent = await sendEmail(env, account.email_normalized,
-    day === 0 ? "Your Weekday Farbrengen hosted-storage cancellation confirmation" : "Weekday Farbrengen hosted-storage archive notice — day " + day,
+    day === 0 ? "Your Weekday Farbrengen hosted-storage cancellation confirmation" :
+      day === 91 ? "Weekday Farbrengen hosted-storage archive delay notice" :
+        "Weekday Farbrengen hosted-storage archive notice — day " + day,
     details + "\n\nGrace-period deadline: " + job.grace_until + "\n\nWeekday Farbrengen");
   if (!sent) {
     console.error("Hosted-storage archive notice failed", job.id, day);
@@ -795,16 +800,12 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
     if (!job.cancellation_notice_at && !await sendLifecycleNotice(env, job, 0, sendEmail, notifyAdmin, nowIso)) continue;
     if (phase === "grace") continue;
-    if (await activeUploadsRemain(env, job.account_id, nowIso)) {
-      if (phase === "day_90") await recordFailure(env, job, null, "active_uploads_still_pending_at_day_90", notifyAdmin);
-      continue;
-    }
     if (!job.day88_notice_at && !await sendLifecycleNotice(env, job, 88, sendEmail, notifyAdmin, nowIso)) continue;
+    if (phase === "day_90" && !job.day90_delay_notice_at) {
+      await sendLifecycleNotice(env, job, 91, sendEmail, notifyAdmin, nowIso);
+    }
+    if (await activeUploadsRemain(env, job.account_id, nowIso)) continue;
     if (job.status === "scheduled" || job.status === "copying") {
-      if (phase === "day_90") {
-        await recordFailure(env, job, null, "archive_copy_not_complete_by_day_90", notifyAdmin);
-        continue;
-      }
       await syncArchiveObjects(env, job, nowIso);
       await copyPendingObjects(env, job, nowIso, notifyAdmin);
       processed++;
@@ -812,9 +813,7 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     }
     if (job.status === "verifying") {
       const verified = await verifyCopiedObjects(env, job, nowIso, notifyAdmin);
-      if (!verified && phase === "day_90") {
-        await recordFailure(env, job, null, "archive_verification_not_complete_by_day_90", notifyAdmin);
-      } else if (verified && phase !== "day_88") {
+      if (verified && phase !== "day_88") {
         await sendLifecycleNotice(env, job, 89, sendEmail, notifyAdmin, nowIso);
       }
       processed++;
