@@ -67,4 +67,5 @@ test("stopping a local recording marks its recovery copy completed after pending
   assert.match(recording, /checkpointQueue=checkpointQueue\.then\(\(\)=>\{[\s\S]*?if\(recoveryCheckpointFailed\)return;[\s\S]*?state:'completed'/);
   assert.match(recording, /recoveryCheckpointFailed=true/);
   assert.match(recording, /recoveryCheckpointFailed=false/);
+  assert.match(recording, /download\.addEventListener\('click',[\s\S]*?if\(recoveryCheckpointFailed\)return;[\s\S]*?state:'completed'/);
 });
