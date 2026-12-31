@@ -1505,6 +1505,8 @@ test("an older unstarted-refund failure cannot overwrite a newer retry claim", a
     account_id: "acct_123456789",
     initial_payment_ref: "pi_initial_123456789",
     initial_payment_status: "succeeded",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250,
     updated_at: "2026-12-22T03:50:00.000Z"
   };
   const calls = [];
@@ -1517,8 +1519,8 @@ test("an older unstarted-refund failure cannot overwrite a newer retry claim", a
             async first() { calls.push({ sql, args, method: "first" }); return due; },
             async run() {
               calls.push({ sql, args, method: "run" });
-              if (sql.includes("SET initial_payment_status='pending',updated_at=?")) {
-                due.initial_payment_status = "pending";
+              if (sql.includes("SET updated_at=?") && sql.includes("initial_payment_status IN ('succeeded','pending')")) {
+                if (due.updated_at > args[3]) return { meta: { changes: 0 } };
                 due.updated_at = args[0];
                 return { meta: { changes: 1 } };
               }
@@ -1540,12 +1542,12 @@ test("an older unstarted-refund failure cannot overwrite a newer retry claim", a
     nowMs: Date.parse(nowIso),
     fetchImpl: async () => {
       due.updated_at = newerClaim;
-      throw new Error("older refund request timed out");
+      throw new Error("older Stripe lookup timed out");
     }
   });
   assert.equal(result.staleAttempt, true);
   assert.equal(result.reason, "refund_attempt_superseded");
-  assert.equal(due.initial_payment_status, "pending");
+  assert.equal(due.initial_payment_status, "succeeded");
   assert.equal(due.updated_at, newerClaim);
 });
 
@@ -1555,6 +1557,8 @@ test("a definitive failed refund is recorded and retried later with a fresh idem
     account_id: "42345678-1234-4234-8234-123456789abc",
     initial_payment_ref: "pi_initial_123456789",
     initial_payment_status: "succeeded",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250,
     failed_refund_attempts: 2,
     account_email: "host@example.com"
   };
@@ -1592,6 +1596,13 @@ test("a definitive failed refund is recorded and retried later with a fresh idem
   }, {
     nowMs,
     fetchImpl: async (url, options) => {
+      if (options.method === "GET") {
+        return new Response(JSON.stringify({
+          id: due.initial_payment_ref, customer: due.provider_customer_ref,
+          amount: 250, currency: "usd", status: "succeeded",
+          metadata: { broadcast_id: due.id, account_id: due.account_id, payment_stage: "initial" }
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       stripeRequest = { url: String(url), headers: options.headers, body: options.body };
       return new Response(JSON.stringify({
         id: "re_failed_123456789", payment_intent: due.initial_payment_ref,
@@ -1623,6 +1634,8 @@ test("unstarted livestream refund sends one progress email when Stripe is still 
     account_id: "acct_123456789",
     initial_payment_ref: "pi_initial_123456789",
     initial_payment_status: "pending",
+    provider_customer_ref: "cus_123456789",
+    initial_payment_cents: 250,
     account_email: "host@example.com"
   };
   const calls = [];
@@ -1646,10 +1659,19 @@ test("unstarted livestream refund sends one progress email when Stripe is still 
   };
   const result = await processUnstartedLivestreamRefunds({ DB, STRIPE_SECRET_KEY: "sk_test_123456789" }, {
     nowMs: Date.parse("2026-12-22T04:00:00.000Z"),
-    fetchImpl: async () => new Response(JSON.stringify({
-      id: "re_unstarted_pending_123", payment_intent: due.initial_payment_ref,
-      amount: 250, currency: "usd", status: "pending"
-    }))
+    fetchImpl: async (url, options) => {
+      if (options.method === "GET") {
+        return new Response(JSON.stringify({
+          id: due.initial_payment_ref, customer: due.provider_customer_ref,
+          amount: 250, currency: "usd", status: "succeeded",
+          metadata: { broadcast_id: due.id, account_id: due.account_id, payment_stage: "initial" }
+        }));
+      }
+      return new Response(JSON.stringify({
+        id: "re_unstarted_pending_123", payment_intent: due.initial_payment_ref,
+        amount: 250, currency: "usd", status: "pending"
+      }));
+    }
   });
   assert.deepEqual(result, { due: true, claimed: true, refunded: false, status: "pending" });
   const queued = calls.find(call => call.sql.includes("live_broadcast_email_outbox"));
