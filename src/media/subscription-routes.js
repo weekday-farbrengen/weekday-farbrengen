@@ -201,6 +201,10 @@ export async function handleHostedStorageSubscriptionRoute({
     if (typeof data.idempotencyKey !== "string" || !/^[A-Za-z0-9:_-]{16,200}$/.test(data.idempotencyKey)) {
       return json({ error: "A valid checkout request ID is required." }, 400);
     }
+    await env.DB.prepare(
+      "UPDATE media_storage_subscriptions SET status='incomplete_expired',updated_at=? WHERE account_id=? " +
+      "AND status IN ('checkout_pending','incomplete') AND checkout_session_id IS NULL AND stripe_subscription_id IS NULL AND created_at<?"
+    ).bind(nowIso, account.id, new Date(nowMs - 24 * 60 * 60 * 1000).toISOString()).run();
     let pricing;
     try { pricing = await quote(env, account.id, nowIso, fetchImpl); }
     catch (error) { return json({ error: error.message || "Hosted-storage pricing is unavailable." }, 503); }
@@ -283,7 +287,7 @@ export async function handleHostedStorageSubscriptionRoute({
       return json({ checkoutUrl: session.url, monthlyAmountCents: pricing.totalAmountCents, storageBlocks: pricing.storageBlocks });
     } catch (error) {
       await env.DB.prepare(
-        "UPDATE media_storage_subscriptions SET status='incomplete',updated_at=? WHERE id=? AND account_id=? AND status='checkout_pending'"
+        "UPDATE media_storage_subscriptions SET status='incomplete_expired',updated_at=? WHERE id=? AND account_id=? AND status='checkout_pending'"
       ).bind(nowIso, localId, account.id).run();
       return json({ error: "Could not start Stripe Checkout. No subscription was activated." }, 502);
     }
@@ -303,7 +307,6 @@ export async function handleHostedStorageSubscriptionRoute({
     if (!existing || !existing.stripe_subscription_id || !["active","trialing"].includes(existing.status)) {
       return json({ error: "An active hosted-storage subscription is required before increasing paid capacity." }, 409);
     }
-    if (existing.pending_storage_blocks) return json({ error: "A previous storage increase is still awaiting payment confirmation." }, 409);
     if (!existing.current_period_end || !Number.isFinite(Date.parse(existing.current_period_end))) {
       return json({ error: "The current Stripe billing period could not be verified. No storage increase was made." }, 409);
     }
@@ -339,7 +342,37 @@ export async function handleHostedStorageSubscriptionRoute({
       : existing.current_period_end;
     const items = stripeSubscription.items?.data || [];
     const item = items.find(value => value.price?.id === pricing.priceId);
-    if (!item || Number(item.quantity) !== Number(existing.storage_blocks)) {
+    if (!item) {
+      return json({ error: "The current Stripe price could not be matched to the saved subscription. Contact support before changing capacity." }, 409);
+    }
+    const stripeQuantity = Number(item.quantity);
+    if (existing.pending_storage_blocks) {
+      const pendingBlocks = Number(existing.pending_storage_blocks);
+      if (stripeQuantity === pendingBlocks) {
+        return json({
+          ok: true, status: "awaiting_payment_confirmation",
+          storageBlocks: pendingBlocks, monthlyAmountCents: pricing.totalAmountCents,
+          message: "Stripe already has the requested storage quantity. The allocation remains pending until the next invoice is paid."
+        });
+      }
+      if (stripeQuantity === Number(existing.storage_blocks)) {
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE media_storage_subscriptions SET pending_storage_blocks=NULL,pending_allocated_bytes=NULL," +
+            "pending_unit_amount_cents=NULL,pending_consent_id=NULL,pending_effective_at=NULL,pending_grant_snapshot_at=NULL,updated_at=? " +
+            "WHERE id=? AND account_id=? AND pending_storage_blocks=?"
+          ).bind(nowIso, existing.id, account.id, pendingBlocks),
+          env.DB.prepare(
+            "UPDATE media_storage_billing_consents SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL"
+          ).bind(nowIso, existing.pending_consent_id, account.id)
+        ]);
+        return json({
+          error: "The previous storage increase was not applied in Stripe. Its pending claim has been cleared safely; refresh the quote and submit the increase again."
+        }, 409);
+      }
+      return json({ error: "Stripe's storage quantity matches neither the current nor pending allocation. No further change was made; contact support for reconciliation." }, 409);
+    }
+    if (stripeQuantity !== Number(existing.storage_blocks)) {
       return json({ error: "The current Stripe price or storage quantity does not match the saved subscription. Contact support before changing capacity." }, 409);
     }
 
