@@ -573,12 +573,43 @@ test("failed archive multipart abort persists its upload ID for the next schedul
     { uploadId }
   );
   assert.equal(persisted, true);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 1, "a confirmed D1 write does not need a follow-up read");
   assert.ok(calls[0].sql.includes("SET archive_upload_id=?"));
   assert.deepEqual(calls[0].args, [
     uploadId, "archive_multipart_abort_pending", "archive-object", "archive-job"
   ]);
-  assert.ok(calls[1].sql.includes("SELECT archive_upload_id"));
+});
+
+test("a confirmed archive multipart checkpoint survives a transient read-path outage", async () => {
+  let reads = 0;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              async run() {
+                assert.ok(sql.includes("SET archive_upload_id=?"));
+                return { meta: { changes: 1 } };
+              },
+              async first() {
+                reads++;
+                throw new Error("D1 read path temporarily unavailable");
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const persisted = await persistArchiveMultipartRetryCheckpoint(
+    env,
+    { id: "archive-job" },
+    { id: "archive-object" },
+    { uploadId: "confirmed-upload-id" }
+  );
+  assert.equal(persisted, true);
+  assert.equal(reads, 0, "a successful write acknowledgement is sufficient confirmation");
 });
 
 test("archive multipart retry remains blocked when the upload ID cannot be checkpointed", async () => {
