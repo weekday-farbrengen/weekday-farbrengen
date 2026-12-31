@@ -66,3 +66,11 @@ This addendum supersedes earlier statements in this document that Production upl
 - The final multipart digest is a SHA-256 digest of the canonical ordered part manifest (`sha256-part-manifest-v1`), not an independently recomputed whole-file SHA-256. Each part is hashed by the Worker; completion verifies object size and content type.
 - Hosted-storage billing is independently disabled (`HOSTED_STORAGE_BILLING_ENABLED=false`). Upload enablement does not enable checkout or capacity upgrades.
 - Continue to require controlled acceptance for resume, cancellation/cleanup, quota boundaries, account isolation, download/playback, and archive/pointer reconciliation. Until the whole project reaches 100%, use Production only and do not use Staging.
+
+## Multipart checkpoint retry reconciliation — December 31, 2026
+
+- PR [#247](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/247) adds bounded three-attempt D1 persistence retries for newly created hosted-upload and archive multipart upload IDs, with regression coverage for transient D1 failures.
+- The change is merged as `16afc60b6f615842ea4075f5987d537175cd0c9d` and deployed to Production in run [#52983916476](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52983916476). Remote D1 migrations and atomic Worker/assets/secrets deployment succeeded; post-merge Security and CodeQL also passed.
+- Recovery boundary: if all D1 checkpoint attempts fail and R2 abort also fails, the unknown multipart upload ID cannot be enumerated through the current Worker R2 binding API. The implementation retains the reservation and related source/archive state fail-closed. This is not guaranteed orphan-upload cleanup.
+- This deployment does not establish successful real-device uploads, resume, cancellation, quota, account isolation, download/playback, or archive-pointer reconciliation. Those acceptance requirements remain open. Production-only policy remains in force; do not use Staging.
+
