@@ -41,6 +41,11 @@ async function refundExpiredExtension({ env, row, nowIso, fetchImpl }) {
       row.payment_intent_id, refund.amountCents, refund.currency, refundStatus, refund.failureReason,
       nowIso, nowIso, refundStatus === "succeeded" ? (refund.createdAt || nowIso) : null).run();
     if (refundStatus !== "succeeded") {
+      if (refundStatus === "failed") {
+        await env.DB.prepare(
+          "UPDATE live_broadcast_extensions SET status='failed',updated_at=? WHERE id=? AND status='pending'"
+        ).bind(nowIso, row.id).run();
+      }
       return { retry: true, reason: refundStatus === "failed" ? "extension_refund_failed" : "extension_refund_pending", refundStatus };
     }
     await env.DB.prepare(
@@ -136,7 +141,7 @@ export async function processLivestreamExtensionRefundEvent({ env, event, nowIso
     nowIso, nowIso, status === "succeeded" ? occurredAt : null).run();
   if (status === "succeeded") {
     await env.DB.prepare(
-      "UPDATE live_broadcast_extensions SET status='refunded',updated_at=? WHERE id=? AND status='pending'"
+      "UPDATE live_broadcast_extensions SET status='refunded',updated_at=? WHERE id=? AND status IN ('pending','failed')"
     ).bind(nowIso, extension.id).run();
   } else if (status === "failed") {
     await env.DB.prepare(
