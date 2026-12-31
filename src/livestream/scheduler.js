@@ -451,12 +451,20 @@ export async function processPendingLivestreamSettlements(env, {
       !Number.isSafeInteger(initialCents) || initialCents !== 250) {
     return { due: true, settled: false, reason: "invalid_billing_limits" };
   }
-  const extensionPaidCents = Number(due.extension_paid_cents || 0);
+  let extensionPaidCents = Number(due.extension_paid_cents || 0);
   if (!Number.isSafeInteger(extensionPaidCents) || extensionPaidCents < 0 ||
       initialCents + extensionPaidCents > maximumTotalCents) {
     return { due: true, settled: false, reason: "invalid_extension_payment_ledger" };
   }
   const totalCents = Math.min(charge.totalCents, maximumTotalCents);
+  const overpaymentCents = Math.max(0, initialCents + extensionPaidCents - totalCents);
+  if (overpaymentCents > 0) {
+    const refund = await refundUnusedPaidExtensions(env, due, overpaymentCents, nowIso, fetchImpl, logger);
+    if (refund.retry) {
+      return { due: true, settled: false, reason: refund.reason, refundedCents: refund.refundedCents || 0 };
+    }
+    extensionPaidCents = Math.max(0, extensionPaidCents - Number(refund.refundedCents || 0));
+  }
   const finalBalanceCents = Math.max(0, totalCents - initialCents - extensionPaidCents);
   const maximumRemainingCents = Math.max(0, maximumTotalCents - initialCents - extensionPaidCents);
 
