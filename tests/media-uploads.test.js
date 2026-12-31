@@ -26,9 +26,11 @@ function part(overrides = {}) {
   return { part_number: 1, size_bytes: valid.sizeBytes, sha256: digest, etag, ...overrides };
 }
 function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, httpMetadata: { contentType: "video/mp4" } },
-  headSequence = null, batchChanges = 1, uploadedParts = [], billingState = null, accountPartRateCount = 1 } = {}) {
+  headSequence = null, batchChanges = 1, uploadedParts = [], billingState = null, accountPartRateCount = 1,
+  multipartPersistFailures = 0, abortFails = false } = {}) {
   const calls = { batches: 0, batchStatements: [], prepared: [], events: [], deletes: [], heads: [],
-    partNumbers: [], completed: 0, aborted: 0, created: 0, parts: uploadedParts, partInsertValues: null, accountRateLimit: null };
+    partNumbers: [], completed: 0, aborted: 0, created: 0, parts: uploadedParts, partInsertValues: null,
+    accountRateLimit: null, multipartCheckpointAttempts: 0, multipartUploadIdPersisted: false };
   const DB = {
     prepare(sql) {
       return { bind(...values) { const statement = { sql, values }; calls.prepared.push(statement); return {
@@ -47,6 +49,14 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
         },
         all: async () => ({ results: calls.parts.slice().sort((a,b) => a.part_number-b.part_number) }),
         run: async () => {
+          if (sql.startsWith("UPDATE media_upload_reservations SET multipart_upload_id")) {
+            calls.multipartCheckpointAttempts++;
+            if (multipartPersistFailures > 0) {
+              multipartPersistFailures--;
+              throw new Error("D1 temporarily unavailable");
+            }
+            calls.multipartUploadIdPersisted = true;
+          }
           if (sql.includes("INSERT INTO media_upload_parts")) {
             calls.partInsertValues = values;
             const record = { part_number: values[4], size_bytes: values[5], sha256: values[6], etag: values[7] };
@@ -61,7 +71,10 @@ function mockEnv({ enabled = true, mediaRow = row(), object = { size: 1024, http
     batch: async statements => { calls.batches++; calls.events.push("quota-reservation-batch"); calls.batchStatements = statements; return statements.map(() => ({ meta: { changes: batchChanges } })); }
   };
   const MEDIA_BUCKET = {
-    createMultipartUpload: async key => { calls.created++; calls.events.push("r2-multipart-create"); return { key, uploadId: "mock-upload-id", abort: async () => { calls.aborted++; } }; },
+    createMultipartUpload: async key => { calls.created++; calls.events.push("r2-multipart-create"); return { key, uploadId: "mock-upload-id", abort: async () => {
+      calls.aborted++;
+      if (abortFails) throw new Error("R2 temporarily unavailable");
+    } }; },
     resumeMultipartUpload: (key, uploadId) => ({
       uploadPart: async (number, body) => {
         calls.partNumbers.push(number);
@@ -183,6 +196,18 @@ test("completion is idempotent after the item and reservation are ready", async 
   assert.equal(response.status,200);
   assert.equal((await response.json()).alreadyCompleted,true);
   assert.equal(mock.calls.heads.length,0);
+});
+
+test("upload initialization retries its durable multipart checkpoint when the first D1 write and R2 abort fail", async () => {
+  const mock = mockEnv({ mediaRow: null, multipartPersistFailures: 1, abortFails: true });
+  const response = await context("/api/media/uploads/intents", mock.env, { body: valid });
+  assert.equal(response.status, 503);
+  assert.equal(mock.calls.created, 1);
+  assert.equal(mock.calls.aborted, 1);
+  assert.equal(mock.calls.multipartCheckpointAttempts, 2,
+    "the retry after the initial failed checkpoint must persist the upload ID");
+  assert.equal(mock.calls.multipartUploadIdPersisted, true,
+    "scheduled cleanup can now resume the failed abort using the durable upload ID");
 });
 
 test("part upload is authenticated, account-scoped, size-checked, hashed, and persisted server-side", async () => {
