@@ -90,7 +90,7 @@ async function blockActivationForOutstandingBalance({ env, broadcast, event, now
     "AND (prior.initial_payment_status!='succeeded' OR prior.final_payment_status!='succeeded'))"
   ).bind(
     startedAt,
-    new Date(Date.parse(startedAt) + broadcast.paid_through_ms).toISOString(),
+    new Date(Date.parse(startedAt) + Number(broadcast.paid_through_ms || broadcast.max_duration_ms)).toISOString(),
     null,
     nowIso,
     broadcast.id,
@@ -210,7 +210,7 @@ async function handleLiveStreamState({ env, event, nowIso, fetchImpl }) {
         (broadcast.ended_at && Date.parse(recordingAt) >= Date.parse(broadcast.ended_at))) {
       return { ignored: true };
     }
-    const deadline = new Date(Date.parse(recordingAt) + broadcast.paid_through_ms).toISOString();
+    const deadline = new Date(Date.parse(recordingAt) + Number(broadcast.paid_through_ms || broadcast.max_duration_ms)).toISOString();
     const corrected = await env.DB.prepare(
       "UPDATE live_broadcasts SET started_at=?,hard_deadline_at=?,updated_at=? " +
       "WHERE id=? AND status IN ('live','ending','ended') AND started_at=? " +
@@ -266,7 +266,7 @@ async function handleLiveStreamState({ env, event, nowIso, fetchImpl }) {
       return guarded;
     }
     const startedAt = broadcast.started_at || eventTime(event, nowIso);
-    const deadline = new Date(new Date(startedAt).getTime() + broadcast.paid_through_ms).toISOString();
+    const deadline = new Date(new Date(startedAt).getTime() + Number(broadcast.paid_through_ms || broadcast.max_duration_ms)).toISOString();
     await env.DB.prepare(
       "UPDATE live_broadcasts SET status='live',started_at=COALESCE(started_at,?), " +
       "hard_deadline_at=?,mux_asset_id=COALESCE(mux_asset_id,?),updated_at=? " +
@@ -331,7 +331,7 @@ async function handleLiveStreamState({ env, event, nowIso, fetchImpl }) {
       return { ignored: true, invalidEndTime: true };
     }
     const nextStatus = broadcast.recording_choice === "none" ? "ended" : "ending";
-    const deadline = new Date(new Date(startedAt).getTime() + broadcast.paid_through_ms).toISOString();
+    const deadline = new Date(new Date(startedAt).getTime() + Number(broadcast.paid_through_ms || broadcast.max_duration_ms)).toISOString();
     await env.DB.prepare(
       "UPDATE live_broadcasts SET status=?,started_at=COALESCE(started_at,?), " +
       "hard_deadline_at=COALESCE(hard_deadline_at,?),ended_at=COALESCE(ended_at,?), " +
@@ -412,7 +412,7 @@ async function handleCompletedAsset({ env, event, nowIso, fetchImpl }) {
     if (Number.isFinite(createdMs)) startedAt = new Date(createdMs).toISOString();
   }
   if (!startedAt) startedAt = eventTime(event, nowIso);
-  const deadline = new Date(new Date(startedAt).getTime() + broadcast.paid_through_ms).toISOString();
+  const deadline = new Date(new Date(startedAt).getTime() + Number(broadcast.paid_through_ms || broadcast.max_duration_ms)).toISOString();
   // Asset completion can lag the actual stream end. It queues the recording
   // but must never establish the billable end timestamp; the signed live-stream
   // idle/disabled event is the authoritative end-time source.
