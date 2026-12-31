@@ -443,3 +443,35 @@ This addendum supersedes conflicting earlier statements in this tracker.
 6. Only after the relevant evidence passes: explicit owner approval for each release-gate change.
 
 **Progress estimate:** Hosted media & livestream remains at the prior rough estimate of **65%**. The new implementation safeguards and successful deployments do not close live acceptance items, so the percentage is intentionally not increased. Continue Production-only work until the full project reaches 100%; do not use Staging.
+
+
+## Hosted media & livestream progress reconciliation — December 31, 2026
+
+This is the latest evidence-based addendum and supersedes older status statements above where they conflict.
+
+### Production changes and checks
+
+- PR [#210](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/210) added explicit user-confirmed cleanup of a local browser recording recovery copy after the saved file is verified. Merged and deployed to Production.
+- PR [#211](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/211) prevents starting a new local recording while a prior recovery copy remains, avoiding accidental replacement of the only browser recovery reference. Merged and deployed to Production.
+- PR [#212](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/212) restored discovery of completed local recording recovery sessions after reload. Merged and deployed to Production in deployment #399 (run [#52888874645](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52888874645)).
+- PR [#213](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/213) marks a stopped local recording recovery session completed only after queued checkpoints settle successfully; if any checkpoint failed, the session is deliberately not marked complete. It merged as `de45faadfa2cfc76e4443d2c092468621c0ce8b0`. Production deployment #400 (run [#52889303782](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52889303782)) completed successfully, including application preflight, remote D1 migration, secret preparation, and atomic Worker/assets deployment. Security checks passed. Post-merge CodeQL was still running at the time of this reconciliation.
+- PR [#206](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/206) corrected obsolete RealtimeKit custom-storage documentation: RealtimeKit recording remains disabled; Mux supplies the temporary master for optional R2 import. The actual external-RTMP interoperability gate remains closed. Documentation-only PR merged.
+- PR [#195](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/195) updated the unified-account implementation record to reflect PR #194's Production deployment and the still-pending manual end-to-end acceptance. Documentation-only PR merged.
+
+### Recording and release-gate status
+
+- The browser-only recorder now has explicit recovery safeguards for completed copies, cleanup, sequential recordings, and checkpoint completion. These are code/automated-test improvements, not proof of uninterrupted recording or device acceptance. Browser/device shutdown can still prevent final data or download; users must keep the page open and verify the saved file.
+- Hosted uploads remain enabled in Production (`MEDIA_UPLOADS_ENABLED=true`) with private R2 storage. Hosted-storage billing remains independently gated off (`HOSTED_STORAGE_BILLING_ENABLED=false`). Real upload/resume/cancel/quota/isolation/download/playback and archive/pointer reconciliation acceptance remains outstanding.
+- Livestream checkout and provider startup remain fail-closed while `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset. Do not enable it until real account-level RealtimeKit-to-Mux interoperability and shutdown behavior are proven. No live payment, refund, broadcast, or provider acceptance is claimed.
+- No synthetic Live webhook events, charges, refunds, destructive tests, or real-customer data mutations were performed as part of PRs #210–#213.
+
+### Remaining acceptance evidence
+
+1. Controlled private Production hosted-media upload, listing, download/playback, and cleanup using a non-sensitive owner/test file.
+2. Separate controlled verification of upload resume, cancellation/cleanup, quota boundaries, account isolation, checksum behavior, and media/archive pointer reconciliation.
+3. Approved hosted-storage billing lifecycle acceptance (checkout, invoices, failures, cancellation/resubscription, refunds, retries); billing remains disabled until separately approved.
+4. Actual RealtimeKit-to-Mux RTMP interoperability, host join/reconnect/disconnect, shutdown, signed public/private playback, recording import, and no-record cleanup; livestream checkout remains fail-closed.
+5. Android Chrome, iOS Safari, and desktop recording/host/viewer acceptance.
+6. Explicit owner approval before any customer-impacting release-gate change.
+
+**Progress estimate remains approximately 65%.** The additional implementation safeguards and successful Production deployments do not replace the remaining runtime/provider/device acceptance evidence. Continue Production-only development/configuration/testing until the entire project reaches 100%; do not use Staging.
