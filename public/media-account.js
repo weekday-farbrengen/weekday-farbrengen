@@ -318,11 +318,12 @@ const billingPortal=document.getElementById("media-billing-portal");
 const billingMessage=document.getElementById("media-billing-message");
 let latestBillingQuote=null;
 let latestBillingSubscription=null;
+let hostedStorageBillingEnabled=false;
 const money=cents=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(cents||0)/100);
 function updateBillingButtons(){
   const accepted=!!billingConsent?.checked;
-  if(billingCheckout)billingCheckout.disabled=!accepted||!latestBillingQuote;
-  if(billingUpgrade)billingUpgrade.disabled=!accepted||!latestBillingQuote;
+  if(billingCheckout)billingCheckout.disabled=!hostedStorageBillingEnabled||!accepted||!latestBillingQuote;
+  if(billingUpgrade)billingUpgrade.disabled=!hostedStorageBillingEnabled||!accepted||!latestBillingQuote;
 }
 async function loadBilling(){
   if(!billingCurrent)return;
@@ -338,6 +339,7 @@ async function loadBilling(){
   try{
     const statusResult=await mediaApi("/api/media/billing/status",{method:"GET",headers:{}});
     latestBillingSubscription=statusResult.subscription||null;
+    hostedStorageBillingEnabled=statusResult.billingEnabled===true;
     if(latestBillingSubscription){
       const s=latestBillingSubscription;
       billingCurrent.textContent="Subscription: "+s.status.replaceAll("_"," ")+". Paid allocation: "+formatBytes(s.allocated_bytes)+
@@ -364,9 +366,9 @@ async function loadBilling(){
     billingQuote.hidden=false;
     billingQuote.textContent="Approved allocation: "+q.storageBlocks+" × 2 GB = "+formatBytes(q.allocatedBytes)+". Price: "+money(q.unitAmountCents)+" per 2 GB each month. One monthly payment: "+money(q.totalAmountCents)+".";
     if(!existing){
-      billingConsentRow.hidden=false;
+      billingConsentRow.hidden=!hostedStorageBillingEnabled;
       billingConsentText.textContent="I authorize one recurring monthly payment of "+money(q.totalAmountCents)+" for "+q.storageBlocks+" × 2 GB of hosted storage at "+money(q.unitAmountCents)+" per 2 GB block, including the first 2 GB.";
-      billingCheckout.hidden=false;
+      billingCheckout.hidden=!hostedStorageBillingEnabled;
       billingUpgrade.hidden=true;
     }else if(existing.pending_storage_blocks){
       billingConsentRow.hidden=true;
@@ -374,10 +376,10 @@ async function loadBilling(){
       billingUpgrade.hidden=true;
       billingMessage.textContent="A storage increase to "+existing.pending_storage_blocks+" × 2 GB is pending Stripe billing confirmation. The extra capacity is not available yet.";
     }else if(["active","trialing"].includes(existing.status)&&q.storageBlocks>Number(existing.storage_blocks)){
-      billingConsentRow.hidden=false;
+      billingConsentRow.hidden=!hostedStorageBillingEnabled;
       billingConsentText.textContent="I authorize one recurring monthly payment of "+money(q.totalAmountCents)+" for "+q.storageBlocks+" × 2 GB at "+money(q.unitAmountCents)+" per 2 GB block. The increase takes effect after the next monthly invoice is paid; no immediate prorated charge is requested.";
       billingCheckout.hidden=true;
-      billingUpgrade.hidden=false;
+      billingUpgrade.hidden=!hostedStorageBillingEnabled;
     }else{
       billingConsentRow.hidden=true;
       billingCheckout.hidden=true;
@@ -393,6 +395,12 @@ async function loadBilling(){
   }catch(error){
     billingQuote.hidden=true;
     billingCurrent.textContent+=(billingCurrent.textContent?" ":"")+"Monthly pricing is not configured in this environment yet; no hosted-storage subscription can be started.";
+  }
+  if(!hostedStorageBillingEnabled){
+    billingConsentRow.hidden=true;
+    billingCheckout.hidden=true;
+    billingUpgrade.hidden=true;
+    billingMessage.textContent="New hosted-storage subscriptions and capacity increases are not open yet. Existing subscriptions can still be managed or canceled. No new payment will be taken.";
   }
   if(billingConsent)billingConsent.checked=false;
   updateBillingButtons();
