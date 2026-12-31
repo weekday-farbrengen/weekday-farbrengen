@@ -795,7 +795,9 @@ test("host token refresh is not returned if shutdown wins the provider-call race
     id: broadcastId, account_id: "acct-1", status: "live",
     realtimekit_meeting_id: meetingId,
     realtimekit_host_participant_id: participantId,
-    hard_deadline_at: "2026-12-22T06:00:00.000Z"
+    hard_deadline_at: "2026-12-22T06:00:00.000Z",
+    started_at: "2026-12-22T00:00:00.000Z",
+    max_duration_ms: 21600000
   });
   Object.assign(env, {
     REALTIMEKIT_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
