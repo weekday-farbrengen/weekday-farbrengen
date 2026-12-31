@@ -548,3 +548,15 @@ This is the latest evidence-based addendum and supersedes older status snapshots
 - Hosted uploads remain enabled in Production. Hosted-storage billing remains disabled (`HOSTED_STORAGE_BILLING_ENABLED=false`). Livestream checkout/provider startup remain fail-closed while `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset.
 - **Hosted media & livestream remains approximately 65%.** The percentage is not increased by code/deployment alone. The remaining critical evidence is controlled private upload/resume/cancel/quota/isolation/playback/archive verification; hosted-storage Stripe lifecycle acceptance; actual RealtimeKit-to-Mux broadcast/shutdown/recording-import acceptance; and Android/iOS/desktop testing.
 - No Staging, real customer payment/refund, synthetic Production Live webhook, destructive R2 test, or real-customer data mutation was used for this implementation/recovery work.
+
+## PR #247 multipart recovery deployment reconciliation — December 31, 2026
+
+This addendum supersedes the immediately preceding implementation snapshot where it conflicts.
+
+- PR [#247](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/247) merged as `16afc60b6f615842ea4075f5987d537175cd0c9d`.
+- Production deployment run [#52983916476](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52983916476) succeeded, including application preflight, remote D1 migrations, production secret preparation, and atomic Worker/assets/secrets deployment.
+- Post-merge Security checks run [#52983916415](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52983916415) and CodeQL run [#52983916735](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52983916735) succeeded. PR checks included 596 passing security regression tests.
+- The deployed follow-up retries D1 persistence of newly created R2 multipart IDs up to three times for hosted uploads and archive copies. If all D1 retries and R2 abort fail, the multipart ID remains undiscoverable through the current Worker binding API; reservations and related objects remain fail-closed. This does not guarantee orphan multipart cleanup.
+- Current main is `16afc60b6f615842ea4075f5987d537175cd0c9d`. No Staging deployment or live payment/refund, synthetic Live webhook, destructive R2, or customer-data test was performed.
+- Hosted media and livestream remain approximately 65% pending runtime upload/resume/cancel/quota/isolation/playback/archive acceptance, billing lifecycle acceptance, actual RealtimeKit-to-Mux interoperability and broadcast lifecycle acceptance, and supported-device testing. Do not raise the estimate based on source changes or deployment alone.
+
