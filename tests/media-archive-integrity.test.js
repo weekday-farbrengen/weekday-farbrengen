@@ -284,8 +284,9 @@ test("resubscription cleanup retains the multipart ID and retries when R2 abort 
     "the upload ID must remain available for the next scheduled retry");
   assert.equal(calls.some(call => call.sql.includes("completed_at=COALESCE")), false,
     "the job must not be marked complete while R2 abort is unconfirmed");
-  assert.equal(calls.length, 1, "only the initial atomic cleanup claim may be written");
+  assert.equal(calls.length, 2, "the cleanup claim must be released after the graceful R2 abort failure");
   assert.match(calls[0].sql, /SET status='superseded'/);
+  assert.ok(calls[1].sql.includes("SET cleanup_claimed_until=NULL"));
 });
 
 
