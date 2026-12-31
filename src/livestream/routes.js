@@ -205,7 +205,9 @@ async function reconcilePendingPaymentIntents({ env, broadcast, accountId, nowIs
     }
   ];
   for (const item of stages) {
-    if ((item.status !== "pending" && !(item.stage === "initial" && item.status === "failed")) || !item.reference) continue;
+    if ((item.status !== "pending" &&
+        !(item.status === "failed" && (item.stage === "initial" || broadcast.final_payment_requires_action === 1))) ||
+        !item.reference) continue;
     try {
       const intent = await retrieveStripePaymentIntent({ env, paymentIntentId: item.reference, fetchImpl });
       if (intent.customerId !== broadcast.provider_customer_ref ||
@@ -232,7 +234,7 @@ async function reconcilePendingPaymentIntents({ env, broadcast, accountId, nowIs
         "UPDATE live_broadcasts SET " + item.statusColumn + "=?," + item.actionColumn + "=?,updated_at=? " +
         "WHERE id=? AND account_id=? AND " +
         (item.stage === "initial" ? "initial_payment_ref=?" : "final_payment_ref=?") +
-        " AND " + item.statusColumn + (item.stage === "initial" ? " IN ('pending','failed')" : "='pending'")
+        " AND " + item.statusColumn + " IN ('pending','failed')"
       ).bind(nextStatus, requiresAction, nowIso, broadcast.id, accountId, item.reference).run();
     } catch (error) {
       console.warn("Livestream PaymentIntent reconciliation will retry", broadcast.id, item.stage,
@@ -716,33 +718,100 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       return json({ error: "Card payment recovery is not configured yet." }, 503);
     }
     const broadcast = await env.DB.prepare(
-      "SELECT id,provider_customer_ref,final_payment_ref,final_payment_cents," +
-      "final_payment_status,final_payment_requires_action FROM live_broadcasts WHERE id=? AND account_id=?"
+      "SELECT id,provider_customer_ref,final_payment_ref,final_payment_cents,final_payment_status," +
+      "final_payment_requires_action,initial_payment_cents,maximum_charge_cents " +
+      "FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(finalPaymentSessionMatch[1], account.id).first();
     if (!broadcast) return json({ error: "Livestream not found." }, 404);
-    if (!broadcast.final_payment_ref || broadcast.final_payment_requires_action !== 1 ||
+    if (broadcast.final_payment_requires_action !== 1 ||
         !["pending", "failed"].includes(broadcast.final_payment_status)) {
       return json({ error: "There is no final payment awaiting customer action." }, 409);
     }
+    const amountCents = Number(broadcast.final_payment_cents);
+    const maximumAuthorizedCents = Number(broadcast.maximum_charge_cents) - Number(broadcast.initial_payment_cents);
+    if (!broadcast.provider_customer_ref || !Number.isSafeInteger(amountCents) || amountCents < 1 ||
+        !Number.isSafeInteger(maximumAuthorizedCents) || amountCents > maximumAuthorizedCents) {
+      return json({ error: "The outstanding balance is outside the authorized livestream payment limit." }, 409);
+    }
+    const referenceToReplace = broadcast.final_payment_ref || null;
+    let payment = null;
+    let reusedExistingPayment = false;
+    if (referenceToReplace) {
+      try {
+        const existingPayment = await retrieveStripePaymentIntent({
+          env, paymentIntentId: referenceToReplace, fetchImpl
+        });
+        if (existingPayment.customerId !== broadcast.provider_customer_ref ||
+            existingPayment.amountCents !== amountCents || existingPayment.currency !== "usd" ||
+            existingPayment.metadata?.broadcast_id !== broadcast.id ||
+            existingPayment.metadata?.account_id !== account.id ||
+            existingPayment.metadata?.payment_stage !== "final_balance") {
+          return json({ error: "The final payment session could not be verified." }, 409);
+        }
+        if (existingPayment.status === "succeeded") {
+          await env.DB.prepare(
+            "UPDATE live_broadcasts SET final_payment_status='succeeded',final_payment_requires_action=0,updated_at=? " +
+            "WHERE id=? AND account_id=? AND final_payment_ref=? AND final_payment_status IN ('pending','failed')"
+          ).bind(nowIso, broadcast.id, account.id, referenceToReplace).run();
+          return json({ ok: true, paymentIntentId: existingPayment.paymentIntentId,
+            amountCents, status: "succeeded", publishableKey: env.STRIPE_PUBLISHABLE_KEY });
+        }
+        if (existingPayment.status === "processing") {
+          await env.DB.prepare(
+            "UPDATE live_broadcasts SET final_payment_status='pending',final_payment_requires_action=0,updated_at=? " +
+            "WHERE id=? AND account_id=? AND final_payment_ref=? AND final_payment_status IN ('pending','failed')"
+          ).bind(nowIso, broadcast.id, account.id, referenceToReplace).run();
+          return json({ ok: true, paymentIntentId: existingPayment.paymentIntentId,
+            amountCents, status: "processing", publishableKey: env.STRIPE_PUBLISHABLE_KEY });
+        }
+        if (["requires_payment_method", "requires_action", "requires_confirmation"].includes(existingPayment.status)) {
+          payment = existingPayment;
+          reusedExistingPayment = true;
+        } else if (existingPayment.status !== "canceled") {
+          return json({ error: "Stripe returned an unexpected final payment state. Refresh your livestream page or contact support." }, 409);
+        }
+      } catch (error) {
+        if (error?.status !== 404) {
+          return json({ error: "The existing final payment could not be checked safely. Please retry shortly; no second payment was created." }, 503);
+        }
+      }
+    }
     try {
-      const payment = await retrieveStripePaymentIntent({
-        env, paymentIntentId: broadcast.final_payment_ref, fetchImpl
-      });
-      if (payment.customerId !== broadcast.provider_customer_ref ||
-          payment.amountCents !== Number(broadcast.final_payment_cents) ||
-          !payment.clientSecret) {
-        return json({ error: "The final payment session could not be verified." }, 409);
+      if (!payment) {
+        payment = await createFinalLivestreamRecoveryPayment({
+          env, customerId: broadcast.provider_customer_ref, broadcastId: broadcast.id,
+          accountId: account.id, amountCents, maximumAuthorizedCents,
+          idempotencyKey: "wf-live-final-recovery-" + broadcast.id + "-" + (referenceToReplace || amountCents),
+          fetchImpl
+        });
+      }
+      if (!payment.clientSecret || payment.amountCents !== amountCents) {
+        return json({ error: "Stripe did not return a usable final payment session." }, 503);
+      }
+      const nextStatus = payment.status === "requires_action" ? "pending" :
+        reusedExistingPayment && ["requires_payment_method", "requires_confirmation"].includes(payment.status) ? "failed" : "pending";
+      const saved = await env.DB.prepare(
+        "UPDATE live_broadcasts SET final_payment_ref=?,final_payment_status=?,final_payment_requires_action=1,updated_at=? " +
+        "WHERE id=? AND account_id=? AND final_payment_ref IS ? AND final_payment_status IN ('pending','failed') " +
+        "AND final_payment_requires_action=1 AND final_payment_cents=?"
+      ).bind(payment.paymentIntentId, nextStatus, nowIso, broadcast.id, account.id, referenceToReplace, amountCents).run();
+      if (saved?.meta?.changes !== 1) {
+        const current = await env.DB.prepare(
+          "SELECT final_payment_ref,final_payment_status,final_payment_cents FROM live_broadcasts WHERE id=? AND account_id=?"
+        ).bind(broadcast.id, account.id).first();
+        if (current?.final_payment_ref !== payment.paymentIntentId ||
+            !["pending", "failed"].includes(current.final_payment_status) ||
+            Number(current.final_payment_cents) !== amountCents) {
+          return json({ error: "The final payment session changed while it was being prepared. Refresh your livestream page and try again." }, 409);
+        }
       }
       return json({
-        ok: true,
-        paymentIntentId: payment.paymentIntentId,
-        clientSecret: payment.clientSecret,
-        publishableKey: env.STRIPE_PUBLISHABLE_KEY,
-        amountCents: payment.amountCents,
-        status: payment.status
+        ok: true, paymentIntentId: payment.paymentIntentId, clientSecret: payment.clientSecret,
+        publishableKey: env.STRIPE_PUBLISHABLE_KEY, amountCents, status: payment.status,
+        needsCard: payment.status !== "requires_action"
       });
     } catch {
-      return json({ error: "The final payment session is temporarily unavailable." }, 503);
+      return json({ error: "The final payment session is temporarily unavailable. Your outstanding balance remains due; please retry." }, 503);
     }
   }
 
@@ -755,7 +824,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     ).bind(paymentStatusMatch[1], account.id).first();
     if (!payment) return json({ error: "Livestream draft not found." }, 404);
     if ((["pending", "failed"].includes(payment.initial_payment_status) && payment.initial_payment_ref) ||
-        (payment.final_payment_status === "pending" && payment.final_payment_ref)) {
+        (["pending", "failed"].includes(payment.final_payment_status) && payment.final_payment_requires_action === 1 && payment.final_payment_ref)) {
       payment = await reconcilePendingPaymentIntents({ env, broadcast: payment, accountId: account.id, nowIso, nowMs, fetchImpl });
     }
     return json({

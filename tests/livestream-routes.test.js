@@ -64,6 +64,17 @@ function makeEnv({ account = true, circle = true, outstandingBalance = null, sto
             async run() {
               calls.push({ sql, args, method: "run" });
               if (sql.includes("UPDATE live_broadcasts SET final_payment_ref=?") &&
+                  sql.includes("final_payment_status=?")) {
+                const row = liveRows.find(item => item.id === args[3] && item.account_id === args[4] &&
+                  ["pending", "failed"].includes(item.final_payment_status) && item.final_payment_ref === args[5] &&
+                  item.final_payment_requires_action === 1 && Number(item.final_payment_cents) === args[6]);
+                if (row) {
+                  row.final_payment_ref = args[0]; row.final_payment_status = args[1];
+                  row.final_payment_requires_action = 1; row.updated_at = args[2];
+                }
+                return { meta: { changes: row ? 1 : 0 } };
+              }
+              if (sql.includes("UPDATE live_broadcasts SET final_payment_ref=?") &&
                   sql.includes("final_payment_status='pending'")) {
                 const row = liveRows.find(item => item.id === args[2] && item.account_id === args[3] &&
                   item.final_payment_status === "refunded" && item.final_payment_ref === args[4] &&
@@ -1231,6 +1242,77 @@ test("final-payment session cannot expose another account's Stripe client secret
   });
   assert.equal(result.status, 404);
   assert.equal(stripeCalled, false);
+});
+
+test("final-payment session creates a new on-session PaymentIntent when no saved payment method exists", async () => {
+  const { env, liveRows } = makeEnv();
+  enableCheckout(env);
+  const id = "82345678-1234-4234-8234-123456789abc";
+  const broadcast = {
+    id, account_id: "acct-1", provider_customer_ref: "cus_final_123456",
+    final_payment_ref: null, final_payment_cents: 500, final_payment_status: "failed",
+    final_payment_requires_action: 1, initial_payment_cents: 250, maximum_charge_cents: 3000
+  };
+  liveRows.push(broadcast);
+  const stripeCalls = [];
+  const result = await handleLivestreamRoute({
+    request: request("/api/livestream/broadcasts/" + id + "/final-payment-session", { method: "GET" }),
+    env, json: jsonResponse,
+    fetchImpl: async (url, options) => {
+      stripeCalls.push({ url: String(url), method: options.method, key: options.headers["idempotency-key"] });
+      return jsonResponse({
+        id: "pi_final_new_123456", client_secret: "pi_final_new_secret",
+        amount: 500, currency: "usd", customer: broadcast.provider_customer_ref,
+        status: "requires_payment_method"
+      });
+    }
+  });
+  const payload = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(payload.paymentIntentId, "pi_final_new_123456");
+  assert.equal(payload.status, "requires_payment_method");
+  assert.equal(payload.needsCard, true);
+  assert.equal(broadcast.final_payment_ref, "pi_final_new_123456");
+  assert.equal(broadcast.final_payment_status, "pending");
+  assert.equal(stripeCalls.length, 1);
+  assert.equal(stripeCalls[0].key, "wf-live-final-recovery-" + id + "-500");
+});
+
+test("final-payment session replaces a canceled PaymentIntent instead of returning an unusable client secret", async () => {
+  const { env, liveRows } = makeEnv();
+  enableCheckout(env);
+  const id = "92345678-1234-4234-8234-123456789abc";
+  const oldReference = "pi_final_old_123456";
+  const customerId = "cus_final_123456";
+  const broadcast = {
+    id, account_id: "acct-1", provider_customer_ref: customerId,
+    final_payment_ref: oldReference, final_payment_cents: 500, final_payment_status: "failed",
+    final_payment_requires_action: 1, initial_payment_cents: 250, maximum_charge_cents: 3000
+  };
+  liveRows.push(broadcast);
+  const stripeCalls = [];
+  const result = await handleLivestreamRoute({
+    request: request("/api/livestream/broadcasts/" + id + "/final-payment-session", { method: "GET" }),
+    env, json: jsonResponse,
+    fetchImpl: async (url, options) => {
+      stripeCalls.push({ url: String(url), method: options.method, key: options.headers["idempotency-key"] });
+      if (options.method === "GET") return jsonResponse({
+        id: oldReference, client_secret: "pi_final_old_secret", amount: 500, currency: "usd",
+        customer: customerId, status: "canceled",
+        metadata: { broadcast_id: id, account_id: "acct-1", payment_stage: "final_balance" }
+      });
+      return jsonResponse({
+        id: "pi_final_replacement_123456", client_secret: "pi_final_replacement_secret",
+        amount: 500, currency: "usd", customer: customerId, status: "requires_payment_method"
+      });
+    }
+  });
+  const payload = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(payload.paymentIntentId, "pi_final_replacement_123456");
+  assert.equal(broadcast.final_payment_ref, "pi_final_replacement_123456");
+  assert.equal(stripeCalls.length, 2);
+  assert.equal(stripeCalls[1].key, "wf-live-final-recovery-" + id + "-" + oldReference);
 });
 
 test("payment status cannot disclose another account's payment state", async () => {

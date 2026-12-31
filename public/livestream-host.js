@@ -162,7 +162,8 @@ async function loadDrafts(){
  const data=await response.json();
  const broadcasts=data.broadcasts||[];
  await Promise.all(broadcasts.filter(item=>
-  ["pending","failed"].includes(item.initialPaymentStatus)||item.finalPaymentStatus==="pending"
+  ["pending","failed"].includes(item.initialPaymentStatus)||item.finalPaymentStatus==="pending"||
+  (item.finalPaymentStatus==="failed"&&item.finalPaymentRequiresAction)
  ).map(async item=>{
   try{
    const statusResponse=await fetch("/api/livestream/broadcasts/"+encodeURIComponent(item.id)+"/payment-status",{
@@ -257,10 +258,10 @@ async function beginFinalPayment(broadcastId,button){
    await loadDrafts();
    return;
   }
-  if(data.status!=="requires_payment_method"&&data.status!=="requires_action"){
+  if(data.status!=="requires_payment_method"&&data.status!=="requires_action"&&data.status!=="requires_confirmation"){
    throw new Error("Stripe returned an unexpected payment state. Do not submit another payment; refresh your livestream drafts or contact support.");
   }
-  currentPaymentNeedsCard=data.status==="requires_payment_method";
+  currentPaymentNeedsCard=typeof data.needsCard==="boolean"?data.needsCard:data.status!=="requires_action";
   stripeElements=currentPaymentNeedsCard?stripeClient.elements({clientSecret:data.clientSecret}):null;
   if(stripeElements)stripeElements.create("payment").mount("#payment-element");
   $("payment-heading").textContent="Verify final duration payment";
