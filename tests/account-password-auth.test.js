@@ -10,7 +10,8 @@ test("password credentials are optional for users and administrators and preserv
  assert.match(sql,/CREATE TABLE account_password_reset_tokens/);
  const auth=await read("src/account-password-auth.js");
  assert.match(auth,/PBKDF2/);
- assert.match(auth,/ITERATIONS=310000/);
+ assert.match(auth,/ITERATIONS=100000/);
+ assert.match(auth,/iterations!==ITERATIONS/);
  assert.match(auth,/Password must be 12/);
  assert.match(auth,/accountForRequest/);
  assert.match(auth,/currentAdmin/);
@@ -63,7 +64,9 @@ test("credential enrollment runs through the authenticated Worker route",async()
  const response=await worker.fetch(request,env);
  assert.equal(response.status,200);
  assert.deepEqual(await response.json(),{ok:true});
- assert.ok(calls.some(x=>x.sql.includes("UPDATE user_accounts SET username=")));
+ const saved=calls.find(x=>x.sql.includes("UPDATE user_accounts SET username="));
+ assert.ok(saved);
+ assert.equal(saved.args[3],100000);
 });
 
 test("credential enrollment returns a safe incident reference when D1 fails",async()=>{
