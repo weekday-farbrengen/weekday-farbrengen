@@ -220,3 +220,66 @@ test("resubscription cleanup never points to an archive that no longer matches i
   assert.ok(calls.some(call => call.sql.includes("UPDATE media_archive_objects SET status='failed'")));
   assert.ok(calls.some(call => call.sql.includes("UPDATE media_archive_jobs SET status='blocked'")));
 });
+
+
+test("resubscription cleanup retains the multipart ID and retries when R2 abort fails", async () => {
+  const sourceKey = "accounts/account-a/items/item-a";
+  const archiveKey = "archives/hosted-media/account-a/job-a/item-a";
+  const uploadId = "archive-upload-pending";
+  const calls = [];
+  const archiveRow = {
+    id: "archive-object-pending",
+    job_id: "job-pending",
+    media_item_id: "item-a",
+    source_object_key: sourceKey,
+    archive_object_key: archiveKey,
+    archive_upload_id: uploadId,
+    size_bytes: 8000000,
+    status: "copying",
+    current_object_key: sourceKey
+  };
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async all() {
+                return sql.includes("SELECT o.*,i.object_key AS current_object_key")
+                  ? { results: [archiveRow] }
+                  : { results: [] };
+              },
+              async run() {
+                calls.push({ sql, args });
+                return { meta: { changes: 1 } };
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head(key) {
+        return key === sourceKey ? { size: 8000000, etag: "source-etag" } : null;
+      },
+      resumeMultipartUpload(key, id) {
+        assert.equal(key, archiveKey);
+        assert.equal(id, uploadId);
+        return { async abort() { throw new Error("R2 temporarily unavailable"); } };
+      }
+    }
+  };
+
+  const result = await cleanSupersededArchive(
+    env,
+    { id: "job-pending", account_id: "account-a" },
+    "2026-12-31T03:00:00.000Z"
+  );
+
+  assert.equal(result, false);
+  assert.equal(calls.some(call => call.sql.includes("SET archive_upload_id=NULL")), false,
+    "the upload ID must remain available for the next scheduled retry");
+  assert.equal(calls.some(call => call.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false,
+    "the job must not be marked complete while R2 abort is unconfirmed");
+  assert.deepEqual(calls, [], "no D1 cleanup state is committed when R2 abort fails");
+});
