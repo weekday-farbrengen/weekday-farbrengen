@@ -147,13 +147,21 @@ export async function handleHostedStorageSubscriptionRoute({
   const account = await accountForRequest(request, env, nowIso);
   if (!account) return json({ error: "Sign in to manage hosted storage." }, 401);
 
+  // Upload availability and paid subscription availability are separate release decisions.
+  // Keep checkout and upgrades closed unless the dedicated billing switch is explicitly true.
+  if ((isCheckout || isUpgrade) && env.HOSTED_STORAGE_BILLING_ENABLED !== "true") {
+    return json({ error: "Hosted-storage subscriptions are not open yet. Your included storage and existing recordings remain available; no new payment will be taken." }, 503);
+  }
   if (isStatus) {
     const subscription = await env.DB.prepare(
       "SELECT status,storage_blocks,allocated_bytes,unit_amount_cents,currency,interval,current_period_start," +
       "current_period_end,cancel_at_period_end,canceled_at,grace_started_at,grace_until,last_payment_status " +
       "FROM media_storage_subscriptions WHERE account_id=? ORDER BY created_at DESC LIMIT 1"
     ).bind(account.id).first();
-    return json({ subscription: subscription || null });
+    return json({
+      subscription: subscription || null,
+      billingEnabled: env.HOSTED_STORAGE_BILLING_ENABLED === "true"
+    });
   }
 
   if (isQuote) {
