@@ -33,7 +33,7 @@ test("host can request a fresh token and rejoin the same active broadcast after 
 
 
 test("completed local recording recovery data is cleared only after explicit user verification", () => {
-  assert.match(recording, /id="record-clear-recovery"/);
+  assert.match(recordPage, /id="record-clear-recovery"/);
   assert.match(recording, /await checkpointQueue;[\s\S]*?await recoveryDelete\(recoverySessionId\)/);
   assert.match(recording, /The browser recovery copy has been cleared from this device/);
   assert.match(recordPage, /I verified the saved file — clear browser recovery copy/);
