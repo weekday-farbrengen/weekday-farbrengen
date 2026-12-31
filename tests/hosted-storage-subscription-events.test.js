@@ -310,7 +310,8 @@ test("subscription update cannot supersede archive work when cancellation wins t
       } }
     }
   });
-  assert.equal(result.processed, true);
+  assert.equal(result.ignored, true);
+  assert.equal(result.stale, true);
   assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false);
 });
 
