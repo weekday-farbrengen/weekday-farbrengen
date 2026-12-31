@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeUploadsRemain, claimHostedStorageArchiveProcessingLease, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs, releaseHostedStorageArchiveProcessingLease } from "../src/media/subscription-archive.js";
+import { activeUploadsRemain, claimHostedStorageArchiveProcessingLease, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs, persistArchiveMultipartRetryCheckpoint, releaseHostedStorageArchiveProcessingLease } from "../src/media/subscription-archive.js";
 
 const row = { size_bytes: 8_000_000, archive_etag: "verified-etag-123" };
 
@@ -540,4 +540,67 @@ test("archive copy and verification work has one shared expiring lease across Wo
   const nextRunLease = await claimHostedStorageArchiveProcessingLease(env, job, nowIso);
   assert.equal(nextRunLease, firstLease, "a normally completed batch must release work for the next scheduled run");
   assert.equal(writes.filter(write => write.sql.includes("SET cleanup_claimed_until=?")).length, 3);
+});
+
+
+test("failed archive multipart abort persists its upload ID for the next scheduled retry", async () => {
+  const calls = [];
+  const uploadId = "new-r2-upload-id";
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args, method: "run" });
+                return { meta: { changes: 1 } };
+              },
+              async first() {
+                calls.push({ sql, args, method: "first" });
+                return { archive_upload_id: uploadId };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const persisted = await persistArchiveMultipartRetryCheckpoint(
+    env,
+    { id: "archive-job" },
+    { id: "archive-object" },
+    { uploadId }
+  );
+  assert.equal(persisted, true);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].sql.includes("SET archive_upload_id=?"));
+  assert.deepEqual(calls[0].args, [
+    uploadId, "archive_multipart_abort_pending", "archive-object", "archive-job"
+  ]);
+  assert.ok(calls[1].sql.includes("SELECT archive_upload_id"));
+});
+
+test("archive multipart retry remains blocked when the upload ID cannot be checkpointed", async () => {
+  const env = {
+    DB: {
+      prepare() {
+        return {
+          bind() {
+            return {
+              async run() { throw new Error("D1 unavailable"); },
+              async first() { return null; }
+            };
+          }
+        };
+      }
+    }
+  };
+  const persisted = await persistArchiveMultipartRetryCheckpoint(
+    env,
+    { id: "archive-job" },
+    { id: "archive-object" },
+    { uploadId: "unpersisted-upload-id" }
+  );
+  assert.equal(persisted, false);
 });

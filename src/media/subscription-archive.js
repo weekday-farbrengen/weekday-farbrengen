@@ -122,6 +122,24 @@ async function syncArchiveObjects(env, job, nowIso) {
   return items.length;
 }
 
+export async function persistArchiveMultipartRetryCheckpoint(env, job, row, createdUpload) {
+  if (typeof createdUpload?.uploadId !== "string" || !createdUpload.uploadId) return false;
+  try {
+    await env.DB.prepare(
+      "UPDATE media_archive_objects SET archive_upload_id=?,last_error_code=? " +
+      "WHERE id=? AND job_id=? AND status='pending' AND archive_upload_id IS NULL"
+    ).bind(createdUpload.uploadId, "archive_multipart_abort_pending", row.id, job.id).run();
+    const checkpoint = await env.DB.prepare(
+      "SELECT archive_upload_id FROM media_archive_objects WHERE id=? AND job_id=? AND status='pending'"
+    ).bind(row.id, job.id).first();
+    return checkpoint?.archive_upload_id === createdUpload.uploadId;
+  } catch (error) {
+    console.error("Could not persist hosted-storage archive multipart retry checkpoint", job.id,
+      String(error?.message || "checkpoint failed").slice(0, 120));
+    return false;
+  }
+}
+
 async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
   if (await activeUploadsRemain(env, job.account_id, nowIso)) return false;
   const { results: rows = [] } = await env.DB.prepare(
@@ -231,7 +249,18 @@ async function copyPendingObjects(env, job, nowIso, notifyAdmin) {
       }
     } catch (error) {
       if (createdUpload?.abort) {
-        try { await createdUpload.abort(); } catch {}
+        try {
+          await createdUpload.abort();
+        } catch {
+          // R2 created an upload but the D1 checkpoint may have failed. If the
+          // abort is also unavailable, persist the upload ID when possible and
+          // leave the object pending so the next scheduled run can resume it.
+          // Never mark this job blocked while a recoverable multipart ID exists.
+          if (await persistArchiveMultipartRetryCheckpoint(env, job, row, createdUpload)) {
+            console.warn("Hosted-storage archive multipart abort deferred for retry", job.id, row.id);
+            return false;
+          }
+        }
       }
       await recordFailure(env, job, row, String(error?.message || "r2_archive_multipart_failed").slice(0, 80), notifyAdmin);
       return false;
