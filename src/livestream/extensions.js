@@ -164,9 +164,17 @@ export async function processLivestreamExtensionStripeEvent({ env, event, nowIso
       !/^[0-9a-f-]{36}$/i.test(accountId || "") ||
       !/^pi_[A-Za-z0-9]+$/.test(intent.id || "")) return { ignored: true };
   const row = await env.DB.prepare(
-    "SELECT id,broadcast_id,account_id,payment_intent_id,status FROM live_broadcast_extensions WHERE id=? AND broadcast_id=? AND account_id=?"
+    "SELECT e.id,e.broadcast_id,e.account_id,e.extension_ms,e.extension_price_cents,e.payment_intent_id,e.status,b.provider_customer_ref " +
+    "FROM live_broadcast_extensions e JOIN live_broadcasts b ON b.id=e.broadcast_id AND b.account_id=e.account_id " +
+    "WHERE e.id=? AND e.broadcast_id=? AND e.account_id=?"
   ).bind(extensionId, broadcastId, accountId).first();
   if (!row || row.payment_intent_id !== intent.id) return { ignored: true };
+  const normalizedIntent = {
+    paymentIntentId: intent.id,
+    customerId: typeof intent.customer === "string" ? intent.customer : intent.customer?.id || null,
+    amountCents: intent.amount, currency: intent.currency, metadata: intent.metadata || {}
+  };
+  if (!validIntent(normalizedIntent, row)) return { ignored: true, reason: "extension_payment_identity_mismatch" };
   const occurredAt = Number.isSafeInteger(event.created) && event.created > 0
     ? new Date(event.created * 1000).toISOString() : nowIso;
   const paymentStatus = event.type === "payment_intent.succeeded" && intent.status === "succeeded" ? "succeeded" :
