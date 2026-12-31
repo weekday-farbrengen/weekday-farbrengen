@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { processHostedStorageStripeEvent } from "../src/media/subscription-webhook.js";
+import { processHostedStorageStripeEvent, isStaleHostedStorageSubscriptionEvent } from "../src/media/subscription-webhook.js";
 
 const localId = "storage_local_123";
 const accountId = "account_123";
@@ -17,6 +17,7 @@ const subscription = {
   status: "checkout_pending",
   last_payment_status: null,
   last_payment_event_created: null,
+  last_subscription_event_created: null,
   pending_storage_blocks: null,
   pending_effective_at: null,
   grace_started_at: null,
@@ -361,4 +362,38 @@ test("customer.subscription.resumed restores active status and supersedes pendin
   assert.ok(update);
   assert.equal(update.args[1], "active");
   assert.ok(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")));
+});
+
+test("older Stripe subscription lifecycle events cannot overwrite newer subscription state", async () => {
+  const newerEventCreated = 1798464000;
+  const DB = fakeDb({ row: { ...subscription, status: "active", last_subscription_event_created: newerEventCreated } });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_subscription_deleted_old_123",
+      type: "customer.subscription.deleted",
+      created: newerEventCreated - 60,
+      data: { object: {
+        id: subscriptionId,
+        object: "subscription",
+        status: "canceled",
+        canceled_at: newerEventCreated - 60,
+        ended_at: newerEventCreated - 60,
+        metadata: { hosted_storage_record_id: localId }
+      } }
+    }
+  });
+  assert.equal(result.ignored, true);
+  assert.equal(result.stale, true);
+  assert.equal(result.reason, "older_subscription_lifecycle_event");
+  assert.equal(DB.calls.some(call => call.sql.includes("UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status='canceled'")), false);
+  assert.equal(DB.calls.some(call => call.sql.includes("INSERT OR IGNORE INTO media_archive_jobs")), false);
+});
+
+test("subscription lifecycle event timestamp guard ignores strictly older timestamps", () => {
+  assert.equal(isStaleHostedStorageSubscriptionEvent(100, 99), true);
+  assert.equal(isStaleHostedStorageSubscriptionEvent(100, 100), false);
+  assert.equal(isStaleHostedStorageSubscriptionEvent(100, 101), false);
+  assert.equal(isStaleHostedStorageSubscriptionEvent(null, 99), false);
 });
