@@ -54,8 +54,8 @@ db.execute(
 )
 db.executescript((root / "migrations/0050_hosted_storage_grant_allocation_snapshot.sql").read_text())
 assert db.execute(
-    "SELECT grant_bytes_included FROM media_storage_subscriptions WHERE id='storage_sub_legacy'"
-).fetchone()[0] == 4000000000
+    "SELECT grant_snapshot_at FROM media_storage_subscriptions WHERE id='storage_sub_legacy'"
+).fetchone()[0] == now
 
 # Hosted-storage invoice payment state only advances by Stripe event creation time.
 db.execute(
@@ -65,9 +65,9 @@ db.execute(
     ("storage_sub_a", "acct_a", "price_test", 1, 2000000000, 76, "active", now, now),
 )
 assert db.execute(
-    "SELECT last_payment_event_created,grant_bytes_included,pending_grant_bytes_included " +
+    "SELECT last_payment_event_created,grant_snapshot_at,pending_grant_snapshot_at " +
     "FROM media_storage_subscriptions WHERE id='storage_sub_a'"
-).fetchone() == (None, 0, None)
+).fetchone() == (None, now, None)
 advanced = db.execute(
     """UPDATE media_storage_subscriptions SET last_payment_event_created=?
        WHERE id=? AND (last_payment_event_created IS NULL OR last_payment_event_created<=?)""",
