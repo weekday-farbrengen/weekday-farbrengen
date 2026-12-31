@@ -12,6 +12,8 @@ test("password credentials are optional for users and administrators and preserv
  assert.match(auth,/PBKDF2/);
  assert.match(auth,/ITERATIONS=100000/);
  assert.match(auth,/iterations!==ITERATIONS/);
+ assert.match(auth,/columns=type==="user"\?"id,email_normalized,status,password_salt,password_hash,password_iterations"/);
+ assert.match(auth,/columns=type==="user"\?"id,email_normalized,status,password_salt,password_hash,password_iterations":"id,email_normalized,status,password_salt,password_hash,password_iterations,role"/);
  assert.match(auth,/Password must be 12/);
  assert.match(auth,/accountForRequest/);
  assert.match(auth,/currentAdmin/);
