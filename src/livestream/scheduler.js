@@ -546,7 +546,8 @@ export async function processUnstartedLivestreamRefunds(env, {
     if (error?.status === 404) {
       return updateUnstartedPaymentState("failed", "payment_intent_not_found");
     }
-    await updateUnstartedPaymentState(due.initial_payment_status, "payment_intent_lookup_failed");
+    const retry = await updateUnstartedPaymentState(due.initial_payment_status, "payment_intent_lookup_failed");
+    if (retry.staleAttempt) return retry;
     logger?.error?.("Unstarted livestream payment state could not be confirmed.", {
       broadcastId: due.id, errorCode: error?.code || "stripe_payment_lookup_failed"
     });
@@ -559,7 +560,8 @@ export async function processUnstartedLivestreamRefunds(env, {
       paymentIntent.metadata?.broadcast_id !== due.id ||
       paymentIntent.metadata?.account_id !== due.account_id ||
       paymentIntent.metadata?.payment_stage !== "initial") {
-    await updateUnstartedPaymentState(due.initial_payment_status, "payment_intent_identity_mismatch");
+    const retry = await updateUnstartedPaymentState(due.initial_payment_status, "payment_intent_identity_mismatch");
+    if (retry.staleAttempt) return retry;
     logger?.error?.("Unstarted livestream PaymentIntent did not match its broadcast.", { broadcastId: due.id });
     return { due: true, claimed: true, refunded: false, reason: "payment_intent_identity_mismatch", retryAt };
   }
