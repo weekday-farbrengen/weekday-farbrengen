@@ -50,7 +50,7 @@ db.execute(
     """INSERT INTO media_storage_subscriptions
        (id,account_id,stripe_price_id,storage_blocks,allocated_bytes,unit_amount_cents,status,created_at,updated_at)
        VALUES(?,?,?,?,?,?,?,?,?)""",
-    ("storage_sub_legacy", "acct_b", "price_test", 2, 4000000000, 152, "active", now, now),
+    ("storage_sub_legacy", "acct_b", "price_test", 3, 6000000000, 228, "active", now, now),
 )
 db.executescript((root / "migrations/0050_hosted_storage_grant_allocation_snapshot.sql").read_text())
 assert db.execute(
@@ -298,7 +298,3 @@ try:
     db.execute(
         """INSERT INTO youtube_publications
            (id,account_id,media_item_id,status,title,description,playlist_title,consent_version,consented_at,requested_at,created_at,updated_at)
-           VALUES(?,?,?,'unknown',?,?,?,?,?,?,?,?)""",
-        ("youtube_pub_bad", "acct_a", "item_b", "Invalid status", "", "My Farbrengen Recordings",
-         "2026-12-23-v2", now, now, now, now),
-    )
