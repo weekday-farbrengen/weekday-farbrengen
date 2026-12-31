@@ -80,6 +80,7 @@ const uploadButton=document.getElementById("media-upload-button");
 const uploadCancelButton=document.getElementById("media-upload-cancel");
 const uploadStatus=document.getElementById("media-upload-status");
 const libraryList=document.getElementById("media-library-list");
+let libraryNextCursor=null;
 const quotaLabel=document.getElementById("media-quota");
 const storageRequestForm=document.getElementById("media-storage-request-form");
 const storageRequestButton=document.getElementById("media-storage-request-button");
@@ -192,21 +193,78 @@ function mediaElement(item){
       youtubeArea.append(publish);
     }).catch(()=>{});
   }
+  const actions=document.createElement("div");
+  actions.className="record-actions";
+  const rename=document.createElement("button");
+  rename.type="button";rename.className="btn outline";rename.textContent="Rename";
+  rename.addEventListener("click",async()=>{
+    const displayName=prompt("Recording name:",item.display_name);
+    if(displayName===null||!displayName.trim())return;
+    rename.disabled=true;
+    try{
+      await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/name",{method:"POST",body:JSON.stringify({displayName})});
+      await loadLibrary();
+    }catch(error){showStatus(error.message,true)}
+    finally{rename.disabled=false}
+  });
+  const visibility=document.createElement("button");
+  visibility.type="button";visibility.className="btn outline";
+  visibility.textContent=item.visibility==="public"?"Make private":"Make public";
+  visibility.addEventListener("click",async()=>{
+    const next=item.visibility==="public"?"private":"public";
+    const warning=next==="public"
+      ?"Anyone with the public link will be able to view this recording. Make it public?"
+      :"Make this hosted recording private and revoke its public link? A YouTube copy already published or already uploading may remain separate and may need to be removed in YouTube Studio.";
+    if(!confirm(warning))return;
+    visibility.disabled=true;
+    try{
+      await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/visibility",{method:"POST",body:JSON.stringify({visibility:next})});
+      await loadLibrary();
+    }catch(error){showStatus(error.message,true)}
+    finally{visibility.disabled=false}
+  });
+  const remove=document.createElement("button");
+  remove.type="button";remove.className="btn outline";remove.textContent="Delete recording";
+  remove.addEventListener("click",async()=>{
+    if(!confirm("Permanently delete this hosted recording and free its storage? Any copy already published to YouTube remains separate and may stay public."))return;
+    remove.disabled=true;
+    try{
+      const result=await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/delete",{method:"POST",body:JSON.stringify({confirm:true})});
+      showStatus(result.message||"Deletion requested.");
+      await loadLibrary();
+    }catch(error){showStatus(error.message,true);remove.disabled=false}
+  });
+  actions.append(rename,visibility,remove);
+  card.append(actions);
   return card;
 }
-async function loadLibrary(){
+async function loadLibrary({append=false}={}){
   try{
     try{const yt=await mediaApi("/api/media/youtube/status",{method:"GET",headers:{}});youtubePublishingEnabled=yt.enabled===true}catch{youtubePublishingEnabled=false}
-    const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
+    const cursor=append?libraryNextCursor:null;
+    if(append&&!cursor)return;
+    const result=await mediaApi("/api/media/items"+(cursor?"?cursor="+encodeURIComponent(cursor):""),{method:"GET",headers:{}});
     libraryPanel.hidden=false;
     const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2000000000;
     const reserved=result.quota.reservedBytes||0,available=result.quota.availableBytes??Math.max(0,total-used-reserved);
     latestAvailableBytes=available;
     quotaLabel.textContent=formatBytes(used)+" used of "+formatBytes(total)+". "+formatBytes(reserved)+" reserved for uploads/livestreams; "+formatBytes(available)+" available.";
     await loadStorageRequest();
-    libraryList.replaceChildren();
-    if(!result.items.length){const empty=document.createElement("p");empty.textContent="Your library is empty. Upload a recording to get started.";libraryList.append(empty)}
+    if(!append)libraryList.replaceChildren();
+    const existingMore=libraryList.querySelector("[data-load-more]");
+    if(existingMore)existingMore.remove();
+    if(!append&&!result.items.length){const empty=document.createElement("p");empty.textContent="Your library is empty. Upload a recording to get started.";libraryList.append(empty)}
     for(const item of result.items)libraryList.append(mediaElement(item));
+    libraryNextCursor=result.nextCursor||null;
+    if(libraryNextCursor){
+      const more=document.createElement("button");more.type="button";more.className="btn outline";more.dataset.loadMore="true";more.textContent="Load more recordings";
+      more.addEventListener("click",async()=>{
+        more.disabled=true;more.textContent="Loading…";
+        await loadLibrary({append:true});
+        if(more.isConnected){more.disabled=false;more.textContent="Retry loading recordings"}
+      });
+      libraryList.append(more);
+    }
   }catch(error){
     if(error.message.includes("not enabled")){libraryPanel.hidden=true;document.getElementById("media-account-intro").textContent="Your account is ready. Hosted uploads and the media library are not enabled on this environment yet."}
     else{uploadStatus.textContent=error.message}

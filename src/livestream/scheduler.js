@@ -345,6 +345,76 @@ export async function cleanupCompletedMuxAssets(env, {
  * persisted its actual end time. The charge is rounded up to 30-minute
  * intervals and capped at the host-approved maximum.
  */
+async function refundUnusedPaidExtensions(env, broadcast, overpaymentCents, nowIso, fetchImpl, logger) {
+  if (overpaymentCents <= 0) return { refundedCents: 0 };
+  const extensions = await env.DB.prepare(
+    "SELECT id,payment_intent_id,extension_price_cents FROM live_broadcast_extensions " +
+    "WHERE broadcast_id=? AND account_id=? AND status='succeeded' AND payment_intent_id IS NOT NULL " +
+    "ORDER BY created_at DESC,id DESC"
+  ).bind(broadcast.id, broadcast.account_id).all();
+  let remaining = overpaymentCents;
+  let refundedCents = 0;
+  for (const extension of extensions?.results || []) {
+    if (remaining <= 0) break;
+    const state = await env.DB.prepare(
+      "SELECT COALESCE(SUM(CASE WHEN status='succeeded' THEN amount_cents ELSE 0 END),0) AS succeeded_cents," +
+      "COALESCE(SUM(CASE WHEN status='pending' THEN amount_cents ELSE 0 END),0) AS pending_cents," +
+      "COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END),0) AS failed_attempts " +
+      "FROM live_broadcast_extension_refunds WHERE extension_id=?"
+    ).bind(extension.id).first();
+    if (Number(state?.pending_cents || 0) > 0) {
+      return { retry: true, reason: "extension_overpayment_refund_pending", refundedCents };
+    }
+    const alreadyRefunded = Number(state?.succeeded_cents || 0);
+    const available = Math.max(0, Number(extension.extension_price_cents) - alreadyRefunded);
+    if (available <= 0) continue;
+    const amountCents = Math.min(available, remaining);
+    const attempt = Number(state?.failed_attempts || 0) + 1;
+    try {
+      const refund = await refundLivestreamPayment({
+        env,
+        paymentIntentId: extension.payment_intent_id,
+        amountCents,
+        idempotencyKey: "wf-live-extension-settlement-refund-" + extension.id + "-" + attempt + "-" + amountCents,
+        metadata: {
+          broadcast_id: broadcast.id,
+          account_id: broadcast.account_id,
+          extension_id: extension.id,
+          reason: "unused_paid_livestream_extension"
+        },
+        fetchImpl
+      });
+      const status = refund.status === "succeeded" ? "succeeded" :
+        ["failed","canceled"].includes(refund.status) ? "failed" : "pending";
+      await env.DB.prepare(
+        "INSERT INTO live_broadcast_extension_refunds(id,stripe_refund_id,extension_id,broadcast_id,account_id," +
+        "payment_reference,amount_cents,currency,status,failure_reason,created_at,updated_at,provider_succeeded_at) " +
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(stripe_refund_id) DO UPDATE SET " +
+        "status=CASE WHEN live_broadcast_extension_refunds.status='succeeded' THEN 'succeeded' ELSE excluded.status END," +
+        "failure_reason=excluded.failure_reason,updated_at=excluded.updated_at," +
+        "provider_succeeded_at=COALESCE(live_broadcast_extension_refunds.provider_succeeded_at,excluded.provider_succeeded_at)"
+      ).bind(crypto.randomUUID(), refund.refundId, extension.id, broadcast.id, broadcast.account_id,
+        extension.payment_intent_id, refund.amountCents, refund.currency, status, refund.failureReason,
+        nowIso, nowIso, status === "succeeded" ? (refund.createdAt || nowIso) : null).run();
+      if (status !== "succeeded") {
+        logger?.error?.("Unused livestream extension refund will retry.", {
+          broadcastId: broadcast.id, extensionId: extension.id, status
+        });
+        return { retry: true, reason: status === "failed" ? "extension_overpayment_refund_failed" : "extension_overpayment_refund_pending", refundedCents };
+      }
+      remaining -= amountCents;
+      refundedCents += amountCents;
+    } catch (error) {
+      logger?.error?.("Unused livestream extension refund will retry.", {
+        broadcastId: broadcast.id, extensionId: extension.id, errorCode: error?.code || "stripe_refund_failed"
+      });
+      return { retry: true, reason: "extension_overpayment_refund_request_failed", refundedCents };
+    }
+  }
+  if (remaining > 0) return { retry: true, reason: "extension_overpayment_exceeds_refundable_payments", refundedCents };
+  return { refundedCents };
+}
+
 export async function processPendingLivestreamSettlements(env, {
   nowMs = Date.now(),
   fetchImpl = fetch,
@@ -356,7 +426,10 @@ export async function processPendingLivestreamSettlements(env, {
   const due = await env.DB.prepare(
     "SELECT b.id,b.account_id,a.email_normalized AS account_email,b.status,b.started_at,b.ended_at,b.maximum_charge_cents,b.initial_payment_cents," +
     "b.initial_payment_status,b.initial_payment_method_ref,b.provider_customer_ref,b.final_payment_ref," +
-    "b.final_payment_status,b.final_payment_attempted_at " +
+    "b.final_payment_status,b.final_payment_attempted_at," +
+    "COALESCE((SELECT SUM(e.extension_price_cents-COALESCE((SELECT SUM(r.amount_cents) FROM live_broadcast_extension_refunds r " +
+    "WHERE r.extension_id=e.id AND r.status='succeeded'),0)) FROM live_broadcast_extensions e " +
+    "WHERE e.broadcast_id=b.id AND e.payment_succeeded_at IS NOT NULL),0) AS extension_paid_cents " +
     "FROM live_broadcasts b JOIN media_accounts a ON a.id=b.account_id WHERE b.status IN ('ending','ended') AND b.ended_at IS NOT NULL " +
     "AND b.started_at IS NOT NULL AND b.initial_payment_status='succeeded' " +
     "AND b.final_payment_status IN ('not_started','pending') AND b.final_payment_ref IS NULL " +
@@ -378,8 +451,22 @@ export async function processPendingLivestreamSettlements(env, {
       !Number.isSafeInteger(initialCents) || initialCents !== 250) {
     return { due: true, settled: false, reason: "invalid_billing_limits" };
   }
+  let extensionPaidCents = Number(due.extension_paid_cents || 0);
+  if (!Number.isSafeInteger(extensionPaidCents) || extensionPaidCents < 0 ||
+      initialCents + extensionPaidCents > maximumTotalCents) {
+    return { due: true, settled: false, reason: "invalid_extension_payment_ledger" };
+  }
   const totalCents = Math.min(charge.totalCents, maximumTotalCents);
-  const finalBalanceCents = Math.max(0, totalCents - initialCents);
+  const overpaymentCents = Math.max(0, initialCents + extensionPaidCents - totalCents);
+  if (overpaymentCents > 0) {
+    const refund = await refundUnusedPaidExtensions(env, due, overpaymentCents, nowIso, fetchImpl, logger);
+    if (refund.retry) {
+      return { due: true, settled: false, reason: refund.reason, refundedCents: refund.refundedCents || 0 };
+    }
+    extensionPaidCents = Math.max(0, extensionPaidCents - Number(refund.refundedCents || 0));
+  }
+  const finalBalanceCents = Math.max(0, totalCents - initialCents - extensionPaidCents);
+  const maximumRemainingCents = Math.max(0, maximumTotalCents - initialCents - extensionPaidCents);
 
   if (finalBalanceCents === 0) {
     const completed = await env.DB.prepare(
@@ -418,7 +505,7 @@ export async function processPendingLivestreamSettlements(env, {
       broadcastId: due.id,
       accountId: due.account_id,
       amountCents: finalBalanceCents,
-      maximumAuthorizedCents: maximumTotalCents - initialCents,
+      maximumAuthorizedCents: maximumRemainingCents,
       idempotencyKey: "wf-live-final-" + due.id,
       fetchImpl
     });

@@ -88,6 +88,28 @@ test("media library lists only the signed-in account's ready items and reports i
   assert.deepEqual(listQuery.values, [account.id]);
 });
 
+test("media library returns a stable cursor when more than 100 recordings exist", async () => {
+  const items = Array.from({ length: 101 }, (_, index) => ({
+    id: String(index).padStart(8, "0") + "-1111-4111-8111-111111111111",
+    display_name: "Recording " + index,
+    content_type: "video/mp4",
+    size_bytes: 1,
+    visibility: "private",
+    created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString()
+  }));
+  const mock = makeEnv({ items });
+  const response = await request("/api/media/items", {}, mock.env);
+  const result = await response.json();
+  assert.equal(result.items.length, 100);
+  assert.ok(result.nextCursor);
+  const cursor = result.nextCursor;
+  const next = await request("/api/media/items?cursor=" + encodeURIComponent(cursor), {}, mock.env);
+  assert.equal(next.status, 200);
+  const query = mock.calls.sql.find(call => call.sql.includes("created_at<?"));
+  assert.ok(query);
+  assert.equal(query.values[0], account.id);
+});
+
 test("private media stream verifies account ownership before reading R2", async () => {
   const mock = makeEnv({ item: null });
   const response = await request("/api/media/items/" + mediaId + "/content", {}, mock.env);
@@ -273,3 +295,116 @@ test("two-account privacy isolation: Account B cannot list, play, or download Ac
 function ownedObjectKey(ownerId, itemId) {
   return "accounts/" + ownerId + "/items/" + itemId;
 }
+
+function makeMediaManagementEnv({ accountSignedIn = true, archive = null, deleteFails = false } = {}) {
+  const calls = { updates: [], deletes: [], sql: [] };
+  const item = {
+    id: mediaId,
+    object_key: "accounts/" + account.id + "/items/" + mediaId,
+    display_name: "Recording.mp4",
+    visibility: "public"
+  };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          calls.sql.push({ sql, values });
+          return {
+            first: async () => {
+              if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return accountSignedIn ? account : null;
+              if (sql.includes("FROM media_items WHERE id=? AND account_id=?")) return accountSignedIn ? item : null;
+              if (sql.includes("JOIN media_archive_jobs")) return archive;
+              return null;
+            },
+            all: async () => {
+              if (sql.includes("FROM media_items WHERE id=? AND status='deleting'")) {
+                return { results: [{ id: mediaId, object_key: "accounts/" + account.id + "/items/" + mediaId }] };
+              }
+              return { results: [] };
+            },
+            run: async () => {
+              calls.updates.push({ sql, values });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const MEDIA_BUCKET = {
+    delete: async key => {
+      calls.deletes.push(key);
+      if (deleteFails) throw new Error("temporary R2 failure");
+    }
+  };
+  return { calls, env: { DB, MEDIA_BUCKET, MEDIA_UPLOADS_ENABLED: "true" } };
+}
+
+async function managementRequest(path, { token = session, method = "POST", body } = {}, env) {
+  const headers = { cookie: SESSION_COOKIE_NAME + "=" + token };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return handleMediaUploadRoute({
+    request: new Request("https://weekday-farbrengen.example" + path, {
+      method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+    }),
+    env, json
+  });
+}
+
+test("recording rename is account-authenticated and updates only the owner's ready item", async () => {
+  const mock = makeMediaManagementEnv();
+  const response = await managementRequest("/api/media/items/" + mediaId + "/name", {
+    body: { displayName: "New title.mp4" }
+  }, mock.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).displayName, "New title.mp4");
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("UPDATE media_items SET display_name=?")));
+  const deniedMock = makeMediaManagementEnv({ accountSignedIn: false });
+  const denied = await managementRequest("/api/media/items/" + mediaId + "/name", {
+    token: "f".repeat(64), body: { displayName: "Not yours.mp4" }
+  }, deniedMock.env);
+  assert.equal(denied.status, 401);
+});
+
+test("making a recording private revokes public access and cancels unstarted YouTube publication", async () => {
+  const mock = makeMediaManagementEnv();
+  const response = await managementRequest("/api/media/items/" + mediaId + "/visibility", {
+    body: { visibility: "private" }
+  }, mock.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).visibility, "private");
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("UPDATE media_items SET visibility=?")));
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("UPDATE youtube_publications SET status='cancelled'")));
+});
+
+test("owner deletion removes the R2 object and leaves a deleted tombstone", async () => {
+  const mock = makeMediaManagementEnv();
+  const response = await managementRequest("/api/media/items/" + mediaId + "/delete", {
+    body: { confirm: true }
+  }, mock.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "deleted");
+  assert.deepEqual(mock.calls.deletes, ["accounts/" + account.id + "/items/" + mediaId]);
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("SET status='deleting'")));
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("SET status='deleted'")));
+});
+
+test("owner deletion stays queued when R2 temporarily fails and can be retried by the scheduler", async () => {
+  const mock = makeMediaManagementEnv({ deleteFails: true });
+  const response = await managementRequest("/api/media/items/" + mediaId + "/delete", {
+    body: { confirm: true }
+  }, mock.env);
+  assert.equal(response.status, 202);
+  assert.equal((await response.json()).status, "deleting");
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("SET status='deleting'")));
+  assert.equal(mock.calls.updates.some(x => x.sql.includes("SET status='deleted'")), false);
+});
+
+test("owner deletion refuses to race an active cancellation archive", async () => {
+  const mock = makeMediaManagementEnv({ archive: { id: "archive-a", status: "copying" } });
+  const response = await managementRequest("/api/media/items/" + mediaId + "/delete", {
+    body: { confirm: true }
+  }, mock.env);
+  assert.equal(response.status, 409);
+  assert.deepEqual(mock.calls.deletes, []);
+});

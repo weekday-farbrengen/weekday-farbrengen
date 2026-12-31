@@ -1,13 +1,14 @@
 import { SESSION_COOKIE_NAME, hashOpaqueToken } from "../media/foundation.js";
-import { validateLivestreamSetup } from "./security.js";
+import { validateLivestreamSetup, calculatePaidExtension } from "./security.js";
 import { createMuxPlaybackToken } from "./mux-playback.js";
 import { refreshRealtimeKitParticipantToken, deleteRealtimeKitParticipant } from "./providers/realtimekit.js";
 import { estimateLivestreamRecordingBytes } from "./billing.js";
 import { requestProviderStop } from "./scheduler.js";
 import { reserveLivestreamStorage, releaseLivestreamStorageReservation } from "./storage.js";
-import { createStripeCustomer, createInitialLivestreamPayment, createFinalLivestreamRecoveryPayment, retrieveStripePaymentIntent } from "./providers/stripe.js";
+import { createStripeCustomer, createInitialLivestreamPayment, createFinalLivestreamRecoveryPayment, createLivestreamExtensionPayment, retrieveStripePaymentIntent } from "./providers/stripe.js";
 import { createMuxLiveStream, deleteMuxLiveStream } from "./providers/mux.js";
 import { createRealtimeKitMeeting, addRealtimeKitHostParticipant, endRealtimeKitMeeting } from "./providers/realtimekit.js";
+import { applyConfirmedLivestreamExtension } from "./extensions.js";
 
 const MAX_SETUP_BYTES = 8192;
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -128,7 +129,7 @@ async function getRecordingStorageSummary(env, accountId, nowIso) {
   const row = await env.DB.prepare(
     "SELECT COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending','canceled') ORDER BY created_at DESC LIMIT 1), 2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants " +
     "WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0)) AS quota_bytes, " +
-    "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
+    "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status IN ('ready','deleting')),0) AS used_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations " +
     "WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)) ),0) AS upload_reserved_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations " +
@@ -280,12 +281,16 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
   const isStartBroadcast = Boolean(startBroadcastMatch) && request.method === "POST";
   const endBroadcastMatch = url.pathname.match(/^\/api\/livestream\/broadcasts\/([0-9a-f-]{36})\/end$/i);
   const isEndBroadcast = Boolean(endBroadcastMatch) && request.method === "POST";
-  if (!isPreflight && !isCreatePaymentIntent && !isCreateDraft && !isListMine && !isListCircles && !isCancelDraft && !isHostToken && !isCreatePrivateLink && !isEndBroadcast && !isStartBroadcast && !isGetFinalPaymentSession && !isRetryFinalPayment && !isGetPaymentStatus && !isGetBroadcastStatus &&
+  const extensionSessionMatch = url.pathname.match(/^\/api\/livestream\/broadcasts\/([0-9a-f-]{36})\/extension-session$/i);
+  const isCreateExtensionSession = Boolean(extensionSessionMatch) && request.method === "POST";
+  const extensionConfirmMatch = url.pathname.match(/^\/api\/livestream\/broadcasts\/([0-9a-f-]{36})\/extension-confirm$/i);
+  const isConfirmExtension = Boolean(extensionConfirmMatch) && request.method === "POST";
+  if (!isPreflight && !isCreatePaymentIntent && !isCreateDraft && !isListMine && !isListCircles && !isCancelDraft && !isHostToken && !isCreatePrivateLink && !isEndBroadcast && !isStartBroadcast && !isGetFinalPaymentSession && !isRetryFinalPayment && !isGetPaymentStatus && !isGetBroadcastStatus && !isCreateExtensionSession && !isConfirmExtension &&
       !isListPublic && !isListPublicRecordings && !isGetPublic && !isGetPrivate) return null;
 
   const now = new Date(nowMs);
   const nowIso = now.toISOString();
-  const needsAccount = isPreflight || isCreatePaymentIntent || isCreateDraft || isListMine || isListCircles || isCancelDraft || isHostToken || isCreatePrivateLink || isEndBroadcast || isStartBroadcast || isGetFinalPaymentSession || isRetryFinalPayment || isGetPaymentStatus || isGetBroadcastStatus;
+  const needsAccount = isPreflight || isCreatePaymentIntent || isCreateDraft || isListMine || isListCircles || isCancelDraft || isHostToken || isCreatePrivateLink || isEndBroadcast || isStartBroadcast || isGetFinalPaymentSession || isRetryFinalPayment || isGetPaymentStatus || isGetBroadcastStatus || isCreateExtensionSession || isConfirmExtension;
   const account = needsAccount ? await authenticatedAccount(request, env, nowIso) : null;
 
   if (isListPublicRecordings) {
@@ -414,7 +419,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
   if (isStartBroadcast) {
     if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
     const broadcast = await env.DB.prepare(
-      "SELECT id,status,visibility,recording_choice,max_duration_ms,draft_expires_at,scheduled_start_at," +
+      "SELECT id,status,visibility,recording_choice,max_duration_ms,paid_through_ms,draft_expires_at,scheduled_start_at," +
       "initial_payment_status,initial_payment_ref,payment_provider,provider_provisioning_lease_until " +
       "FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(startBroadcastMatch[1], account.id).first();
@@ -463,7 +468,8 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
 
     let mux = null, meeting = null, participant = null;
     try {
-      const hardDeadlineAt = new Date(nowMs + Number(broadcast.max_duration_ms)).toISOString();
+      const hardDeadlineAt = new Date(nowMs + Number(broadcast.paid_through_ms || 1800000)).toISOString();
+      const hostTokenExpiresAt = new Date(nowMs + Number(broadcast.max_duration_ms)).toISOString();
       mux = await createMuxLiveStream({
         env, broadcastId: broadcast.id, visibility: broadcast.visibility,
         maxDurationMs: broadcast.max_duration_ms, fetchImpl
@@ -487,7 +493,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       if (meetingCheckpoint?.meta?.changes !== 1) throw new Error("livestream_meeting_checkpoint_conflict");
       participant = await addRealtimeKitHostParticipant({
         env, meetingId: meeting.meetingId, broadcastId: broadcast.id,
-        hardDeadlineAt, nowMs, fetchImpl
+        hardDeadlineAt: hostTokenExpiresAt, nowMs, fetchImpl
       });
       const participantCheckpoint = await env.DB.prepare(
         "UPDATE live_broadcasts SET realtimekit_host_participant_id=?,realtimekit_host_revocation_status='pending',updated_at=? " +
@@ -815,6 +821,158 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     }
   }
 
+
+  if (isCreateExtensionSession) {
+    if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
+    if (!/^pk_(test|live)_[A-Za-z0-9]+$/.test(String(env.STRIPE_PUBLISHABLE_KEY || "")) ||
+        !/^sk_(test|live)_[A-Za-z0-9]+$/.test(String(env.STRIPE_SECRET_KEY || ""))) {
+      return json({ error: "Paid livestream extensions are not configured yet." }, 503);
+    }
+    const parsed = await readSetup(request);
+    if (parsed.error) return json({ error: parsed.error === 413 ? "Request too large." : parsed.error === 415 ? "Send JSON." : "Invalid JSON." }, parsed.error);
+    const extensionMs = parsed.data?.extensionMs;
+    const idempotencyKey = String(parsed.data?.idempotencyKey || "");
+    if (parsed.data?.consent !== true) return json({ error: "Explicit consent to the extension charge is required." }, 400);
+    if (!Number.isSafeInteger(extensionMs) || extensionMs < 1800000 || extensionMs % 1800000 !== 0 ||
+        !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      return json({ error: "Choose an extension in 30-minute increments and provide a unique request key." }, 400);
+    }
+    const broadcast = await env.DB.prepare(
+      "SELECT id,status,started_at,hard_deadline_at,paid_through_ms,max_duration_ms,maximum_charge_cents,provider_customer_ref " +
+      "FROM live_broadcasts WHERE id=? AND account_id=?"
+    ).bind(extensionSessionMatch[1], account.id).first();
+    if (!broadcast) return json({ error: "Livestream not found." }, 404);
+    const outstandingBalance = await getOutstandingLivestreamBalance(env, account.id);
+    if (outstandingBalance) return json(outstandingBalanceResponse(outstandingBalance), 402);
+    if (broadcast.status !== "live" || !broadcast.started_at || Date.parse(broadcast.hard_deadline_at || "") <= nowMs) {
+      return json({ error: "Extensions are available only while the broadcast is live and before its current deadline." }, 409);
+    }
+    if (!broadcast.provider_customer_ref) return json({ error: "The livestream payment customer could not be verified." }, 409);
+    let pricing;
+    try {
+      pricing = calculatePaidExtension({
+        paidThroughMs: Number(broadcast.paid_through_ms),
+        extensionMs,
+        selectedMaxDurationMs: Number(broadcast.max_duration_ms)
+      });
+    } catch (error) {
+      return json({ error: error.message || "That extension exceeds the maximum duration authorized before the broadcast." }, 400);
+    }
+
+    let extension = await env.DB.prepare(
+      "SELECT id,extension_ms,extension_price_cents,payment_intent_id,status FROM live_broadcast_extensions " +
+      "WHERE broadcast_id=? AND account_id=? AND idempotency_key=?"
+    ).bind(broadcast.id, account.id, idempotencyKey).first();
+    if (!extension) {
+      const extensionId = crypto.randomUUID();
+      const inserted = await env.DB.prepare(
+        "INSERT INTO live_broadcast_extensions(id,broadcast_id,account_id,idempotency_key,extension_ms,extension_price_cents,status,created_at,updated_at) " +
+        "SELECT ?,b.id,b.account_id,?,?,?,'pending',?,? FROM live_broadcasts b " +
+        "WHERE b.id=? AND b.account_id=? AND b.status='live' AND b.hard_deadline_at>? AND b.max_duration_ms=? " +
+        "AND NOT EXISTS(SELECT 1 FROM live_broadcast_extensions e WHERE e.broadcast_id=b.id AND e.status='pending') " +
+        "AND b.paid_through_ms+?<=b.max_duration_ms"
+      ).bind(extensionId,idempotencyKey,extensionMs,pricing.extensionPriceCents,nowIso,nowIso,
+        broadcast.id,account.id,nowIso,broadcast.max_duration_ms,extensionMs).run();
+      if (Number(inserted?.meta?.changes || 0) !== 1) {
+        const pending = await env.DB.prepare(
+          "SELECT id,extension_ms,extension_price_cents,payment_intent_id,status FROM live_broadcast_extensions " +
+          "WHERE broadcast_id=? AND account_id=? AND status='pending' ORDER BY created_at DESC LIMIT 1"
+        ).bind(broadcast.id, account.id).first();
+        if (!pending || Number(pending.extension_ms) !== extensionMs ||
+            Number(pending.extension_price_cents) !== pricing.extensionPriceCents) {
+          return json({ error: "Another extension payment is pending or the 12-hour maximum would be exceeded. Resume the pending payment or refresh the livestream status." }, 409);
+        }
+        extension = pending;
+      } else {
+        extension = { id: extensionId, extension_ms: extensionMs, extension_price_cents: pricing.extensionPriceCents, payment_intent_id: null, status: "pending" };
+      }
+    } else if (Number(extension.extension_ms) !== extensionMs || Number(extension.extension_price_cents) !== pricing.extensionPriceCents) {
+      return json({ error: "That extension request key was already used for different choices." }, 409);
+    }
+    if (extension.status === "succeeded") return json({ ok: true, extensionId: extension.id, status: "succeeded" });
+    if (extension.status !== "pending") return json({ error: "That extension payment is no longer pending. Start a new extension request." }, 409);
+    try {
+      let payment;
+      if (extension.payment_intent_id) {
+        payment = await retrieveStripePaymentIntent({ env, paymentIntentId: extension.payment_intent_id, fetchImpl });
+        if (payment.customerId !== broadcast.provider_customer_ref ||
+            payment.amountCents !== pricing.extensionPriceCents || payment.currency !== "usd" ||
+            payment.metadata?.broadcast_id !== broadcast.id || payment.metadata?.account_id !== account.id ||
+            payment.metadata?.extension_id !== extension.id || payment.metadata?.payment_stage !== "extension") {
+          return json({ error: "The existing extension payment could not be verified." }, 409);
+        }
+      } else {
+        payment = await createLivestreamExtensionPayment({
+          env, customerId: broadcast.provider_customer_ref, broadcastId: broadcast.id,
+          accountId: account.id, extensionId: extension.id, amountCents: pricing.extensionPriceCents,
+          idempotencyKey: "wf-live-extension-" + extension.id, fetchImpl
+        });
+        const saved = await env.DB.prepare(
+          "UPDATE live_broadcast_extensions SET payment_intent_id=?,updated_at=? WHERE id=? AND status='pending' AND payment_intent_id IS NULL"
+        ).bind(payment.paymentIntentId, nowIso, extension.id).run();
+        if (Number(saved?.meta?.changes || 0) !== 1) {
+          const current = await env.DB.prepare("SELECT payment_intent_id FROM live_broadcast_extensions WHERE id=?").bind(extension.id).first();
+          if (current?.payment_intent_id !== payment.paymentIntentId) {
+            return json({ error: "The extension payment reference could not be saved safely. Refresh and retry the same request." }, 503);
+          }
+        }
+      }
+      if (payment.status === "canceled") {
+        await env.DB.prepare(
+          "UPDATE live_broadcast_extensions SET status='failed',updated_at=? WHERE id=? AND status='pending'"
+        ).bind(nowIso, extension.id).run();
+        return json({ error: "Stripe canceled this extension payment. Start a new extension request if you still need more time." }, 409);
+      }
+      if (payment.status === "processing") {
+        return json({ ok: true, extensionId: extension.id, status: "processing", message: "Stripe is still processing the extension payment. Do not pay again; the deadline will update after confirmation." }, 202);
+      }
+      if (!["requires_payment_method","requires_action","requires_confirmation"].includes(payment.status) &&
+          payment.status !== "succeeded") {
+        return json({ error: "Stripe returned an unexpected extension payment state. Do not pay again; refresh the host page." }, 409);
+      }
+      if (payment.status === "succeeded") {
+        const applied = await applyConfirmedLivestreamExtension({
+          env, extensionId: extension.id, broadcastId: broadcast.id, accountId: account.id,
+          paymentIntent: payment, nowIso, fetchImpl
+        });
+        return json({ ok: true, extensionId: extension.id, status: applied.processed ? "succeeded" : "pending", ...applied });
+      }
+      return json({
+        ok: true, extensionId: extension.id, paymentIntentId: payment.paymentIntentId,
+        clientSecret: payment.clientSecret, publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+        amountCents: pricing.extensionPriceCents, extensionMs, status: payment.status
+      });
+    } catch {
+      return json({ error: "The extension payment session could not be prepared. Your broadcast deadline has not changed; retry the same extension request." }, 503);
+    }
+  }
+
+  if (isConfirmExtension) {
+    if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
+    const parsed = await readSetup(request);
+    if (parsed.error) return json({ error: parsed.error === 413 ? "Request too large." : parsed.error === 415 ? "Send JSON." : "Invalid JSON." }, parsed.error);
+    const extensionId = String(parsed.data?.extensionId || "");
+    if (!/^[0-9a-f-]{36}$/i.test(extensionId)) return json({ error: "A valid extension reference is required." }, 400);
+    const extension = await env.DB.prepare(
+      "SELECT payment_intent_id FROM live_broadcast_extensions WHERE id=? AND broadcast_id=? AND account_id=?"
+    ).bind(extensionId, extensionConfirmMatch[1], account.id).first();
+    if (!extension?.payment_intent_id) return json({ error: "The extension payment has not been prepared." }, 404);
+    try {
+      const payment = await retrieveStripePaymentIntent({ env, paymentIntentId: extension.payment_intent_id, fetchImpl });
+      const result = await applyConfirmedLivestreamExtension({
+        env, extensionId, broadcastId: extensionConfirmMatch[1], accountId: account.id,
+        paymentIntent: payment, nowIso, fetchImpl
+      });
+      if (result.retry) return json({ error: "Stripe confirmed the extension payment, but the livestream deadline update is still being reconciled. Refresh shortly; do not pay again." }, 503);
+      if (result.refunded) return json({ error: "The broadcast reached its previous deadline before the extension was applied. The extension payment has been refunded." }, 409);
+      if (result.pending) return json({ error: "Stripe has not confirmed the extension payment yet. Do not pay again; refresh shortly." }, 409);
+      if (!result.processed) return json({ error: "The extension could not be applied safely. Contact support before making another payment." }, 409);
+      return json({ ok: true, extensionId, status: "succeeded", hardDeadlineAt: result.hardDeadlineAt });
+    } catch {
+      return json({ error: "The extension payment could not be verified. Do not pay again; refresh the livestream status and retry." }, 503);
+    }
+  }
+
   if (isGetPaymentStatus) {
     if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
     let payment = await env.DB.prepare(
@@ -862,7 +1020,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
   if (isHostToken) {
     if (!account) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
     const broadcast = await env.DB.prepare(
-      "SELECT id,status,visibility,realtimekit_meeting_id,realtimekit_host_participant_id,hard_deadline_at " +
+      "SELECT id,status,visibility,realtimekit_meeting_id,realtimekit_host_participant_id,hard_deadline_at,started_at,max_duration_ms " +
       "FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(hostTokenMatch[1], account.id).first();
     if (!broadcast) return json({ error: "Livestream not found." }, 404);
@@ -881,11 +1039,13 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       return json({ error: "The livestream provider is not configured." }, 503);
     }
     try {
+      const startedAtMs = Date.parse(broadcast.started_at || "");
+      const hostTokenExpiresAt = new Date((Number.isFinite(startedAtMs) ? startedAtMs : nowMs) + Number(broadcast.max_duration_ms)).toISOString();
       const participant = await refreshRealtimeKitParticipantToken({
         env,
         meetingId: broadcast.realtimekit_meeting_id,
         participantId: broadcast.realtimekit_host_participant_id,
-        hardDeadlineAt: broadcast.hard_deadline_at,
+        hardDeadlineAt: hostTokenExpiresAt,
         nowMs,
         fetchImpl
       });

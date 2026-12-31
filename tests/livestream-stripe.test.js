@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createInitialLivestreamPayment,
+  createLivestreamExtensionPayment,
   createFinalLivestreamPayment,
   refundLivestreamPayment,
   verifyStripeWebhookSignature,
@@ -40,6 +41,31 @@ test("initial payment rejects any amount or customer mismatch from Stripe", asyn
     env, ...refs, idempotencyKey: "live-initial-123456789",
     fetchImpl: mockFetch({ id: "pi_bad", client_secret: "secret", amount: 500, currency: "usd", customer: "cus_123" })
   }), /valid initial payment intent/);
+});
+
+test("paid extension PaymentIntent preserves exact account and payment metadata for confirmation", async () => {
+  const metadata = {
+    broadcast_id: refs.broadcastId,
+    account_id: refs.accountId,
+    extension_id: "223e4567-e89b-12d3-a456-426614174000",
+    payment_stage: "extension"
+  };
+  const fetchImpl = mockFetch({
+    id: "pi_extension", client_secret: "pi_extension_secret", amount: 250,
+    currency: "usd", customer: refs.customerId, status: "requires_payment_method", metadata
+  });
+  const result = await createLivestreamExtensionPayment({
+    env, ...refs, extensionId: metadata.extension_id, amountCents: 250,
+    idempotencyKey: "live-extension-123456789", fetchImpl
+  });
+  assert.equal(result.paymentIntentId, "pi_extension");
+  assert.equal(result.customerId, refs.customerId);
+  assert.equal(result.currency, "usd");
+  assert.deepEqual(result.metadata, metadata);
+  const params = new URLSearchParams(mockFetch.last.options.body);
+  assert.equal(params.get("amount"), "250");
+  assert.equal(params.get("metadata[payment_stage]"), "extension");
+  assert.equal(mockFetch.last.options.headers["idempotency-key"], "live-extension-123456789");
 });
 
 test("final balance is off-session and uses a stable idempotency key", async () => {

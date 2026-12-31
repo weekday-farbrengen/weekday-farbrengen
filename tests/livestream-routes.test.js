@@ -213,6 +213,85 @@ function request(path, { method = "POST", token = createOpaqueToken(), payload, 
   });
 }
 
+test("a live host can prepare a paid 30-minute extension with an account-bound Stripe intent", async () => {
+  const token = createOpaqueToken();
+  const account = { id: "acct_extension_123456", email_normalized: "host@example.com" };
+  const broadcast = {
+    id: "12345678-1234-4234-8234-123456789abc",
+    status: "live",
+    started_at: "2026-12-31T08:00:00.000Z",
+    hard_deadline_at: "2026-12-31T08:30:00.000Z",
+    paid_through_ms: 1800000,
+    max_duration_ms: 21600000,
+    maximum_charge_cents: 3000,
+    provider_customer_ref: "cus_extension123456"
+  };
+  const calls = [];
+  let extensionRow = null;
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => {
+              calls.push({ method: "first", sql, args });
+              if (sql.includes("FROM media_sessions")) return account;
+              if (sql.includes("FROM live_broadcasts WHERE id=? AND account_id=?")) return args[0] === broadcast.id ? broadcast : null;
+              if (sql.includes("FROM live_broadcast_extensions WHERE broadcast_id=? AND account_id=? AND idempotency_key=?")) return extensionRow;
+              if (sql.includes("FROM live_broadcast_extensions WHERE broadcast_id=? AND account_id=? AND status='pending'")) return extensionRow;
+              return null;
+            },
+            run: async () => {
+              calls.push({ method: "run", sql, args });
+              if (sql.includes("INSERT INTO live_broadcast_extensions")) {
+                extensionRow = { id: args[0], extension_ms: args[2], extension_price_cents: args[3], payment_intent_id: null, status: "pending" };
+              }
+              if (sql.includes("UPDATE live_broadcast_extensions SET payment_intent_id=?")) {
+                extensionRow.payment_intent_id = args[0];
+              }
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const env = {
+    DB,
+    STRIPE_SECRET_KEY: "sk_test_123456789",
+    STRIPE_PUBLISHABLE_KEY: "pk_test_123456789"
+  };
+  const result = await handleLivestreamRoute({
+    request: request("/api/livestream/broadcasts/" + broadcast.id + "/extension-session", {
+      token, payload: { extensionMs: 1800000, idempotencyKey: "wf-extension-request-123456", consent: true }
+    }),
+    env, json: jsonResponse, nowMs: Date.parse("2026-12-31T08:15:00.000Z"),
+    fetchImpl: async (_url, options) => {
+      const params = new URLSearchParams(options.body);
+      assert.equal(params.get("amount"), "250");
+      assert.equal(params.get("metadata[payment_stage]"), "extension");
+      assert.equal(params.get("metadata[broadcast_id]"), broadcast.id);
+      assert.equal(params.get("metadata[account_id]"), account.id);
+      return jsonResponse({
+        id: "pi_extension123456", client_secret: "pi_extension_secret",
+        amount: 250, currency: "usd", customer: broadcast.provider_customer_ref,
+        status: "requires_payment_method",
+        metadata: {
+          broadcast_id: broadcast.id, account_id: account.id,
+          extension_id: extensionRow.id, payment_stage: "extension"
+        }
+      });
+    }
+  });
+  const payload = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(payload.extensionMs, 1800000);
+  assert.equal(payload.amountCents, 250);
+  assert.equal(payload.extensionId, extensionRow.id);
+  assert.equal(payload.paymentIntentId, "pi_extension123456");
+  assert.equal(extensionRow.payment_intent_id, "pi_extension123456");
+});
+
 test("livestream handler ignores unrelated routes without database access", async () => {
   const result = await handleLivestreamRoute({ request: new Request("https://example.com/api/other"), env: {}, json: jsonResponse });
   assert.equal(result, null);
@@ -681,7 +760,7 @@ test("host token refresh requires an authenticated owner and active provider ses
     id: broadcastId, account_id: "acct-1", status: "live",
     realtimekit_meeting_id: "22345678-1234-4234-8234-123456789abc",
     realtimekit_host_participant_id: "32345678-1234-4234-8234-123456789abc",
-    hard_deadline_at: "2026-12-22T06:00:00.000Z"
+    hard_deadline_at: "2026-12-22T06:00:00.000Z", started_at: "2026-12-22T00:00:00.000Z", max_duration_ms: 21600000
   });
   Object.assign(env, {
     REALTIMEKIT_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
@@ -716,7 +795,9 @@ test("host token refresh is not returned if shutdown wins the provider-call race
     id: broadcastId, account_id: "acct-1", status: "live",
     realtimekit_meeting_id: meetingId,
     realtimekit_host_participant_id: participantId,
-    hard_deadline_at: "2026-12-22T06:00:00.000Z"
+    hard_deadline_at: "2026-12-22T06:00:00.000Z",
+    started_at: "2026-12-22T00:00:00.000Z",
+    max_duration_ms: 21600000
   });
   Object.assign(env, {
     REALTIMEKIT_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",

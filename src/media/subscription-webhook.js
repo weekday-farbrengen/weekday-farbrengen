@@ -89,25 +89,35 @@ async function findSubscription(env, stripeSubscriptionId, metadata = {}) {
   const localId = metadata?.hosted_storage_record_id;
   if (typeof localId === "string" && SAFE_ID.test(localId)) {
     const row = await env.DB.prepare(
-      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,last_payment_event_created,pending_storage_blocks,pending_grant_snapshot_at,pending_effective_at,grace_started_at,grace_until " +
+      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,last_payment_event_created,last_subscription_event_created,pending_storage_blocks,pending_grant_snapshot_at,pending_effective_at,grace_started_at,grace_until " +
       "FROM media_storage_subscriptions WHERE id=?"
     ).bind(localId).first();
     if (row && (!stripeSubscriptionId || !row.stripe_subscription_id || row.stripe_subscription_id === stripeSubscriptionId)) return row;
   }
   if (typeof stripeSubscriptionId === "string" && /^sub_[A-Za-z0-9]+$/.test(stripeSubscriptionId)) {
     return env.DB.prepare(
-      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,last_payment_event_created,pending_storage_blocks,pending_grant_snapshot_at,pending_effective_at,grace_started_at,grace_until " +
+      "SELECT id,account_id,stripe_subscription_id,stripe_price_id,status,last_payment_status,last_payment_event_created,last_subscription_event_created,pending_storage_blocks,pending_grant_snapshot_at,pending_effective_at,grace_started_at,grace_until " +
       "FROM media_storage_subscriptions WHERE stripe_subscription_id=?"
     ).bind(stripeSubscriptionId).first();
   }
   return null;
 }
 
-async function applySubscriptionObject({ env, subscription, nowIso }) {
+export function isStaleHostedStorageSubscriptionEvent(lastEventCreated, incomingEventCreated) {
+  const previous = Number(lastEventCreated || 0);
+  const incoming = Number(incomingEventCreated || 0);
+  return Number.isSafeInteger(previous) && Number.isSafeInteger(incoming) && previous > incoming;
+}
+
+async function applySubscriptionObject({ env, subscription, nowIso, eventCreated }) {
   const id = subscription?.id;
   if (typeof id !== "string" || !/^sub_[A-Za-z0-9]+$/.test(id)) return { ignored: true };
   const row = await findSubscription(env, id, subscription.metadata || {});
   if (!row) return { ignored: true };
+  const incomingEventCreated = Number.isSafeInteger(eventCreated) && eventCreated > 0 ? eventCreated : null;
+  if (isStaleHostedStorageSubscriptionEvent(row.last_subscription_event_created, incomingEventCreated)) {
+    return { ignored: true, stale: true, reason: "older_subscription_lifecycle_event" };
+  }
   const allowed = new Set(["incomplete","trialing","active","past_due","unpaid","paused","canceled","incomplete_expired"]);
   const status = allowed.has(subscription.status) ? subscription.status : "incomplete";
   const cancelAtPeriodEnd = subscription.cancel_at_period_end === true ? 1 : 0;
@@ -121,10 +131,12 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status='canceled'," +
       "cancel_at_period_end=0,canceled_at=COALESCE(canceled_at,?),current_period_start=COALESCE(?,current_period_start)," +
       "current_period_end=COALESCE(?,current_period_end),grace_started_at=COALESCE(grace_started_at,?), " +
-      "grace_until=COALESCE(grace_until,?),updated_at=? " +
-      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?)"
+      "grace_until=COALESCE(grace_until,?),updated_at=?,last_subscription_event_created=COALESCE(?,last_subscription_event_created) " +
+      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) " +
+      "AND (? IS NULL OR last_subscription_event_created IS NULL OR last_subscription_event_created<=?)"
     ).bind(id, unixIso(subscription.ended_at) || unixIso(subscription.canceled_at) || nowIso, periodStart, periodEnd,
-      grace.graceStartedAt, grace.graceUntil, nowIso, row.id, id).run();
+      grace.graceStartedAt, grace.graceUntil, nowIso, incomingEventCreated, row.id, id,
+      incomingEventCreated, incomingEventCreated).run();
     // A different subscription may have replaced this one after the row was read.
     // Do not create an archive job unless this cancellation actually claimed the row.
     if (Number(cancellationUpdate.meta?.changes || 0) !== 1) {
@@ -146,8 +158,14 @@ async function applySubscriptionObject({ env, subscription, nowIso }) {
     const subscriptionUpdate = await env.DB.prepare(
       "UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE(stripe_subscription_id,?),status=?," +
       "cancel_at_period_end=?,current_period_start=COALESCE(?,current_period_start),current_period_end=COALESCE(?,current_period_end)," +
-      "updated_at=? WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled'"
-    ).bind(id, nextStatus, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, row.id, id).run();
+      "updated_at=?,last_subscription_event_created=COALESCE(?,last_subscription_event_created) " +
+      "WHERE id=? AND (stripe_subscription_id IS NULL OR stripe_subscription_id=?) AND status<>'canceled' " +
+      "AND (? IS NULL OR last_subscription_event_created IS NULL OR last_subscription_event_created<=?)"
+    ).bind(id, nextStatus, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, incomingEventCreated, row.id, id,
+      incomingEventCreated, incomingEventCreated).run();
+    if (Number(subscriptionUpdate.meta?.changes || 0) !== 1) {
+      return { ignored: true, stale: true, reason: "subscription_changed_before_lifecycle_update" };
+    }
     if (row.status !== "canceled" && Number(subscriptionUpdate.meta?.changes || 0) === 1 &&
         ["active","trialing"].includes(nextStatus)) {
       await env.DB.prepare(
@@ -180,10 +198,15 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       "SELECT stripe_customer_id FROM media_storage_billing_customers WHERE account_id=?"
     ).bind(accountId).first();
     if (!customer || customer.stripe_customer_id !== customerId) return { ignored: true };
+    const checkoutEventCreated = Number.isSafeInteger(Number(event.created)) && Number(event.created) > 0
+      ? Number(event.created) : null;
     const result = await env.DB.prepare(
-      "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?,updated_at=? " +
-      "WHERE id=? AND account_id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?)"
-    ).bind(subscriptionId, ["paid","no_payment_required"].includes(object.payment_status) ? "active" : "incomplete", nowIso, localId, accountId, object.id).run();
+      "UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?,updated_at=?," +
+      "last_subscription_event_created=COALESCE(?,last_subscription_event_created) " +
+      "WHERE id=? AND account_id=? AND status IN ('checkout_pending','incomplete') AND (checkout_session_id IS NULL OR checkout_session_id=?) " +
+      "AND (? IS NULL OR last_subscription_event_created IS NULL OR last_subscription_event_created<=?)"
+    ).bind(subscriptionId, ["paid","no_payment_required"].includes(object.payment_status) ? "active" : "incomplete",
+      nowIso, checkoutEventCreated, localId, accountId, object.id, checkoutEventCreated, checkoutEventCreated).run();
     let maySupersedeArchive = Number(result.meta?.changes || 0) === 1;
     if (!maySupersedeArchive) {
       const existing = await env.DB.prepare("SELECT id,stripe_subscription_id,status FROM media_storage_subscriptions WHERE id=? AND account_id=?")
@@ -213,7 +236,7 @@ export async function processHostedStorageStripeEvent({ env, event, nowIso, send
       event.type === "customer.subscription.deleted" ||
       event.type === "customer.subscription.paused" ||
       event.type === "customer.subscription.resumed") {
-    return applySubscriptionObject({ env, subscription: object, nowIso });
+    return applySubscriptionObject({ env, subscription: object, nowIso, eventCreated: Number(event.created) });
   }
 
   if (["refund.created","refund.updated","refund.failed","refund.canceled"].includes(event.type)) {

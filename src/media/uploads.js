@@ -100,7 +100,7 @@ async function createUploadIntent({ request, env, json }) {
     "INSERT INTO media_items(id,account_id,object_key,display_name,content_type,size_bytes,sha256,visibility,status,created_at,updated_at) " +
     "SELECT ?,?,?,?,?,0,?,'private','uploading',?,? WHERE ? <= (" +
     "COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending','canceled') ORDER BY created_at DESC LIMIT 1), 2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0)) " +
-    "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) " +
+    "- COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status IN ('ready','deleting')),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL)),0) " +
     "- COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>?),0)) " +
     "AND NOT EXISTS(SELECT 1 FROM media_upload_reservations WHERE account_id=? AND idempotency_key=?) " +
@@ -466,13 +466,35 @@ async function listMediaItems({ request, env, json }) {
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
     return json({ error: "Hosted uploads and the media library are not enabled yet." }, 503);
   }
-  const { results = [] } = await env.DB.prepare(
-    "SELECT id,display_name,content_type,size_bytes,visibility,status,created_at,completed_at " +
-    "FROM media_items WHERE account_id=? AND status='ready' ORDER BY created_at DESC LIMIT 100"
-  ).bind(account.id).all();
+  const cursor = new URL(request.url).searchParams.get("cursor");
+  let results = [];
+  if (cursor !== null) {
+    const split = cursor.split("|");
+    const beforeCreatedAt = split[0], beforeId = split[1];
+    if (split.length !== 2 || !Number.isFinite(Date.parse(beforeCreatedAt)) ||
+        !/^[0-9a-f-]{36}$/i.test(beforeId || "")) {
+      return json({ error: "Invalid media-library page cursor." }, 400);
+    }
+    const page = await env.DB.prepare(
+      "SELECT id,display_name,content_type,size_bytes,visibility,status,created_at,completed_at " +
+      "FROM media_items WHERE account_id=? AND status='ready' AND " +
+      "(created_at<? OR (created_at=? AND id<?)) ORDER BY created_at DESC,id DESC LIMIT 101"
+    ).bind(account.id, beforeCreatedAt, beforeCreatedAt, beforeId).all();
+    results = page.results || [];
+  } else {
+    const page = await env.DB.prepare(
+      "SELECT id,display_name,content_type,size_bytes,visibility,status,created_at,completed_at " +
+      "FROM media_items WHERE account_id=? AND status='ready' ORDER BY created_at DESC,id DESC LIMIT 101"
+    ).bind(account.id).all();
+    results = page.results || [];
+  }
+  const hasMore = results.length > 100;
+  const items = results.slice(0, 100);
+  const last = items[items.length - 1];
+  const nextCursor = hasMore && last ? last.created_at + "|" + last.id : null;
   const quota = await env.DB.prepare(
     "SELECT COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending','canceled') ORDER BY created_at DESC LIMIT 1), 2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0)) AS quota_bytes, " +
-    "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
+    "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status IN ('ready','deleting')),0) AS used_bytes, " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM media_upload_reservations WHERE account_id=? AND (status='active' AND (expires_at>? OR cancel_requested_at IS NOT NULL))),0) + " +
     "COALESCE((SELECT SUM(reserved_bytes) FROM live_broadcast_storage_reservations WHERE account_id=? AND status='active' AND expires_at>?),0) AS reserved_bytes"
   ).bind(account.id, account.id, nowIso, account.id, account.id, nowIso, account.id, nowIso).first();
@@ -481,7 +503,8 @@ async function listMediaItems({ request, env, json }) {
   const reservedBytes = Number(quota?.reserved_bytes || 0);
   return json({
     ok: true,
-    items: results,
+    items,
+    nextCursor,
     quota: {
       totalBytes,
       usedBytes,
@@ -598,7 +621,7 @@ async function streamPublicMediaItem({ request, env, json }) {
         headers: {
           "Content-Range": "bytes */" + head.size,
           "Accept-Ranges": "bytes",
-          "Cache-Control": "public, max-age=300",
+          "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff"
         }
       });
@@ -626,7 +649,7 @@ async function streamPublicMediaItem({ request, env, json }) {
     "Content-Type": item.content_type,
     "Content-Length": String(isPartial ? range.length : item.size_bytes),
     "Content-Disposition": (download ? "attachment" : "inline") + "; filename*=UTF-8''" + encodeURIComponent(safeName),
-    "Cache-Control": "private, max-age=3600",
+    "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
     "Accept-Ranges": "bytes"
   });
@@ -641,10 +664,137 @@ async function streamPublicMediaItem({ request, env, json }) {
   });
 }
 
+async function updateMediaItem({ request, env, json, action }) {
+  const nowIso = new Date().toISOString();
+  const account = await authenticatedAccount(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
+    return json({ error: "Hosted media is not enabled yet." }, 503);
+  }
+  const match = new URL(request.url).pathname.match(/^\/api\/media\/items\/([0-9a-f-]{36})\/(name|visibility)$/i);
+  if (!match) return null;
+  const id = match[1];
+  const parsed = await readJson(request);
+  if (parsed.error) return json({ error: parsed.error === 413 ? "Request too large." : parsed.error === 415 ? "Send JSON." : "Invalid JSON." }, parsed.error);
+  const item = await env.DB.prepare(
+    "SELECT id,display_name,visibility FROM media_items WHERE id=? AND account_id=? AND status='ready'"
+  ).bind(id, account.id).first();
+  if (!item) return json({ error: "Media item not found." }, 404);
+
+  if (action === "name") {
+    const displayName = safeFileName(parsed.data?.displayName);
+    if (!displayName) return json({ error: "Choose a valid recording name (1–180 characters, without path separators)." }, 400);
+    const updated = await env.DB.prepare(
+      "UPDATE media_items SET display_name=?,updated_at=? WHERE id=? AND account_id=? AND status='ready'"
+    ).bind(displayName, nowIso, id, account.id).run();
+    if (Number(updated?.meta?.changes || 0) !== 1) return json({ error: "The recording changed before its name could be saved. Refresh and try again." }, 409);
+    return json({ ok: true, id, displayName });
+  }
+
+  const visibility = parsed.data?.visibility;
+  if (!["private", "public"].includes(visibility)) {
+    return json({ error: "Choose public or private visibility." }, 400);
+  }
+  const updated = await env.DB.prepare(
+    "UPDATE media_items SET visibility=?,updated_at=? WHERE id=? AND account_id=? AND status='ready'"
+  ).bind(visibility, nowIso, id, account.id).run();
+  if (Number(updated?.meta?.changes || 0) !== 1) return json({ error: "The recording changed before its visibility could be saved. Refresh and try again." }, 409);
+  if (visibility === "private") {
+    await env.DB.prepare(
+      "UPDATE youtube_publications SET status='cancelled',updated_at=?,last_error_code='source_made_private' " +
+      "WHERE media_item_id=? AND account_id=? AND status IN ('pending_review','approved','uploading')"
+    ).bind(nowIso, id, account.id).run();
+  }
+  return json({
+    ok: true, id, visibility,
+    message: visibility === "private"
+      ? "The hosted recording is private now. Any copy already published to YouTube remains separate."
+      : "The hosted recording is public. Anyone with its public link can view it."
+  });
+}
+
+async function requestMediaItemDeletion({ request, env, json }) {
+  const nowIso = new Date().toISOString();
+  const account = await authenticatedAccount(request, env, nowIso);
+  if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
+    return json({ error: "Hosted media is not enabled yet." }, 503);
+  }
+  const id = new URL(request.url).pathname.match(/^\/api\/media\/items\/([0-9a-f-]{36})\/delete$/i)?.[1];
+  if (!id) return null;
+  const parsed = await readJson(request);
+  if (parsed.error) return json({ error: parsed.error === 413 ? "Request too large." : parsed.error === 415 ? "Send JSON." : "Invalid JSON." }, parsed.error);
+  if (parsed.data?.confirm !== true) return json({ error: "Confirm that you want to delete this hosted recording." }, 400);
+  const item = await env.DB.prepare(
+    "SELECT id FROM media_items WHERE id=? AND account_id=? AND status='ready'"
+  ).bind(id, account.id).first();
+  if (!item) return json({ error: "Media item not found." }, 404);
+  const archive = await env.DB.prepare(
+    "SELECT j.id,j.status FROM media_archive_objects o JOIN media_archive_jobs j ON j.id=o.job_id " +
+    "WHERE o.media_item_id=? AND j.status NOT IN ('completed','superseded','failed') LIMIT 1"
+  ).bind(id).first();
+  if (archive) return json({ error: "This recording is currently part of a storage archive operation. Try again after that operation finishes or contact support." }, 409);
+  const marked = await env.DB.prepare(
+    "UPDATE media_items SET status='deleting',visibility='private',updated_at=? WHERE id=? AND account_id=? AND status='ready' " +
+    "AND NOT EXISTS (SELECT 1 FROM media_archive_objects o JOIN media_archive_jobs j ON j.id=o.job_id " +
+    "WHERE o.media_item_id=? AND j.status NOT IN ('completed','superseded','failed'))"
+  ).bind(nowIso, id, account.id, id).run();
+  if (Number(marked?.meta?.changes || 0) !== 1) return json({ error: "The recording changed before deletion could begin. Refresh and try again." }, 409);
+  await env.DB.prepare(
+    "UPDATE youtube_publications SET status='cancelled',updated_at=?,last_error_code='source_deleted' " +
+    "WHERE media_item_id=? AND account_id=? AND status IN ('pending_review','approved','uploading')"
+  ).bind(nowIso, id, account.id).run();
+  const purge = await purgeDeletingMediaItems(env, { mediaItemId: id, nowIso });
+  const deleted = Number(purge.deleted || 0) === 1;
+  return json({
+    ok: true, id, status: deleted ? "deleted" : "deleting",
+    message: deleted
+      ? "The hosted recording was deleted and its storage is available again. Any YouTube copy already published or already uploading may remain separate and may need to be removed in YouTube Studio."
+      : "Deletion has been queued for safe retry. The recording is no longer accessible from your library."
+  }, deleted ? 200 : 202);
+}
+
+/** Retry object deletion after an owner has explicitly requested removal. */
+export async function purgeDeletingMediaItems(env, { mediaItemId = null, nowIso = new Date().toISOString() } = {}) {
+  if (!env.MEDIA_BUCKET || !env.DB) return { checked: 0, deleted: 0, failed: 0 };
+  const query = mediaItemId
+    ? "SELECT id,object_key FROM media_items WHERE id=? AND status='deleting' LIMIT 1"
+    : "SELECT id,object_key FROM media_items WHERE status='deleting' ORDER BY updated_at LIMIT 25";
+  const statement = env.DB.prepare(query);
+  const result = mediaItemId ? await statement.bind(mediaItemId).all() : await statement.all();
+  let deleted = 0, failed = 0;
+  const items = result?.results || [];
+  for (const item of items) {
+    try {
+      const archives = await env.DB.prepare(
+        "SELECT source_object_key,archive_object_key FROM media_archive_objects WHERE media_item_id=?"
+      ).bind(item.id).all();
+      const keys = new Set([item.object_key]);
+      for (const archive of archives?.results || []) {
+        if (archive.source_object_key) keys.add(archive.source_object_key);
+        if (archive.archive_object_key) keys.add(archive.archive_object_key);
+      }
+      for (const key of keys) await env.MEDIA_BUCKET.delete(key);
+      await env.DB.prepare("DELETE FROM media_archive_objects WHERE media_item_id=?").bind(item.id).run();
+      const finished = await env.DB.prepare(
+        "UPDATE media_items SET status='deleted',deleted_at=?,updated_at=? WHERE id=? AND status='deleting'"
+      ).bind(nowIso, nowIso, item.id).run();
+      if (Number(finished?.meta?.changes || 0) === 1) deleted++;
+    } catch (error) {
+      failed++;
+      console.error("Owner-requested media deletion will retry", item.id, String(error?.message || "R2 deletion failed").slice(0, 120));
+    }
+  }
+  return { checked: items.length, deleted, failed };
+}
+
 export async function handleMediaUploadRoute(context) {
   const { request } = context;
   const url = new URL(request.url);
   if (url.pathname === "/api/media/items" && request.method === "GET") return listMediaItems(context);
+  if (/^\/api\/media\/items\/[0-9a-f-]{36}\/name$/i.test(url.pathname) && request.method === "POST") return updateMediaItem({ ...context, action: "name" });
+  if (/^\/api\/media\/items\/[0-9a-f-]{36}\/visibility$/i.test(url.pathname) && request.method === "POST") return updateMediaItem({ ...context, action: "visibility" });
+  if (/^\/api\/media\/items\/[0-9a-f-]{36}\/delete$/i.test(url.pathname) && request.method === "POST") return requestMediaItemDeletion(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && request.method === "GET") return streamMediaItem(context);
   if (/^\/api\/media\/public\/[0-9a-f-]{36}\/content$/i.test(url.pathname) && ["GET", "HEAD"].includes(request.method)) return streamPublicMediaItem(context);
   if (url.pathname === "/api/media/uploads/active" && request.method === "GET") return listActiveUploads(context);

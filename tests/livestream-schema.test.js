@@ -55,3 +55,18 @@ test("livestream storage reservations are account-bound and expire safely", asyn
   assert.ok(sql.includes("status IN ('active', 'completed', 'released', 'failed')"));
   assert.ok(sql.includes("actual_bytes <= reserved_bytes"));
 });
+
+test("livestream paid-through duration is separate from the selected maximum ceiling", async () => {
+  const sql = await readFile(new URL("../migrations/0055_livestream_paid_through_duration.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes("ADD COLUMN paid_through_ms"));
+  assert.ok(sql.includes("DEFAULT 1800000"));
+  assert.ok(sql.includes("paid_through_ms BETWEEN 1800000 AND 43200000"));
+  assert.ok(sql.includes("SET paid_through_ms=max_duration_ms"));
+  assert.ok(sql.includes("WHERE started_at IS NOT NULL OR hard_deadline_at IS NOT NULL"));
+});
+
+test("confirmed extension payments remain in the settlement ledger after refund-state changes", async () => {
+  const sql = await readFile(new URL("../migrations/0056_livestream_extension_payment_ledger.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes("ADD COLUMN payment_succeeded_at"));
+  assert.ok(sql.includes("WHERE status IN ('succeeded','refunded')"));
+});

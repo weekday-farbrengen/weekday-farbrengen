@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const form=$("setup-form"),status=$("account-status"),result=$("result");
 const preflightButton=$("preflight-button"),saveDraftButton=$("save-draft-button");
 const visibility=$("visibility"),circleField=$("circle-field"),circle=$("circle"),duration=$("duration");
-let circlesLoaded=false,lastValidatedPayload=null,draftIdempotencyKey=null,stripeClient=null,stripeElements=null,currentPaymentBroadcastId=null,currentPaymentStage="initial",currentPaymentClientSecret=null,currentPaymentNeedsCard=false;
+let circlesLoaded=false,lastValidatedPayload=null,draftIdempotencyKey=null,stripeClient=null,stripeElements=null,currentPaymentBroadcastId=null,currentPaymentStage="initial",currentPaymentClientSecret=null,currentPaymentNeedsCard=false,currentPaymentExtensionId=null;
 function hoursToMs(value){const n=Number(value);if(!Number.isFinite(n)||n<0.5||!Number.isSafeInteger(n*2))return null;const ms=n*60*60*1000;return Number.isSafeInteger(ms)?ms:null}
 function chargeCents(ms){return Math.ceil(ms/(30*60*1000))*250}
 function money(cents){return "$"+(cents/100).toFixed(2)}
@@ -61,6 +61,12 @@ function renderDrafts(items){
   meta.className="hint";
   meta.textContent="Maximum "+(item.maxDurationMs/3600000)+" hours · "+money(item.maximumChargeCents)+" maximum"+(Number(item.finalPaymentCents)>0?" · Outstanding balance: "+money(item.finalPaymentCents):"")+" · Expires "+new Date(item.expiresAt).toLocaleString();
   details.append(heading,meta);row.append(details);
+  if(item.status==="live"){
+   const extend=document.createElement("button");
+   extend.type="button";extend.textContent="Add 30 minutes — $2.50";
+   extend.addEventListener("click",()=>beginExtensionPayment(item.id,extend));
+   row.append(extend);
+  }
   if(["ready","live"].includes(item.status)){
    const studio=document.createElement("a");
    studio.href="/livestream-studio.html?broadcast="+encodeURIComponent(item.id);
@@ -195,7 +201,7 @@ async function beginPayment(broadcastId,button){
   currentPaymentNeedsCard=data.status!=="requires_action";
   stripeElements=currentPaymentNeedsCard?stripeClient.elements({clientSecret:data.clientSecret}):null;
   if(stripeElements)stripeElements.create("payment").mount("#payment-element");
-  currentPaymentBroadcastId=broadcastId;currentPaymentStage="initial";
+  currentPaymentBroadcastId=broadcastId;currentPaymentStage="initial";currentPaymentExtensionId=null;
   $("payment-heading").textContent="Initial $2.50 payment";
   $("payment-intro").textContent=currentPaymentNeedsCard
    ?"Your card details are entered directly into Stripe’s secure payment element. The $2.50 payment is credited toward your final duration-based total."
@@ -215,18 +221,27 @@ $("stripe-payment-form").addEventListener("submit",async event=>{
  if(!stripeClient||(!stripeElements&&currentPaymentNeedsCard)||!currentPaymentBroadcastId)return;
  button.disabled=true;message.classList.remove("hidden","error","success");message.textContent="Confirming your card payment securely…";
  try{
-  const returnUrl=location.origin+"/livestream-host.html?payment_broadcast="+encodeURIComponent(currentPaymentBroadcastId)+"&payment_stage="+encodeURIComponent(currentPaymentStage);
+  const returnUrl=location.origin+"/livestream-host.html?payment_broadcast="+encodeURIComponent(currentPaymentBroadcastId)+"&payment_stage="+encodeURIComponent(currentPaymentStage)+(currentPaymentExtensionId?"&payment_extension="+encodeURIComponent(currentPaymentExtensionId):"");
   const result=!currentPaymentNeedsCard
    ?await stripeClient.handleNextAction({clientSecret:currentPaymentClientSecret})
    :await stripeClient.confirmPayment({elements:stripeElements,confirmParams:{return_url:returnUrl},redirect:"if_required"});
   if(result.error)throw new Error(result.error.message||"The card payment could not be completed.");
   if(result.paymentIntent?.status!=="succeeded")throw new Error("Stripe has not confirmed the payment yet. Please follow any bank verification prompt and try again.");
   message.textContent="Stripe accepted the payment. Waiting for the signed payment confirmation…";
-  await waitForPaymentConfirmation(currentPaymentBroadcastId,currentPaymentStage);
+  if(currentPaymentStage==="extension"){
+   const response=await fetch("/api/livestream/broadcasts/"+encodeURIComponent(currentPaymentBroadcastId)+"/extension-confirm",{
+    method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},
+    body:JSON.stringify({extensionId:currentPaymentExtensionId})
+   });
+   const confirmation=await response.json();if(!response.ok)throw new Error(confirmation.error||"Could not apply the paid extension.");
+   message.textContent="Your paid extension is confirmed. The new broadcast deadline is "+new Date(confirmation.hardDeadlineAt).toLocaleTimeString()+".";
+  }else{
+   await waitForPaymentConfirmation(currentPaymentBroadcastId,currentPaymentStage);
+   message.textContent=currentPaymentStage==="initial"
+    ?"Your $2.50 initial payment is confirmed. You can now prepare your broadcast and open the host studio."
+     :"Your final duration payment is confirmed. Thank you.";
+  }
   message.classList.remove("error");message.classList.add("success");
-  message.textContent=currentPaymentStage==="initial"
-   ?"Your $2.50 initial payment is confirmed. You can now prepare your broadcast and open the host studio."
-    :"Your final duration payment is confirmed. Thank you.";
   await loadDrafts();
  }catch(error){
   message.classList.remove("success");message.classList.add("error");
@@ -234,6 +249,36 @@ $("stripe-payment-form").addEventListener("submit",async event=>{
  }finally{button.disabled=false}
 });
 
+async function beginExtensionPayment(broadcastId,button){
+ if(!confirm("Add 30 minutes to this live broadcast for an additional $2.50? The charge is made now and counts toward your final duration total."))return;
+ const panel=$("payment-panel"),message=$("payment-message"),form=$("stripe-payment-form"),payButton=$("pay-button");
+ button.disabled=true;message.classList.remove("hidden","success");message.textContent="Preparing the paid extension…";
+ panel.classList.remove("hidden");$("payment-element").replaceChildren();form.classList.add("hidden");
+ try{
+  const response=await fetch("/api/livestream/broadcasts/"+encodeURIComponent(broadcastId)+"/extension-session",{
+   method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},
+   body:JSON.stringify({extensionMs:30*60*1000,idempotencyKey:"wf-ext-"+crypto.randomUUID(),consent:true})
+  });
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not prepare the extension payment.");
+  if(data.status==="succeeded"){message.classList.add("success");message.textContent="The extension is already confirmed.";await loadDrafts();return}
+  if(data.status==="processing"){message.classList.add("success");message.textContent=data.message||"Stripe is processing this payment. Do not pay again.";await loadDrafts();return}
+  if(typeof window.Stripe!=="function")throw new Error("Secure card checkout did not load. Refresh the page and try again.");
+  stripeClient=window.Stripe(data.publishableKey);
+  currentPaymentClientSecret=data.clientSecret;currentPaymentBroadcastId=broadcastId;
+  currentPaymentStage="extension";currentPaymentExtensionId=data.extensionId;
+  currentPaymentNeedsCard=data.status!=="requires_action";
+  stripeElements=currentPaymentNeedsCard?stripeClient.elements({clientSecret:data.clientSecret}):null;
+  if(stripeElements)stripeElements.create("payment").mount("#payment-element");
+  $("payment-heading").textContent="Pay for 30 more minutes";
+  $("payment-intro").textContent="Confirm the additional $2.50 card payment securely with Stripe. Your broadcast deadline changes only after Stripe confirms payment.";
+  payButton.textContent=currentPaymentNeedsCard?"Pay $2.50 extension":"Complete secure verification";
+  payButton.disabled=false;form.classList.remove("hidden");message.classList.add("hidden");
+  panel.scrollIntoView({behavior:"smooth",block:"start"});
+ }catch(error){
+  message.classList.remove("hidden","success");message.classList.add("error");
+  message.textContent=error.message||"Could not prepare the paid extension.";
+ }finally{button.disabled=false}
+}
 async function beginFinalPayment(broadcastId,button){
  const panel=$("payment-panel"),message=$("payment-message"),form=$("stripe-payment-form"),payButton=$("pay-button");
  button.disabled=true;message.classList.add("hidden");panel.classList.remove("hidden");
@@ -245,7 +290,7 @@ async function beginFinalPayment(broadcastId,button){
   stripeClient=window.Stripe(data.publishableKey);
   currentPaymentClientSecret=data.clientSecret;
   $("payment-element").replaceChildren();
-  currentPaymentBroadcastId=broadcastId;currentPaymentStage="final_balance";
+  currentPaymentBroadcastId=broadcastId;currentPaymentStage="final_balance";currentPaymentExtensionId=null;
   if(data.status==="succeeded"||data.status==="processing"){
    stripeElements=null;currentPaymentNeedsCard=false;form.classList.add("hidden");
    message.classList.remove("hidden","error","success");
@@ -292,7 +337,8 @@ async function recoverPaymentRedirect(){
  const clientSecret=params.get("payment_intent_client_secret");
  const broadcastId=params.get("payment_broadcast");
  const stage=params.get("payment_stage");
- if(!clientSecret||!broadcastId||!["initial","final_balance"].includes(stage))return;
+ const extensionId=params.get("payment_extension");
+ if(!clientSecret||!broadcastId||!["initial","final_balance","extension"].includes(stage)||(stage==="extension"&&!/^[0-9a-f-]{36}$/i.test(extensionId||"")))return;
  const panel=$("payment-panel"),message=$("payment-message");
  panel.classList.remove("hidden");message.classList.remove("hidden","error","success");
  message.textContent="Checking your bank verification result…";
@@ -304,15 +350,23 @@ async function recoverPaymentRedirect(){
   const retrieved=await stripeClient.retrievePaymentIntent(clientSecret);
   if(retrieved.error)throw new Error(retrieved.error.message||"Could not retrieve the payment result.");
   if(retrieved.paymentIntent?.status!=="succeeded")throw new Error("Your bank verification has not completed the payment. Please use the payment recovery button in your draft list.");
-  currentPaymentBroadcastId=broadcastId;currentPaymentStage=stage;currentPaymentClientSecret=clientSecret;
-  await waitForPaymentConfirmation(broadcastId,stage);
-  message.classList.add("success");
-  message.textContent=stage==="initial"?"Your $2.50 initial payment is confirmed. Broadcast-provider setup is the next step; no broadcast has started.":"Your final duration payment is confirmed. Thank you.";
-  await loadDrafts();
+  currentPaymentBroadcastId=broadcastId;currentPaymentStage=stage;currentPaymentClientSecret=clientSecret;currentPaymentExtensionId=extensionId;
+  if(stage==="extension"){
+   const response=await fetch("/api/livestream/broadcasts/"+encodeURIComponent(broadcastId)+"/extension-confirm",{
+    method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},
+    body:JSON.stringify({extensionId})
+   });
+   const confirmation=await response.json();if(!response.ok)throw new Error(confirmation.error||"Could not apply the paid extension.");
+   message.textContent="Your paid extension is confirmed. New deadline: "+new Date(confirmation.hardDeadlineAt).toLocaleTimeString()+".";
+  }else{
+   await waitForPaymentConfirmation(broadcastId,stage);
+   message.textContent=stage==="initial"?"Your $2.50 initial payment is confirmed. Broadcast-provider setup is the next step; no broadcast has started.":"Your final duration payment is confirmed. Thank you.";
+  }
+  message.classList.add("success");await loadDrafts();
  }catch(error){
   message.classList.add("error");message.textContent=error.message||"Payment verification is still pending.";
  }finally{
-  params.delete("payment_intent");params.delete("payment_intent_client_secret");params.delete("redirect_status");params.delete("payment_broadcast");params.delete("payment_stage");
+  params.delete("payment_intent");params.delete("payment_intent_client_secret");params.delete("redirect_status");params.delete("payment_broadcast");params.delete("payment_stage");params.delete("payment_extension");
   const query=params.toString();history.replaceState({},document.title,location.pathname+(query?"?"+query:"")+location.hash);
  }
 }

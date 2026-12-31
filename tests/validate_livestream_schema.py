@@ -34,6 +34,16 @@ db.executescript((root / "migrations/0043_livestream_provider_financial_timestam
 db.executescript((root / "migrations/0044_admin_refund_review_records.sql").read_text())
 db.executescript((root / "migrations/0045_media_account_issues.sql").read_text())
 db.executescript((root / "migrations/0051_livestream_payment_reconciliation.sql").read_text())
+# The focused livestream schema fixture does not otherwise need the full hosted-storage
+# subscription schema; this parent table is sufficient to validate its event-order column.
+db.execute("CREATE TABLE media_storage_subscriptions (id TEXT PRIMARY KEY NOT NULL)")
+for name in (
+    "0053_livestream_paid_extensions.sql",
+    "0054_hosted_storage_subscription_event_order.sql",
+    "0055_livestream_paid_through_duration.sql",
+    "0056_livestream_extension_payment_ledger.sql",
+):
+    db.executescript((root / "migrations" / name).read_text())
 
 now = "2026-12-21T12:00:00.000Z"
 for account_id, email in (("acct-a", "a@example.com"), ("acct-b", "b@example.com")):
@@ -83,7 +93,10 @@ assert db.execute(
     "SELECT account_id,recording_media_item_id FROM live_broadcasts WHERE id='broadcast-a'"
 ).fetchone() == ("acct-a", "item-a")
 broadcast_columns = {row[1]: row for row in db.execute("PRAGMA table_info(live_broadcasts)")}
-assert {"recording_import_status", "recording_import_attempts", "recording_import_lease_until", "recording_import_error_code", "initial_payment_status", "initial_payment_method_ref", "final_payment_status", "final_payment_attempted_at", "final_payment_cents", "final_payment_requires_action", "provider_provisioning_lease_until", "provider_provisioning_attempts", "provider_shutdown_status", "mux_shutdown_status", "realtimekit_shutdown_status", "realtimekit_host_revocation_status", "mux_last_connected_at", "mux_disconnected_at", "initial_payment_requires_action", "last_payment_reconciled_at"} <= set(broadcast_columns)
+assert {"recording_import_status", "recording_import_attempts", "recording_import_lease_until", "recording_import_error_code", "initial_payment_status", "initial_payment_method_ref", "final_payment_status", "final_payment_attempted_at", "final_payment_cents", "final_payment_requires_action", "provider_provisioning_lease_until", "provider_provisioning_attempts", "provider_shutdown_status", "mux_shutdown_status", "realtimekit_shutdown_status", "realtimekit_host_revocation_status", "mux_last_connected_at", "mux_disconnected_at", "initial_payment_requires_action", "last_payment_reconciled_at", "paid_through_ms"} <= set(broadcast_columns)
+assert db.execute("SELECT paid_through_ms FROM live_broadcasts WHERE id='broadcast-a'").fetchone() == (1_800_000,)
+extension_columns = {row[1] for row in db.execute("PRAGMA table_info(live_broadcast_extensions)")}
+assert {"payment_intent_id", "payment_succeeded_at", "status"} <= extension_columns
 assert broadcast_columns["provider_shutdown_status"][4] == "'not_required'"
 assert db.execute(
     "SELECT recording_import_status,recording_import_attempts FROM live_broadcasts WHERE id='broadcast-a'"

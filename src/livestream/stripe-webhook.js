@@ -1,6 +1,7 @@
 import { getStripeWebhookSecret, verifyStripeWebhookSignature, retrieveStripePaymentIntent } from "./providers/stripe.js";
 import { retrieveThinStripeEvent } from "../media/subscription-webhook.js";
 import { enqueueLivestreamEmail } from "./notifications.js";
+import { processLivestreamExtensionStripeEvent, processLivestreamExtensionRefundEvent } from "./extensions.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
 
@@ -15,15 +16,18 @@ function stripeEventTimestamp(event, fallback) {
     : fallback;
 }
 
-async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer }) {
+async function processPaymentIntentEvent({ env, event, nowIso, notifyCustomer, fetchImpl = fetch }) {
   const intent = event?.data?.object;
   const broadcastId = intent?.metadata?.broadcast_id;
   const accountId = intent?.metadata?.account_id;
   const stage = intent?.metadata?.payment_stage;
   if (!safeId(intent?.id) || !safeId(broadcastId) || !safeId(accountId) ||
-      !["initial", "final_balance"].includes(stage)) return { ignored: true };
+      !["initial", "final_balance", "extension"].includes(stage)) return { ignored: true };
   if (intent.currency !== "usd" || !Number.isSafeInteger(intent.amount) || intent.amount < 1) {
     return { ignored: true };
+  }
+  if (stage === "extension") {
+    return processLivestreamExtensionStripeEvent({ env, event, nowIso, fetchImpl });
   }
 
   const broadcast = await env.DB.prepare(
@@ -403,15 +407,28 @@ export async function handleStripeWebhookRoute({ request, env, json, notifyCusto
   let result = { ignored: true };
   if (event.type === "refund.created" || event.type === "refund.updated" ||
       event.type === "refund.failed" || event.type === "refund.canceled") {
-    result = await processRefundLifecycleEvent({ env, event, nowIso });
+    const extensionRefund = await processLivestreamExtensionRefundEvent({ env, event, nowIso });
+    result = extensionRefund.ignored
+      ? await processRefundLifecycleEvent({ env, event, nowIso })
+      : extensionRefund;
   } else if (event.type === "charge.refunded") {
-    result = await processChargeRefundedEvent({ env, event, nowIso, notifyCustomer, fetchImpl });
+    const refunds = event.data?.object?.refunds?.data || [];
+    const extensionRefunds = [];
+    for (const refund of refunds) {
+      const extensionResult = await processLivestreamExtensionRefundEvent({
+        env, event: { id: event.id, created: event.created, type: "refund.updated", data: { object: refund } }, nowIso
+      });
+      if (!extensionResult.ignored) extensionRefunds.push(extensionResult);
+    }
+    result = extensionRefunds.length
+      ? { processed: true, extensionRefunds }
+      : await processChargeRefundedEvent({ env, event, nowIso, notifyCustomer, fetchImpl });
   } else if (event.type === "payment_intent.succeeded" ||
       event.type === "payment_intent.requires_action" ||
       event.type === "payment_intent.processing" ||
       event.type === "payment_intent.payment_failed" ||
       event.type === "payment_intent.canceled") {
-    result = await processPaymentIntentEvent({ env, event, nowIso, notifyCustomer });
+    result = await processPaymentIntentEvent({ env, event, nowIso, notifyCustomer, fetchImpl });
   }
   if (result.retry) return json({ error: "Payment reference is still being saved. Stripe should retry this webhook." }, 503, { "retry-after": "30" });
   return json({ ok: true, eventType: event.type, ...result });
