@@ -86,16 +86,16 @@
     const filename='weekday-farbrengen-'+stamp+'.'+extension(mime);
     download.href=objectUrl;
     download.download=filename;
-    resultDetail.textContent='File: '+filename+' · '+(blob.size/1024/1024).toFixed(1)+' MB · '+elapsed();
+    resultDetail.textContent='File: '+filename+' · '+(blob.size/1024/1024).toFixed(1)+' MB · '+elapsed()+(interrupted?' · recording interrupted':'');
     result.hidden=false;
     // Browsers may block a programmatic download; the visible link remains as a manual fallback.
     try{
       const anchor=document.createElement('a');
       anchor.href=objectUrl;anchor.download=filename;anchor.hidden=true;
       document.body.appendChild(anchor);anchor.click();anchor.remove();
-      setStatus('Recording stopped. A download was requested. Use the Save recording link below if it did not download automatically.');
+      setStatus(interrupted?'Recording was interrupted. The captured portion was saved; use the Save recording link below if it did not download automatically.':'Recording stopped. A download was requested. Use the Save recording link below if it did not download automatically.');
     }catch(error){
-      setStatus('Recording stopped. Automatic download was unavailable; use the Save recording link below.');
+      setStatus(interrupted?'Recording was interrupted. The captured portion was prepared; use the Save recording link below.':'Recording stopped. Automatic download was unavailable; use the Save recording link below.');
     }
     chunks=[];
   };
