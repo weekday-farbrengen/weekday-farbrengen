@@ -424,7 +424,9 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
   const currentJob = await env.DB.prepare(
     "SELECT status,cancellation_notice_at,day88_notice_at,day89_notice_at,day90_notice_at FROM media_archive_jobs WHERE id=?"
   ).bind(job.id).first();
-  if (!currentJob?.cancellation_notice_at || !currentJob?.day88_notice_at || !currentJob?.day89_notice_at || !currentJob?.day90_notice_at) return false;
+  if (!currentJob || !["verified", "deleting_active"].includes(currentJob.status) ||
+      !currentJob.cancellation_notice_at || !currentJob.day88_notice_at ||
+      !currentJob.day89_notice_at || !currentJob.day90_notice_at) return false;
   if (!mayDeleteActiveMedia({
     archiveObjectCount: total,
     verifiedArchiveObjectCount: verified,
@@ -433,8 +435,17 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
     graceUntil: job.grace_until
   })) return false;
 
-  await env.DB.prepare("UPDATE media_archive_jobs SET status='deleting_active',updated_at=? WHERE id=? AND status='verified'")
-    .bind(nowIso, job.id).run();
+  const deletionLeaseUntil = new Date(Date.parse(nowIso) + 20 * 60 * 1000).toISOString();
+  const claimed = currentJob.status === "verified"
+    ? await env.DB.prepare(
+        "UPDATE media_archive_jobs SET status='deleting_active',cleanup_claimed_until=?,updated_at=? " +
+        "WHERE id=? AND status='verified' AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+      ).bind(deletionLeaseUntil, nowIso, job.id, nowIso).run()
+    : await env.DB.prepare(
+        "UPDATE media_archive_jobs SET cleanup_claimed_until=?,updated_at=? " +
+        "WHERE id=? AND status='deleting_active' AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+      ).bind(deletionLeaseUntil, nowIso, job.id, nowIso).run();
+  if (Number(claimed.meta?.changes || 0) !== 1) return false;
   const { results: rows = [] } = await env.DB.prepare(
     "SELECT * FROM media_archive_objects WHERE job_id=? AND status='verified' ORDER BY id LIMIT ?"
   ).bind(job.id, MAX_OBJECTS_PER_RUN).all();
@@ -490,14 +501,26 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
     "SELECT COUNT(*) AS count FROM media_archive_objects WHERE job_id=? AND status<>'deleted'"
   ).bind(job.id).first();
   if (Number(remaining?.count || 0) === 0) {
-    await env.DB.prepare("UPDATE media_archive_jobs SET status='completed',completed_at=?,updated_at=? WHERE id=?")
-      .bind(nowIso, nowIso, job.id).run();
-    return true;
+    const completed = await env.DB.prepare(
+      "UPDATE media_archive_jobs SET status='completed',completed_at=?,cleanup_claimed_until=NULL,updated_at=? " +
+      "WHERE id=? AND status='deleting_active'"
+    ).bind(nowIso, nowIso, job.id).run();
+    return Number(completed.meta?.changes || 0) === 1;
   }
   return false;
 }
 
 export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
+  // Claim cleanup before touching R2. This serializes resubscription cleanup
+  // against the irreversible active-copy deletion phase.
+  const claimUntil = new Date(Date.parse(nowIso) + 20 * 60 * 1000).toISOString();
+  const claim = await env.DB.prepare(
+    "UPDATE media_archive_jobs SET status='superseded',cleanup_claimed_until=?,updated_at=? WHERE id=? " +
+    "AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?) AND " +
+    "(status IN ('scheduled','copying','verifying','verified','blocked') OR " +
+    "(status='superseded' AND completed_at IS NULL))"
+  ).bind(claimUntil, nowIso, job.id, nowIso).run();
+  if (Number(claim.meta?.changes || 0) !== 1) return false;
   const { results: rows = [] } = await env.DB.prepare(
     "SELECT o.*,i.object_key AS current_object_key FROM media_archive_objects o " +
     "JOIN media_items i ON i.id=o.media_item_id AND i.account_id=? WHERE o.job_id=?"
@@ -569,7 +592,8 @@ export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
     }
   }
   await env.DB.prepare(
-    "UPDATE media_archive_jobs SET status='superseded',completed_at=COALESCE(completed_at,?),updated_at=? WHERE id=?"
+    "UPDATE media_archive_jobs SET status='superseded',completed_at=COALESCE(completed_at,?),cleanup_claimed_until=NULL,updated_at=? " +
+    "WHERE id=? AND status='superseded' AND completed_at IS NULL"
   ).bind(nowIso, nowIso, job.id).run();
   return true;
 }
@@ -592,7 +616,10 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     const result = await env.DB.prepare(
       "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded') " +
       "AND ((status='superseded' AND completed_at IS NULL) OR " +
-      "(status<>'superseded' AND (cancellation_notice_at IS NULL OR grace_until<=?))) ORDER BY grace_until LIMIT 5"
+      "(status<>'superseded' AND (cancellation_notice_at IS NULL OR grace_until<=?)) OR " +
+      "(status='blocked' AND EXISTS (SELECT 1 FROM media_storage_subscriptions newer " +
+      "WHERE newer.account_id=media_archive_jobs.account_id AND newer.id<>media_archive_jobs.subscription_id " +
+      "AND newer.status IN ('active','trialing')))) ORDER BY grace_until LIMIT 5"
     ).bind(new Date(nowMs + 2 * 24 * 60 * 60 * 1000).toISOString()).all();
     jobs = result.results || [];
   } catch (error) {
@@ -603,6 +630,13 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
   for (const job of jobs) {
     if (job.status === "superseded") {
       await cleanSupersededArchive(env, job, nowIso, notifyAdmin);
+      processed++;
+      continue;
+    }
+    // Once the worker has atomically claimed active-copy deletion, finish the
+    // verified pointer migration. Resubscription cleanup must not race it.
+    if (job.status === "deleting_active") {
+      await deleteActiveObjects(env, job, nowIso, notifyAdmin);
       processed++;
       continue;
     }

@@ -78,8 +78,9 @@ test("resubscription restores the source pointer when its superseded archive obj
     sourceKey, "2026-12-24T03:00:00.000Z", mediaItemId, "account-a"
   ]);
   assert.ok(calls.some(call => call.sql.includes("UPDATE media_archive_objects SET archive_upload_id=NULL")));
-  const completedJob = calls.find(call => call.sql.includes("UPDATE media_archive_jobs SET status='superseded'"));
+  const completedJob = calls.find(call => call.sql.includes("completed_at=COALESCE"));
   assert.ok(completedJob);
+  assert.ok(completedJob.sql.includes("cleanup_claimed_until=NULL"));
   assert.match(completedJob.sql, /completed_at=COALESCE\(completed_at,\?\)/);
 });
 
@@ -279,7 +280,212 @@ test("resubscription cleanup retains the multipart ID and retries when R2 abort 
   assert.equal(result, false);
   assert.equal(calls.some(call => call.sql.includes("SET archive_upload_id=NULL")), false,
     "the upload ID must remain available for the next scheduled retry");
-  assert.equal(calls.some(call => call.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false,
+  assert.equal(calls.some(call => call.sql.includes("completed_at=COALESCE")), false,
     "the job must not be marked complete while R2 abort is unconfirmed");
-  assert.deepEqual(calls, [], "no D1 cleanup state is committed when R2 abort fails");
+  assert.equal(calls.length, 1, "only the initial atomic cleanup claim may be written");
+  assert.match(calls[0].sql, /SET status='superseded'/);
+});
+
+
+test("resubscription cleanup cannot claim an archive already in active-copy deletion", async () => {
+  const calls = [];
+  let bucketTouched = false;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args });
+                return { meta: { changes: 0 } };
+              },
+              async all() {
+                throw new Error("Cleanup must stop before reading archive objects when its claim loses.");
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head() { bucketTouched = true; return null; },
+      async delete() { bucketTouched = true; }
+    }
+  };
+
+  const result = await cleanSupersededArchive(
+    env,
+    { id: "job-deleting", account_id: "account-a", status: "deleting_active" },
+    "2026-12-31T03:00:00.000Z"
+  );
+
+  assert.equal(result, false);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].sql.includes("status IN ('scheduled','copying','verifying','verified','blocked')"));
+  assert.equal(bucketTouched, false);
+});
+
+test("an already-claimed active-copy deletion is resumed instead of superseded after resubscription", async () => {
+  const calls = [];
+  const job = {
+    id: "job-deleting",
+    account_id: "account-a",
+    subscription_id: "subscription-old",
+    grace_until: "2026-12-20T00:00:00.000Z",
+    status: "deleting_active",
+    cancellation_notice_at: "sent",
+    day88_notice_at: "sent",
+    day89_notice_at: "sent",
+    day90_notice_at: "sent"
+  };
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args, method: "run" });
+                return { meta: { changes: 1 } };
+              },
+              async first() {
+                calls.push({ sql, args, method: "first" });
+                if (sql.includes("SELECT COUNT(*) AS total")) return { total: 1, verified: 1 };
+                if (sql.includes("SELECT status,cancellation_notice_at")) return {
+                  status: "deleting_active",
+                  cancellation_notice_at: "sent",
+                  day88_notice_at: "sent",
+                  day89_notice_at: "sent",
+                  day90_notice_at: "sent"
+                };
+                if (sql.includes("SELECT COUNT(*) AS count FROM media_archive_objects")) return { count: 0 };
+                throw new Error("Unexpected first query: " + sql);
+              },
+              async all() {
+                calls.push({ sql, args, method: "all" });
+                if (sql.includes("FROM media_archive_jobs")) return { results: [job] };
+                if (sql.includes("FROM media_archive_objects") && sql.includes("status='verified'")) return { results: [] };
+                throw new Error("Unexpected all query: " + sql);
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {}
+  };
+
+  const processed = await processHostedStorageArchiveJobs(env, {
+    nowMs: Date.parse("2026-12-31T03:00:00.000Z")
+  });
+
+  assert.equal(processed, 1);
+  assert.equal(calls.some(call =>
+    call.sql.startsWith("SELECT status FROM media_storage_subscriptions") ||
+    call.sql.startsWith("SELECT id,status FROM media_storage_subscriptions")), false,
+    "the deleting_active claim must be resumed without switching into superseded cleanup");
+  assert.ok(calls.some(call => call.sql.includes("SET status='completed'")));
+});
+
+test("a second active-copy deletion worker cannot enter while the deletion lease is held", async () => {
+  const calls = [];
+  let bucketTouched = false;
+  const job = {
+    id: "job-deleting-lease",
+    account_id: "account-a",
+    subscription_id: "subscription-old",
+    grace_until: "2026-12-20T00:00:00.000Z",
+    status: "deleting_active",
+    cancellation_notice_at: "sent",
+    day88_notice_at: "sent",
+    day89_notice_at: "sent",
+    day90_notice_at: "sent"
+  };
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args, method: "run" });
+                return { meta: { changes: sql.includes("SET cleanup_claimed_until") ? 0 : 1 } };
+              },
+              async first() {
+                calls.push({ sql, args, method: "first" });
+                if (sql.includes("SELECT COUNT(*) AS total")) return { total: 1, verified: 1 };
+                if (sql.includes("SELECT status,cancellation_notice_at")) return {
+                  status: "deleting_active",
+                  cancellation_notice_at: "sent",
+                  day88_notice_at: "sent",
+                  day89_notice_at: "sent",
+                  day90_notice_at: "sent"
+                };
+                throw new Error("Unexpected first query: " + sql);
+              },
+              async all() {
+                calls.push({ sql, args, method: "all" });
+                if (sql.includes("FROM media_archive_jobs")) return { results: [job] };
+                throw new Error("A worker without the deletion lease must not read archive objects.");
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head() { bucketTouched = true; return null; },
+      async delete() { bucketTouched = true; }
+    }
+  };
+
+  const processed = await processHostedStorageArchiveJobs(env, {
+    nowMs: Date.parse("2026-12-31T03:00:00.000Z")
+  });
+
+  assert.equal(processed, 1);
+  assert.ok(calls.some(call => call.sql.includes("status='deleting_active'") && call.sql.includes("cleanup_claimed_until")));
+  assert.equal(calls.some(call => call.sql.includes("SELECT * FROM media_archive_objects")), false);
+  assert.equal(bucketTouched, false);
+});
+
+
+test("a live superseded-archive cleanup lease prevents a second worker from touching R2", async () => {
+  const calls = [];
+  let bucketTouched = false;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args });
+                return { meta: { changes: 0 } };
+              },
+              async all() {
+                throw new Error("A worker without the cleanup lease must not read archive objects.");
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head() { bucketTouched = true; return null; },
+      async delete() { bucketTouched = true; }
+    }
+  };
+
+  const result = await cleanSupersededArchive(
+    env,
+    { id: "job-lease-held", account_id: "account-a", status: "superseded" },
+    "2026-12-31T03:00:00.000Z"
+  );
+
+  assert.equal(result, false);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].sql.includes("cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?"));
+  assert.equal(bucketTouched, false);
 });
