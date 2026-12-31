@@ -1,8 +1,8 @@
 import { SESSION_COOKIE_NAME, hashOpaqueToken } from "../media/foundation.js";
-import { validateLivestreamSetup } from "./security.js";
+import { validateLivestreamSetup, calculatePaidExtension } from "./security.js";
 import { createMuxPlaybackToken } from "./mux-playback.js";
 import { refreshRealtimeKitParticipantToken, deleteRealtimeKitParticipant } from "./providers/realtimekit.js";
-import { estimateLivestreamRecordingBytes, calculateLivestreamExtension } from "./billing.js";
+import { estimateLivestreamRecordingBytes } from "./billing.js";
 import { requestProviderStop } from "./scheduler.js";
 import { reserveLivestreamStorage, releaseLivestreamStorageReservation } from "./storage.js";
 import { createStripeCustomer, createInitialLivestreamPayment, createFinalLivestreamRecoveryPayment, createLivestreamExtensionPayment, retrieveStripePaymentIntent } from "./providers/stripe.js";
@@ -837,7 +837,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       return json({ error: "Choose an extension in 30-minute increments and provide a unique request key." }, 400);
     }
     const broadcast = await env.DB.prepare(
-      "SELECT id,status,started_at,hard_deadline_at,max_duration_ms,maximum_charge_cents,provider_customer_ref " +
+      "SELECT id,status,started_at,hard_deadline_at,paid_through_ms,max_duration_ms,maximum_charge_cents,provider_customer_ref " +
       "FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(extensionSessionMatch[1], account.id).first();
     if (!broadcast) return json({ error: "Livestream not found." }, 404);
@@ -848,8 +848,15 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     }
     if (!broadcast.provider_customer_ref) return json({ error: "The livestream payment customer could not be verified." }, 409);
     let pricing;
-    try { pricing = calculateLivestreamExtension({ currentMaxDurationMs: Number(broadcast.max_duration_ms), extensionMs }); }
-    catch (error) { return json({ error: error.message || "That extension is not available." }, 400); }
+    try {
+      pricing = calculatePaidExtension({
+        paidThroughMs: Number(broadcast.paid_through_ms),
+        extensionMs,
+        selectedMaxDurationMs: Number(broadcast.max_duration_ms)
+      });
+    } catch (error) {
+      return json({ error: error.message || "That extension exceeds the maximum duration authorized before the broadcast." }, 400);
+    }
 
     let extension = await env.DB.prepare(
       "SELECT id,extension_ms,extension_price_cents,payment_intent_id,status FROM live_broadcast_extensions " +
@@ -862,7 +869,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
         "SELECT ?,b.id,b.account_id,?,?,?,'pending',?,? FROM live_broadcasts b " +
         "WHERE b.id=? AND b.account_id=? AND b.status='live' AND b.hard_deadline_at>? AND b.max_duration_ms=? " +
         "AND NOT EXISTS(SELECT 1 FROM live_broadcast_extensions e WHERE e.broadcast_id=b.id AND e.status='pending') " +
-        "AND b.max_duration_ms+?<=43200000"
+        "AND b.paid_through_ms+?<=b.max_duration_ms"
       ).bind(extensionId,idempotencyKey,extensionMs,pricing.extensionPriceCents,nowIso,nowIso,
         broadcast.id,account.id,nowIso,broadcast.max_duration_ms,extensionMs).run();
       if (Number(inserted?.meta?.changes || 0) !== 1) {
