@@ -92,6 +92,9 @@ export async function createInitialLivestreamPayment({
   }
   return {
     paymentIntentId: payload.id,
+    customerId: customer,
+    currency: payload.currency,
+    metadata: payload.metadata && typeof payload.metadata === "object" ? payload.metadata : {},
     clientSecret: payload.client_secret,
     amountCents: payload.amount,
     status: payload.status
