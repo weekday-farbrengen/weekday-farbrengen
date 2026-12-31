@@ -15,7 +15,7 @@
 <section class="record-hero">
 <p class="eyebrow">HOSTED MEDIA · ACCOUNT ACCESS</p>
 <h1>Your media account</h1>
-<p class="lead">Set up an account or sign in with a one-time link sent to your email. No password to remember.</p>
+<p class="lead">Access your hosted recordings with your username and password, or use a one-time email sign-in link.</p>
 </section>
 <section class="record-panel">
 <div class="record-privacy">
@@ -24,7 +24,24 @@
 <p id="media-feature-notice"><strong>Hosted uploads are optional.</strong> Files uploaded here are stored in your private account and may be accessible to authorized site operators as explained above. Device-only recording remains available separately.</p>
 </div>
 <div id="media-request-panel" class="record-result">
-<h2>Set up or access your account</h2>
+<h2>Sign in with username and password</h2>
+<form id="media-password-form">
+<label for="media-identity">Username or email</label>
+<input id="media-identity" name="identity" autocomplete="username" maxlength="254" required>
+<label for="media-password">Password</label>
+<input id="media-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required>
+<button id="media-password-button" class="btn" type="submit">Sign in</button>
+</form>
+<p id="media-password-status" role="status" aria-live="polite"></p>
+<form id="media-password-reset-form">
+<label for="media-reset-email">Forgot your password? Enter your account email</label>
+<input id="media-reset-email" type="email" autocomplete="email" maxlength="254" required>
+<button id="media-password-reset-button" class="btn outline" type="submit">Email password reset link</button>
+</form>
+<p id="media-password-reset-status" role="status" aria-live="polite"></p>
+<p class="muted">To create your username and password, sign in with the email link below, then open <a href="/account.html">Manage My Account</a> and set your credentials. Your email sign-in link will continue to work.</p>
+<hr>
+<h2>Or sign in with a one-time email link</h2>
 <form id="media-auth-form">
 <label for="media-email">Email address</label>
 <input id="media-email" name="email" type="email" autocomplete="email" maxlength="254" required>
@@ -36,6 +53,7 @@
 <div id="media-session-panel" class="record-result" hidden>
 <h2>You are signed in</h2>
 <p id="media-session-email"></p>
+<p><a class="btn outline" href="/account.html">Manage My Account and sign-in credentials</a></p>
 <p id="media-account-intro">Your hosted media account is ready.</p>
 <div class="record-result">
   <h3>Host a livestream</h3>
@@ -114,7 +132,8 @@
 <div class="record-support">
 <h2>How sign-in works</h2>
 <ul>
-<li>We email a one-time link that expires after 10 minutes.</li>
+<li>You can sign in with your account username and password after setting them in Manage My Account.</li>
+<li>You can also use a one-time email link that expires after 10 minutes.</li>
 <li>The link can be used only once.</li>
 <li>Your browser receives a secure, HttpOnly session cookie.</li>
 <li>Signing out revokes the current session.</li>
