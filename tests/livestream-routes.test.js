@@ -223,7 +223,7 @@ test("a live host can prepare a paid 30-minute extension with an account-bound S
     hard_deadline_at: "2026-12-31T14:00:00.000Z",
     max_duration_ms: 21600000,
     maximum_charge_cents: 3000,
-    provider_customer_ref: "cus_extension_123456"
+    provider_customer_ref: "cus_extension123456"
   };
   const calls = [];
   let extensionRow = null;
@@ -272,7 +272,7 @@ test("a live host can prepare a paid 30-minute extension with an account-bound S
       assert.equal(params.get("metadata[broadcast_id]"), broadcast.id);
       assert.equal(params.get("metadata[account_id]"), account.id);
       return jsonResponse({
-        id: "pi_extension_123456", client_secret: "pi_extension_secret",
+        id: "pi_extension123456", client_secret: "pi_extension_secret",
         amount: 250, currency: "usd", customer: broadcast.provider_customer_ref,
         status: "requires_payment_method",
         metadata: {
@@ -287,8 +287,8 @@ test("a live host can prepare a paid 30-minute extension with an account-bound S
   assert.equal(payload.extensionMs, 1800000);
   assert.equal(payload.amountCents, 250);
   assert.equal(payload.extensionId, extensionRow.id);
-  assert.equal(payload.paymentIntentId, "pi_extension_123456");
-  assert.equal(extensionRow.payment_intent_id, "pi_extension_123456");
+  assert.equal(payload.paymentIntentId, "pi_extension123456");
+  assert.equal(extensionRow.payment_intent_id, "pi_extension123456");
 });
 
 test("livestream handler ignores unrelated routes without database access", async () => {
