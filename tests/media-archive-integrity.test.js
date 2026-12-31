@@ -158,7 +158,10 @@ test("completed superseded archive jobs are not selected for repeated cleanup", 
   assert.match(selection.sql, /status='superseded' AND completed_at IS NULL/);
   assert.ok(selection.sql.includes("status NOT IN ('superseded','blocked')"));
   assert.ok(selection.sql.includes("'blocked'"));
-  assert.match(selection.sql, /status='blocked' AND EXISTS/);
+  assert.match(selection.sql, /status='blocked' AND \(last_error_code IN/);
+  assert.match(selection.sql, /archive_copy_not_complete_by_day_90/);
+  assert.match(selection.sql, /archive_verification_not_complete_by_day_90/);
+  assert.match(selection.sql, /OR EXISTS \(SELECT 1 FROM media_storage_subscriptions newer/);
 });
 
 test("resubscription cleanup never points to an archive that no longer matches its verified ETag", async () => {
@@ -453,6 +456,81 @@ test("a second active-copy deletion worker cannot enter while the deletion lease
   assert.equal(bucketTouched, false);
 });
 
+
+test("archive copying continues after day 90 and sends a separate delay notice", async () => {
+  const nowIso = "2026-12-31T03:00:00.000Z";
+  const job = {
+    id: "job-delayed-archive", account_id: "account-a", subscription_id: "subscription-old",
+    grace_started_at: "2026-10-02T03:00:00.000Z", grace_until: "2026-12-31T03:00:00.000Z",
+    status: "blocked", last_error_code: "archive_copy_not_complete_by_day_90",
+    cancellation_notice_at: "sent", day88_notice_at: "sent",
+    day89_notice_at: "sent", day90_notice_at: null, day90_delay_notice_at: null,
+    cleanup_claimed_until: null
+  };
+  let leaseUntil = null;
+  const emails = [];
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return { bind(...args) {
+          return {
+            async run() {
+              calls.push({ sql, args });
+              if (sql.startsWith("INSERT OR IGNORE INTO media_archive_jobs")) return { meta: { changes: 0 } };
+              if (sql.includes("SET cleanup_claimed_until=?")) {
+                leaseUntil = args[0]; return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET day90_delay_notice_at=?")) {
+                job.day90_delay_notice_at = args[0]; return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET status=?,last_error_code=NULL")) {
+                job.status = args[0]; job.last_error_code = null; return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET status='verifying'")) {
+                job.status = "verifying"; return { meta: { changes: 1 } };
+              }
+              if (sql.includes("SET cleanup_claimed_until=NULL")) {
+                leaseUntil = null; return { meta: { changes: 1 } };
+              }
+              throw new Error("Unexpected run query: " + sql);
+            },
+            async first() {
+              if (sql.includes("SELECT status FROM media_storage_subscriptions")) return { status: "canceled" };
+              if (sql.includes("SELECT id,status FROM media_storage_subscriptions")) return null;
+              if (sql.includes("SELECT email_normalized FROM media_accounts")) return { email_normalized: "owner@example.com" };
+              if (sql.includes("SELECT COUNT(*) AS count FROM media_archive_objects")) return { count: 0 };
+              if (sql.startsWith("SELECT (SELECT COUNT(*) FROM media_upload_reservations")) return { count: 0 };
+              throw new Error("Unexpected first query: " + sql);
+            },
+            async all() {
+              if (sql.includes("FROM media_archive_jobs")) return { results: [job] };
+              if (sql.includes("FROM media_items")) return { results: [] };
+              if (sql.includes("FROM media_archive_objects")) return { results: [] };
+              throw new Error("Unexpected all query: " + sql);
+            }
+          };
+        }};
+      }
+    },
+    MEDIA_BUCKET: {
+      async head() { throw new Error("R2 should not be touched when no copy rows are pending."); },
+      async delete() { throw new Error("R2 should not be touched when no copy rows are pending."); }
+    }
+  };
+  const processed = await processHostedStorageArchiveJobs(env, {
+    sendEmail: async (...args) => { emails.push(args); return true; },
+    nowMs: Date.parse(nowIso)
+  });
+  assert.equal(processed, 1);
+  assert.equal(job.status, "verifying", "the archive must continue rather than become blocked at day 90");
+  assert.equal(job.day90_delay_notice_at, nowIso);
+  assert.equal(leaseUntil, null);
+  assert.equal(emails.length, 1);
+  assert.match(emails[0][3], /grace period has ended/i);
+  assert.match(emails[0][3], /will not remove active copies until every archive object passes verification/i);
+  assert.equal(calls.some(call => call.sql.includes("SET status='blocked'")), false);
+});
 
 test("active-copy deletion resumes the next bounded batch after releasing its lease", async () => {
   const nowIso = "2026-12-31T03:00:00.000Z";
