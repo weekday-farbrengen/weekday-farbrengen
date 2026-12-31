@@ -109,7 +109,7 @@ test("signed Stripe success events apply the matching extension", async () => {
   const { env, row } = makeEnv();
   const result = await processLivestreamExtensionStripeEvent({
     env,
-    event: { type: "payment_intent.succeeded", data: { object: {
+    event: { id: "evt_extension_123456", type: "payment_intent.succeeded", data: { object: {
       id: paymentIntentId, status: "succeeded", amount: 250, currency: "usd",
       customer: "cus_extension_123",
       metadata: { broadcast_id: broadcastId, account_id: accountId, extension_id: extensionId, payment_stage: "extension" }
