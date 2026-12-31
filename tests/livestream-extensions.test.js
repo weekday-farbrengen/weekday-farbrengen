@@ -70,7 +70,7 @@ function paymentIntent(overrides = {}) {
   };
 }
 
-test("a confirmed extension atomically extends the hard deadline and approved maximum charge", async () => {
+test("a confirmed extension records payment separately and advances only the paid-through deadline", async () => {
   const { env, row, calls } = makeEnv();
   const result = await applyConfirmedLivestreamExtension({
     env, extensionId, broadcastId, accountId, paymentIntent: paymentIntent(),
@@ -82,6 +82,7 @@ test("a confirmed extension atomically extends the hard deadline and approved ma
   assert.equal(row.max_duration_ms, 21600000);
   assert.equal(row.maximum_charge_cents, 3000);
   assert.equal(row.status, "succeeded");
+  assert.ok(calls.some(call => call.method === "run" && call.sql.includes("payment_succeeded_at=COALESCE(payment_succeeded_at,?)")));
   assert.ok(calls.some(call => call.method === "batch"));
 });
 
