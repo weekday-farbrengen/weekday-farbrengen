@@ -273,3 +273,99 @@ test("two-account privacy isolation: Account B cannot list, play, or download Ac
 function ownedObjectKey(ownerId, itemId) {
   return "accounts/" + ownerId + "/items/" + itemId;
 }
+
+function makeMediaManagementEnv({ accountSignedIn = true, archive = null, deleteFails = false } = {}) {
+  const calls = { updates: [], deletes: [], sql: [] };
+  const item = {
+    id: mediaId,
+    object_key: "accounts/" + account.id + "/items/" + mediaId,
+    display_name: "Recording.mp4",
+    visibility: "public"
+  };
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          calls.sql.push({ sql, values });
+          return {
+            first: async () => {
+              if (sql.includes("FROM media_sessions s JOIN media_accounts a")) return accountSignedIn ? account : null;
+              if (sql.includes("FROM media_items WHERE id=? AND account_id=?")) return accountSignedIn ? item : null;
+              if (sql.includes("JOIN media_archive_jobs")) return archive;
+              return null;
+            },
+            all: async () => ({ results: [] }),
+            run: async () => {
+              calls.updates.push({ sql, values });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const MEDIA_BUCKET = {
+    delete: async key => {
+      calls.deletes.push(key);
+      if (deleteFails) throw new Error("temporary R2 failure");
+    }
+  };
+  return { calls, env: { DB, MEDIA_BUCKET, MEDIA_UPLOADS_ENABLED: "true" } };
+}
+
+async function managementRequest(path, { token = session, method = "POST", body } = {}, env) {
+  const headers = { cookie: SESSION_COOKIE_NAME + "=" + token };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return handleMediaUploadRoute({
+    request: new Request("https://weekday-farbrengen.example" + path, {
+      method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+    }),
+    env, json
+  });
+}
+
+test("recording rename is account-authenticated and updates only the owner's ready item", async () => {
+  const mock = makeMediaManagementEnv();
+  const response = await managementRequest("/api/media/items/" + mediaId + "/name", {
+    body: { displayName: "New title.mp4" }
+  }, mock.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).displayName, "New title.mp4");
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("UPDATE media_items SET display_name=?")));
+  const denied = await managementRequest("/api/media/items/" + mediaId + "/name", {
+    token: "f".repeat(64), body: { displayName: "Not yours.mp4" }
+  }, mock.env);
+  assert.equal(denied.status, 401);
+});
+
+test("making a recording private revokes public access and cancels unstarted YouTube publication", async () => {
+  const mock = makeMediaManagementEnv();
+  const response = await managementRequest("/api/media/items/" + mediaId + "/visibility", {
+    body: { visibility: "private" }
+  }, mock.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).visibility, "private");
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("UPDATE media_items SET visibility=?")));
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("UPDATE youtube_publications SET status='cancelled'")));
+});
+
+test("owner deletion removes the R2 object and leaves a deleted tombstone", async () => {
+  const mock = makeMediaManagementEnv();
+  const response = await managementRequest("/api/media/items/" + mediaId + "/delete", {
+    body: { confirm: true }
+  }, mock.env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "deleted");
+  assert.deepEqual(mock.calls.deletes, ["accounts/" + account.id + "/items/" + mediaId]);
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("SET status='deleting'")));
+  assert.ok(mock.calls.updates.some(x => x.sql.includes("SET status='deleted'")));
+});
+
+test("owner deletion refuses to race an active cancellation archive", async () => {
+  const mock = makeMediaManagementEnv({ archive: { id: "archive-a", status: "copying" } });
+  const response = await managementRequest("/api/media/items/" + mediaId + "/delete", {
+    body: { confirm: true }
+  }, mock.env);
+  assert.equal(response.status, 409);
+  assert.deepEqual(mock.calls.deletes, []);
+});
