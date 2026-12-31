@@ -487,6 +487,9 @@ test("active-copy deletion resumes the next bounded batch after releasing its le
           bind(...args) {
             return {
               async run() {
+                if (sql.startsWith("INSERT OR IGNORE INTO media_archive_jobs")) {
+                  return { meta: { changes: 0 } };
+                }
                 if (sql.includes("SET cleanup_claimed_until=NULL")) {
                   if (leaseUntil !== args[2]) return { meta: { changes: 0 } };
                   leaseUntil = null;
