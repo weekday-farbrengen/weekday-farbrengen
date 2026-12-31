@@ -28,8 +28,20 @@ async function refundExpiredExtension({ env, row, nowIso, fetchImpl }) {
       },
       fetchImpl
     });
-    if (refund.status !== "succeeded") {
-      return { retry: true, reason: "extension_refund_pending", refundStatus: refund.status };
+    const refundStatus = refund.status === "succeeded" ? "succeeded" :
+      ["failed","canceled"].includes(refund.status) ? "failed" : "pending";
+    await env.DB.prepare(
+      "INSERT INTO live_broadcast_extension_refunds(id,stripe_refund_id,extension_id,broadcast_id,account_id," +
+      "payment_reference,amount_cents,currency,status,failure_reason,created_at,updated_at,provider_succeeded_at) " +
+      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(stripe_refund_id) DO UPDATE SET " +
+      "status=CASE WHEN live_broadcast_extension_refunds.status='succeeded' THEN 'succeeded' ELSE excluded.status END," +
+      "failure_reason=excluded.failure_reason,updated_at=excluded.updated_at," +
+      "provider_succeeded_at=COALESCE(live_broadcast_extension_refunds.provider_succeeded_at,excluded.provider_succeeded_at)"
+    ).bind(crypto.randomUUID(), refund.refundId, row.id, row.broadcast_id, row.account_id,
+      row.payment_intent_id, refund.amountCents, refund.currency, refundStatus, refund.failureReason,
+      nowIso, nowIso, refundStatus === "succeeded" ? (refund.createdAt || nowIso) : null).run();
+    if (refundStatus !== "succeeded") {
+      return { retry: true, reason: refundStatus === "failed" ? "extension_refund_failed" : "extension_refund_pending", refundStatus };
     }
     await env.DB.prepare(
       "UPDATE live_broadcast_extensions SET status='refunded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
