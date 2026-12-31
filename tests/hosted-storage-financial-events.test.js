@@ -80,11 +80,11 @@ test("paid storage upgrades apply the approved grant snapshot only when the invo
   const DB = fakeDb({ subscription: pendingSubscription });
   const result = await processHostedStorageStripeEvent({
     env: { DB },
-    nowIso: "2027-01-24T03:10:00.000Z",
+    nowIso: "2027-01-26T03:10:00.000Z",
     event: {
       id: "evt_invoice_paid_upgrade_123",
       type: "invoice.paid",
-      created: 1800001000,
+      created: 1801001000,
       data: { object: {
         id: "in_upgrade_12345678",
         subscription: "sub_12345678",
@@ -94,7 +94,7 @@ test("paid storage upgrades apply the approved grant snapshot only when the invo
           type: "subscription",
           price: { id: "price_123" },
           quantity: 2,
-          period: { start: 1800000000, end: 1802678400 }
+          period: { start: 1801000000, end: 1803678400 }
         }] }
       } }
     }
