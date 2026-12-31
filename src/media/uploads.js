@@ -466,10 +466,32 @@ async function listMediaItems({ request, env, json }) {
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
     return json({ error: "Hosted uploads and the media library are not enabled yet." }, 503);
   }
-  const { results = [] } = await env.DB.prepare(
-    "SELECT id,display_name,content_type,size_bytes,visibility,status,created_at,completed_at " +
-    "FROM media_items WHERE account_id=? AND status='ready' ORDER BY created_at DESC LIMIT 100"
-  ).bind(account.id).all();
+  const cursor = new URL(request.url).searchParams.get("cursor");
+  let results = [];
+  if (cursor !== null) {
+    const split = cursor.split("|");
+    const beforeCreatedAt = split[0], beforeId = split[1];
+    if (split.length !== 2 || !Number.isFinite(Date.parse(beforeCreatedAt)) ||
+        !/^[0-9a-f-]{36}$/i.test(beforeId || "")) {
+      return json({ error: "Invalid media-library page cursor." }, 400);
+    }
+    const page = await env.DB.prepare(
+      "SELECT id,display_name,content_type,size_bytes,visibility,status,created_at,completed_at " +
+      "FROM media_items WHERE account_id=? AND status='ready' AND " +
+      "(created_at<? OR (created_at=? AND id<?)) ORDER BY created_at DESC,id DESC LIMIT 101"
+    ).bind(account.id, beforeCreatedAt, beforeCreatedAt, beforeId).all();
+    results = page.results || [];
+  } else {
+    const page = await env.DB.prepare(
+      "SELECT id,display_name,content_type,size_bytes,visibility,status,created_at,completed_at " +
+      "FROM media_items WHERE account_id=? AND status='ready' ORDER BY created_at DESC,id DESC LIMIT 101"
+    ).bind(account.id).all();
+    results = page.results || [];
+  }
+  const hasMore = results.length > 100;
+  const items = results.slice(0, 100);
+  const last = items[items.length - 1];
+  const nextCursor = hasMore && last ? last.created_at + "|" + last.id : null;
   const quota = await env.DB.prepare(
     "SELECT COALESCE((SELECT allocated_bytes FROM media_storage_subscriptions WHERE account_id=? AND status IN ('active','trialing','past_due','unpaid','paused','cancel_pending','canceled') ORDER BY created_at DESC LIMIT 1), 2000000000 + COALESCE((SELECT SUM(bytes) FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)),0)) AS quota_bytes, " +
     "COALESCE((SELECT SUM(size_bytes) FROM media_items WHERE account_id=? AND status='ready'),0) AS used_bytes, " +
@@ -481,7 +503,8 @@ async function listMediaItems({ request, env, json }) {
   const reservedBytes = Number(quota?.reserved_bytes || 0);
   return json({
     ok: true,
-    items: results,
+    items,
+    nextCursor,
     quota: {
       totalBytes,
       usedBytes,
