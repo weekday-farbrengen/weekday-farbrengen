@@ -520,8 +520,8 @@ test("archive copying continues after day 90 and sends a separate delay notice",
   assert.equal(job.day90_delay_notice_at, nowIso);
   assert.equal(leaseUntil, null);
   assert.equal(emails.length, 1);
-  assert.match(emails[0][2], /grace period has ended/i);
-  assert.match(emails[0][2], /will not remove active copies until every archive object passes verification/i);
+  assert.match(emails[0][3], /grace period has ended/i);
+  assert.match(emails[0][3], /will not remove active copies until every archive object passes verification/i);
   assert.equal(calls.some(call => call.sql.includes("SET status='blocked'")), false);
 });
 
