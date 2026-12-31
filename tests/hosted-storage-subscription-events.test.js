@@ -76,8 +76,10 @@ test("checkout.session.completed activates only the matching account subscriptio
   assert.equal(result.subscriptionId, subscriptionId);
   const activate = DB.calls.find(x => x.sql.includes("UPDATE media_storage_subscriptions SET stripe_subscription_id=?,status=?"));
   assert.ok(activate);
-  assert.deepEqual(activate.args.slice(0, 5), [subscriptionId, "active", "2026-12-28T12:00:00.000Z", localId, accountId]);
-  assert.equal(activate.args[5], sessionId);
+  assert.deepEqual(activate.args.slice(0, 6), [subscriptionId, "active", "2026-12-28T12:00:00.000Z", 1798462800, localId, accountId]);
+  assert.equal(activate.args[6], sessionId);
+  assert.equal(activate.args[7], 1798462800);
+  assert.equal(activate.args[8], 1798462800);
   const consent = DB.calls.find(x => x.sql.includes("UPDATE media_storage_billing_consents SET checkout_session_id"));
   assert.ok(consent);
   assert.deepEqual(consent.args, [sessionId, consentId, accountId, customerId, localId, accountId, subscriptionId]);
