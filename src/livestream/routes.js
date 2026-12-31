@@ -831,6 +831,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
     if (parsed.error) return json({ error: parsed.error === 413 ? "Request too large." : parsed.error === 415 ? "Send JSON." : "Invalid JSON." }, parsed.error);
     const extensionMs = parsed.data?.extensionMs;
     const idempotencyKey = String(parsed.data?.idempotencyKey || "");
+    if (parsed.data?.consent !== true) return json({ error: "Explicit consent to the extension charge is required." }, 400);
     if (!Number.isSafeInteger(extensionMs) || extensionMs < 1800000 || extensionMs % 1800000 !== 0 ||
         !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
       return json({ error: "Choose an extension in 30-minute increments and provide a unique request key." }, 400);
@@ -860,7 +861,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
         "WHERE b.id=? AND b.account_id=? AND b.status='live' AND b.hard_deadline_at>? AND b.max_duration_ms=? " +
         "AND NOT EXISTS(SELECT 1 FROM live_broadcast_extensions e WHERE e.broadcast_id=b.id AND e.status='pending') " +
         "AND b.max_duration_ms+?<=43200000"
-      ).bind(extensionId,broadcast.id,account.id,idempotencyKey,extensionMs,pricing.extensionPriceCents,nowIso,nowIso,
+      ).bind(extensionId,idempotencyKey,extensionMs,pricing.extensionPriceCents,nowIso,nowIso,
         broadcast.id,account.id,nowIso,broadcast.max_duration_ms,extensionMs).run();
       if (Number(inserted?.meta?.changes || 0) !== 1) {
         return json({ error: "Another extension is pending or the 12-hour maximum would be exceeded. Refresh the livestream status and try again." }, 409);
