@@ -146,6 +146,7 @@
     }
     chunks=[];
   };
+  download.addEventListener('click',()=>{if(recoverySessionId)checkpointQueue=checkpointQueue.then(()=>recoveryWrite('sessions',{id:recoverySessionId,createdAt:startedAt,updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||'application/octet-stream',mode:mode.value,state:'completed'})).catch(()=>{})});
   warning.addEventListener('change',setControls);
   if(recoverButton&&discardRecoveryButton&&recoverPanel){
     recoverButton.addEventListener('click',async()=>{
@@ -204,7 +205,6 @@
       });
       recorder.addEventListener('stop',()=>{
         recording=false;
-        if(recoverySessionId){checkpointQueue=checkpointQueue.then(()=>recoveryWrite('sessions',{id:recoverySessionId,createdAt:startedAt,updatedAt:Date.now(),startedAt,mime:recorder&&recorder.mimeType||'application/octet-stream',mode:mode.value,state:'completed'})).catch(()=>{});}
         if(ticker){clearInterval(ticker);ticker=null}
         stopTracks();
         setControls();
