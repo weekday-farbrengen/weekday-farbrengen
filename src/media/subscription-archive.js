@@ -580,6 +580,9 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin, existingLeaseU
         if (!sourceAfterError && matchesVerifiedArchiveObject(row, archiveAfterError)) {
           console.warn("Hosted-storage archive deletion is complete; D1 checkpoint will retry",
             job.id, row.id, String(error?.message || "checkpoint pending").slice(0, 120));
+          if (!existingLeaseUntil) {
+            await releaseHostedStorageArchiveProcessingLease(env, job.id, deletionLeaseUntil, nowIso);
+          }
           return false;
         }
       } catch (inspectionError) {
