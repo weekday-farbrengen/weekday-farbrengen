@@ -177,6 +177,23 @@ test("an older PaymentIntent processing event cannot overwrite a newer failed pa
   assert.equal(runs.some(run => run.sql.includes("live_broadcast_email_outbox")), false);
 });
 
+test("initial PaymentIntent requires_action is persisted and not treated as an ignored webhook", async () => {
+  const { DB, batches, row, runs } = setupDb();
+  const payload = event({ status: "requires_action" });
+  payload.type = "payment_intent.requires_action";
+  const response = await handleStripeWebhookRoute({
+    request: request(payload), env: { DB, STRIPE_WEBHOOK_SECRET: secret }, json, nowMs
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).processed, true);
+  assert.equal(row.initial_payment_status, "pending");
+  const update = batches[0][1];
+  assert.match(update.sql, /initial_payment_requires_action=CASE WHEN \?=1 THEN 1/);
+  assert.equal(update.args[2], 1);
+  assert.equal(update.args[3], 0);
+  assert.ok(runs.some(run => run.sql.includes("live_broadcast_email_outbox")));
+});
+
 test("Stripe webhook rejects forged signatures and stale events", async () => {
   const { DB, batches } = setupDb();
   const forged = await handleStripeWebhookRoute({
