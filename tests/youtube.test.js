@@ -408,3 +408,60 @@ test("YouTube OAuth callback returns a safe stage diagnostic when channel persis
   assert.match(response.headers.get("set-cookie") || "", /Max-Age=0/);
   assert.equal(lookupCount, 1);
 });
+
+
+test("hosted account owner must explicitly confirm and match the published YouTube video before permanent removal", async () => {
+  const keyHex = "c".repeat(64);
+  const encryptedAccess = await encryptedTestRefreshToken("saved-access-token", keyHex);
+  const statements = [];
+  const publication = {
+    id: "pub-1", media_item_id: "11111111-1111-4111-8111-111111111111",
+    status: "published", youtube_video_id: "video-123"
+  };
+  const env = {
+    YOUTUBE_OAUTH_CLIENT_ID: "client-id", YOUTUBE_OAUTH_CLIENT_SECRET: "client-secret",
+    YOUTUBE_TOKEN_ENCRYPTION_KEY: keyHex,
+    DB: { prepare(sql) {
+      const statement = {
+        async first() {
+          if (sql.includes("FROM media_sessions")) return { id: "account-1", email_normalized: "owner@example.test" };
+          if (sql.includes("FROM youtube_publications WHERE media_item_id")) return publication;
+          if (sql.includes("FROM youtube_channel_connection")) return {
+            access_token_ciphertext: encryptedAccess.ciphertext, access_token_iv: encryptedAccess.iv,
+            access_token_expires_at: new Date(Date.now() + 3600000).toISOString()
+          };
+          return null;
+        },
+        bind(...args) { this.args = args; return this; },
+        async run() { statements.push({ sql, args: this.args || [] }); return { meta: { changes: 1 } }; }
+      };
+      return statement;
+    } }
+  };
+  const token = "a".repeat(64);
+  const calls = [];
+  const route = "/api/media/items/" + publication.media_item_id + "/youtube-publication/remove";
+  const invoke = body => handleYouTubeRoute({
+    request: request(route, "POST", { cookie: "__Host-wf_media_session=" + token }, body),
+    env, json, admin: async () => false,
+    body: async req => req.json(),
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url: String(url), method: options.method, authorization: options.headers?.authorization });
+      return new Response(null, { status: 204 });
+    }
+  });
+  const unconfirmed = await invoke({ videoId: "video-123" });
+  assert.equal(unconfirmed.status, 400);
+  assert.equal(calls.length, 0);
+  const mismatched = await invoke({ confirmDelete: true, videoId: "different-video" });
+  assert.equal(mismatched.status, 409);
+  assert.equal(calls.length, 0);
+  const removed = await invoke({ confirmDelete: true, videoId: "video-123" });
+  const removedBody = await removed.json();
+  assert.equal(removed.status, 200, JSON.stringify(removedBody));
+  assert.equal(removedBody.status, "removed");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /videos\?id=video-123/);
+  assert.equal(calls[0].method, "DELETE");
+  assert.ok(statements.some(x => x.sql.includes("youtube.publication.owner_deleted")));
+});
