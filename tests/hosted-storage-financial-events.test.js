@@ -32,7 +32,7 @@ const subscription = {
   last_payment_status: "paid",
   last_payment_event_created: 1000,
   pending_storage_blocks: null,
-  pending_grant_bytes_included: null,
+  pending_grant_snapshot_at: null,
   pending_effective_at: null
 };
 
@@ -74,7 +74,7 @@ test("paid storage upgrades apply the approved grant snapshot only when the invo
     pending_storage_blocks: 2,
     pending_allocated_bytes: 4000000000,
     pending_unit_amount_cents: 76,
-    pending_grant_bytes_included: 2000000000,
+    pending_grant_snapshot_at: 2000000000,
     pending_effective_at: "2027-01-24T03:00:00.000Z"
   };
   const DB = fakeDb({ subscription: pendingSubscription });
@@ -102,8 +102,8 @@ test("paid storage upgrades apply the approved grant snapshot only when the invo
   assert.equal(result.processed, true);
   const update = DB.calls.find(call => call.sql.includes("UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE"));
   assert.ok(update);
-  assert.match(update.sql, /grant_bytes_included=CASE WHEN \?=1 AND pending_grant_bytes_included IS NOT NULL/);
-  assert.match(update.sql, /pending_grant_bytes_included=CASE WHEN \?=1 THEN NULL/);
+  assert.match(update.sql, /grant_snapshot_at=CASE WHEN \?=1 AND pending_grant_snapshot_at IS NOT NULL/);
+  assert.match(update.sql, /pending_grant_snapshot_at=CASE WHEN \?=1 THEN NULL/);
   assert.equal(update.args[11], 1);
   assert.equal(update.args[12], 1);
 });
