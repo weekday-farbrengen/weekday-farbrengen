@@ -156,7 +156,7 @@ test("completed superseded archive jobs are not selected for repeated cleanup", 
   const selection = queries.find(query => query.method === "all" && query.sql.includes("FROM media_archive_jobs"));
   assert.ok(selection);
   assert.match(selection.sql, /status='superseded' AND completed_at IS NULL/);
-  assert.match(selection.sql, /status NOT IN \\('superseded','blocked'\\)/);
+  assert.ok(selection.sql.includes("status NOT IN ('superseded','blocked')"));
   assert.ok(selection.sql.includes("'blocked'"));
   assert.match(selection.sql, /status='blocked' AND EXISTS/);
 });
