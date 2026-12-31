@@ -505,3 +505,40 @@ This addendum supersedes conflicting status snapshots above. Historical records 
 - Do not create synthetic payment events for Production Live webhook destinations; do not create live charges/refunds or destructive/irreversible test data.
 - Complete implementation and automated checks before asking the owner for the combined manual acceptance.
 - Once the project reaches 100%, back up Production and restore it to Staging before using Staging for future feature work.
+
+## 20. Current Production reconciliation — December 31, 2026
+
+This section supersedes older commit/deployment and feature-state rows in Sections 1–19 where they conflict.
+
+### Repository and deployment
+
+- Canonical repository: `weekday-farbrengen/weekday-farbrengen`; Production branch: `main`.
+- PR #246 is merged and deployed as `d8519c676c92396cc6ad2bf6c1669a4ccf565bea`.
+- Production deployment, remote D1 migration step, Worker/assets/secrets deployment, Security checks, and CodeQL all completed successfully.
+- No Staging deployment was initiated for PR #246 or the subsequent multipart recovery implementation.
+
+### Feature state and release gates
+
+| Area | Current state | Acceptance still required |
+|---|---|---|
+| Hosted uploads | Enabled in Production with private R2 binding | Private upload, resume, cancellation/cleanup, quota boundaries, account isolation, checksum, listing, download/playback, and archive-pointer reconciliation |
+| Hosted-storage billing | Explicitly disabled by `HOSTED_STORAGE_BILLING_ENABLED=false` | Checkout, invoices, payment failures, cancellation/resubscription, refunds, retries and reconciliation |
+| Livestream | Checkout/provider startup fail-closed; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset | Actual RealtimeKit-to-Mux RTMP, host lifecycle, shutdown, signed playback, recording import and cleanup |
+| YouTube | Official channel authorization was confirmed by owner; publishing remains disabled | Per-recording consent, admin review, publish/privacy/unpublish/retry acceptance and separate approval |
+| Browser recording | Recovery safeguards implemented | Android Chrome, iOS Safari and desktop recording/download/recovery checks |
+| Backup/recovery | D1 restore and a Production R2 source-fixture backup/restore have passed | Full media/pointer reconciliation, Worker/binding reconstruction, secure secret recovery, approved RPO/RTO and cutover/rollback rehearsal |
+
+### PR #246 implementation
+
+- Owner media rename, visibility, revocation and deletion controls; R2 deletion retry and archive coordination; private no-store responses; cursor pagination.
+- Paid 30-minute livestream extensions with a hard selected-duration ceiling, payment idempotency and settlement/refund reconciliation.
+- Hosted-storage checkout recovery and subscription event-order safeguards.
+- Scheduled-job reporting that distinguishes pending/retrying/blocked child work from successful completion.
+- These are source/automated-test/deployment results, not live provider or customer acceptance.
+
+### Multipart recovery limitation and repair
+
+- The follow-up source change retries D1 persistence of newly created hosted-upload and archive multipart IDs up to three times after transient failures.
+- If all D1 checkpoint attempts and R2 abort both fail, the multipart ID cannot be rediscovered through the currently used R2 Worker binding API. The reservation/source/archive is retained fail-closed; no quota release or source deletion is allowed. This is an explicit cross-service recovery boundary, not a claim of guaranteed orphan multipart cleanup.
+- Production-only policy remains in force until the full project reaches 100%; do not use Staging.
+- Do not create live charges/refunds, synthetic Production Live webhook events, or destructive/irreversible acceptance fixtures. Keep hosted-storage billing disabled and livestream startup fail-closed until their acceptance evidence and owner approvals are complete.

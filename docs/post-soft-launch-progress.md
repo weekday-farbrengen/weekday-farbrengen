@@ -1,8 +1,8 @@
 # Weekday Farbrengen — Post-Soft-Launch Progress
 
-**Last reconciled:** 2026-12-30 (Production scheduler, upload gate, and account-authentication reconciliation)  
+**Last reconciled:** 2026-12-31 (PR #246 Production deployment and hosted-media recovery audit)  
 **Current Production:** https://weekday-farbrengen.farbrengen.workers.dev  
-**Main commit at reconciliation:** `d0660b4cb6349a60a60bae2396bdd5625e17b1dc`
+**Main commit at reconciliation:** `d8519c676c92396cc6ad2bf6c1669a4ccf565bea`
 
 This tracker is the current post-soft-launch execution snapshot. It supplements (and does not replace) the detailed acceptance steps in [Mandatory Post-Soft-Launch Issues](mandatory-post-soft-launch-issues.md), the [Full-Scope Launch Map](full-scope-launch-map.md), and the provider-specific release checklists.
 
@@ -34,9 +34,9 @@ This tracker is the current post-soft-launch execution snapshot. It supplements 
 | 7 | Storage subscriptions | Pending live acceptance; gated | Stripe checkout, invoices, failures, consent, cancellation, portal, refunds, and retries remain; billing stays disabled. |
 | 8 | Livestreaming | Pending live acceptance; gated | Stripe, RealtimeKit/Mux interoperability, ingest/playback, reconnect/shutdown, refunds, and recording import remain; checkout stays fail-closed and external RTMP confirmation stays unset. |
 | 9 | Admin & financial actuals | Pending live acceptance | Admin/ordinary-user boundaries, durable inbox, moderation, and actuals reconciliation against real transactions/costs remain. Actuals must not include estimates. |
-| 10 | YouTube publishing | Pending owner authorization and live acceptance; gated | Official channel is not connected; review scopes and authorize channel/playlists, then test privacy/publish/unpublish/retry. Publishing remains false in all environments. |
+| 10 | YouTube publishing | Pending owner authorization and live acceptance; gated | Owner-confirmed official channel authorization is connected; publishing remains disabled. Per-recording consent, admin review, privacy/publish/unpublish/retry acceptance remain. |
 | 11 | Email / notifications / abuse | Pending live acceptance; Resend last | Turnstile/rate limits and durable inbox require live checks. Resend sender/domain and delivery testing remain intentionally last. |
-| 12 | Operations / security / recovery | In progress — D1 restore drill verified | Fresh enhanced remote restore passed: all 52 tables matched by row-content SHA-256, all 130 application schema objects matched, and temporary D1 cleanup succeeded. R2 object recovery, Worker configuration/bindings reconstruction, secrets recovery, and RPO/RTO/cutover procedures remain open. |
+| 12 | Operations / security / recovery | In progress — D1 and R2 fixture restore evidence exists | Latest enhanced remote D1 restore verified 53 tables and 133 application schema objects by row-content SHA-256; temporary D1 cleanup succeeded. A Production R2 source-fixture backup/restore also passed. Full hosted-media pointer reconciliation, Worker configuration/bindings reconstruction, secure secret recovery, and approved RPO/RTO/cutover procedures remain open. |
 
 ## Backup and restore — evidence and remaining work
 
@@ -535,3 +535,16 @@ This is the latest evidence-based addendum and supersedes older status statement
 - Regression coverage includes competing archive processing lease claims and release/reacquisition after a completed batch. PR #230 passed 537/537 security regression tests, Livestream feature checks, Workers Builds, and CodeQL before merge.
 - PR #230 merged as `9febbc949521bc46031e09b8133e10f5f9a3d6c4`. Production deployment [#52901320651](https://github.com/weekday-farbrengen/weekday-farbrengen/actions/runs/52901320651) succeeded. Post-merge CodeQL is still running at the time of this documentation update.
 - No live Stripe events, payments, refunds, R2 objects, customer data, or Staging were used. Hosted-storage billing remains disabled; livestream checkout/provider startup remain fail-closed pending actual RealtimeKit-to-Mux interoperability and owner-approved acceptance. Progress remains approximately **65%**; runtime upload/billing/provider/device acceptance remains outstanding. Production-only policy remains in force.
+
+
+## Implementation and recovery reconciliation — December 31, 2026
+
+This is the latest evidence-based addendum and supersedes older status snapshots above where they conflict.
+
+- PR [#246](https://github.com/weekday-farbrengen/weekday-farbrengen/pull/246) is merged and deployed to Production as commit `d8519c676c92396cc6ad2bf6c1669a4ccf565bea`. Its Production deployment, remote D1 migrations, Security checks, and CodeQL completed successfully.
+- PR #246 adds owner media rename/visibility/revocation/deletion controls, safer R2/archive deletion retries, private no-store media responses, owner-library pagination, paid 30-minute livestream extensions with payment idempotency and settlement reconciliation, hosted-storage checkout recovery/order safeguards, and more accurate scheduled-job failure reporting.
+- These changes are implementation and automated-regression evidence only. They do not prove actual R2 upload/download/playback, Stripe billing/refunds, RealtimeKit-to-Mux interoperability, or supported-device acceptance.
+- Follow-up source audit found a transient-recovery improvement: a failed D1 write for a newly created R2 multipart upload ID could receive only one retry before the request ended. The current follow-up adds bounded three-attempt D1 checkpoint retries for both hosted uploads and archive copies, with regression tests for transient failures. It retains fail-closed behavior when D1 remains unavailable; the system cannot guarantee rediscovery of an R2 multipart upload ID if both durable checkpointing and R2 abort remain unavailable.
+- Hosted uploads remain enabled in Production. Hosted-storage billing remains disabled (`HOSTED_STORAGE_BILLING_ENABLED=false`). Livestream checkout/provider startup remain fail-closed while `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset.
+- **Hosted media & livestream remains approximately 65%.** The percentage is not increased by code/deployment alone. The remaining critical evidence is controlled private upload/resume/cancel/quota/isolation/playback/archive verification; hosted-storage Stripe lifecycle acceptance; actual RealtimeKit-to-Mux broadcast/shutdown/recording-import acceptance; and Android/iOS/desktop testing.
+- No Staging, real customer payment/refund, synthetic Production Live webhook, destructive R2 test, or real-customer data mutation was used for this implementation/recovery work.

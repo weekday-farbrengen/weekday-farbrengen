@@ -942,6 +942,36 @@ test("a confirmed archive multipart checkpoint survives a transient read-path ou
   assert.equal(reads, 0, "a successful write acknowledgement is sufficient confirmation");
 });
 
+test("archive multipart checkpoint retries transient D1 failures before giving up", async () => {
+  let attempts = 0;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              async run() {
+                attempts++;
+                if (attempts < 3) throw new Error("D1 temporarily unavailable");
+                assert.ok(sql.includes("SET archive_upload_id=?"));
+                return { meta: { changes: 1 } };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const persisted = await persistArchiveMultipartRetryCheckpoint(
+    env,
+    { id: "archive-job" },
+    { id: "archive-object" },
+    { uploadId: "retryable-upload-id" }
+  );
+  assert.equal(persisted, true);
+  assert.equal(attempts, 3);
+});
+
 test("archive multipart retry remains blocked when the upload ID cannot be checkpointed", async () => {
   const env = {
     DB: {
