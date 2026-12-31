@@ -412,7 +412,17 @@ export async function handleStripeWebhookRoute({ request, env, json, notifyCusto
       ? await processRefundLifecycleEvent({ env, event, nowIso })
       : extensionRefund;
   } else if (event.type === "charge.refunded") {
-    result = await processChargeRefundedEvent({ env, event, nowIso, notifyCustomer, fetchImpl });
+    const refunds = event.data?.object?.refunds?.data || [];
+    const extensionRefunds = [];
+    for (const refund of refunds) {
+      const extensionResult = await processLivestreamExtensionRefundEvent({
+        env, event: { id: event.id, created: event.created, type: "refund.updated", data: { object: refund } }, nowIso
+      });
+      if (!extensionResult.ignored) extensionRefunds.push(extensionResult);
+    }
+    result = extensionRefunds.length
+      ? { processed: true, extensionRefunds }
+      : await processChargeRefundedEvent({ env, event, nowIso, notifyCustomer, fetchImpl });
   } else if (event.type === "payment_intent.succeeded" ||
       event.type === "payment_intent.requires_action" ||
       event.type === "payment_intent.processing" ||
