@@ -47,7 +47,8 @@ test("hosted media has a responsive section sidebar with working section targets
     assert.match(html, new RegExp('id="' + id + '"'));
     assert.match(html, new RegExp('href="#' + id + '"'));
   }
-  assert.match(html, /media-account-portal\.js/);\n  assert.match(html, /data-media-guest-only/);\n  assert.match(html, /data-media-auth-only/);\n  const portal = readFileSync(join(publicDir, "media-account-portal.js"), "utf8");\n  assert.match(portal, /api\\/media\\/session/);\n  assert.match(portal, /a\\.hidden=!authenticated/);
+  assert.match(html, /media-account-portal\.js/);
+  assert.match(html, /class="account-mobile-nav media-account-mobile-nav"/);\n  assert.match(html, /data-media-guest-only/);\n  assert.match(html, /data-media-auth-only/);\n  const portal = readFileSync(join(publicDir, "media-account-portal.js"), "utf8");\n  assert.match(portal, /api\\/media\\/session/);\n  assert.match(portal, /a\\.hidden=!authenticated/);
 });
 
 test("customer account has a desktop sidebar and compact mobile navigation", () => {
