@@ -735,8 +735,10 @@ async function requestMediaItemDeletion({ request, env, json }) {
   ).bind(id).first();
   if (archive) return json({ error: "This recording is currently part of a storage archive operation. Try again after that operation finishes or contact support." }, 409);
   const marked = await env.DB.prepare(
-    "UPDATE media_items SET status='deleting',visibility='private',updated_at=? WHERE id=? AND account_id=? AND status='ready'"
-  ).bind(nowIso, id, account.id).run();
+    "UPDATE media_items SET status='deleting',visibility='private',updated_at=? WHERE id=? AND account_id=? AND status='ready' " +
+    "AND NOT EXISTS (SELECT 1 FROM media_archive_objects o JOIN media_archive_jobs j ON j.id=o.job_id " +
+    "WHERE o.media_item_id=? AND j.status NOT IN ('completed','superseded','failed'))"
+  ).bind(nowIso, id, account.id, id).run();
   if (Number(marked?.meta?.changes || 0) !== 1) return json({ error: "The recording changed before deletion could begin. Refresh and try again." }, 409);
   await env.DB.prepare(
     "UPDATE youtube_publications SET status='cancelled',updated_at=?,last_error_code='source_deleted' " +
