@@ -76,11 +76,13 @@ export async function applyConfirmedLivestreamExtension({
   const deadlineMs = Date.parse(row.hard_deadline_at || "");
   const currentMaxMs = Number(row.max_duration_ms);
   const extensionMs = Number(row.extension_ms);
+  const startedAtMs = Date.parse(row.started_at || "");
   if (row.broadcast_status !== "live" || !Number.isFinite(deadlineMs) || deadlineMs <= nowMs ||
-      !Number.isSafeInteger(currentMaxMs) || currentMaxMs + extensionMs > MAX_DURATION_MS) {
+      !Number.isFinite(startedAtMs) || !Number.isSafeInteger(currentMaxMs) ||
+      !Number.isSafeInteger(extensionMs) || currentMaxMs + extensionMs > MAX_DURATION_MS) {
     return refundExpiredExtension({ env, row, nowIso, fetchImpl });
   }
-  const newDeadline = new Date(Date.parse(row.started_at) + currentMaxMs + extensionMs).toISOString();
+  const newDeadline = new Date(startedAtMs + currentMaxMs + extensionMs).toISOString();
   const results = await env.DB.batch([
     env.DB.prepare(
       "UPDATE live_broadcasts SET max_duration_ms=max_duration_ms+?,maximum_charge_cents=maximum_charge_cents+?," +
