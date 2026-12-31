@@ -1524,6 +1524,10 @@ test("an older unstarted-refund failure cannot overwrite a newer retry claim", a
                 due.updated_at = args[0];
                 return { meta: { changes: 1 } };
               }
+              if (sql.includes("SET initial_payment_status=?,updated_at=?")) {
+                assert.match(sql, /AND updated_at=\?/);
+                return { meta: { changes: due.updated_at === args[5] ? 1 : 0 } };
+              }
               if (sql.includes("SET initial_payment_status='succeeded',updated_at=?")) {
                 assert.match(sql, /AND updated_at=\?/);
                 assert.equal(args[4], nowIso);
