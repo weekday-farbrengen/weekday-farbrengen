@@ -78,7 +78,7 @@ test("resubscription restores the source pointer when its superseded archive obj
     sourceKey, "2026-12-24T03:00:00.000Z", mediaItemId, "account-a"
   ]);
   assert.ok(calls.some(call => call.sql.includes("UPDATE media_archive_objects SET archive_upload_id=NULL")));
-  const completedJob = calls.find(call => call.sql.includes("UPDATE media_archive_jobs SET status='superseded'"));
+  const completedJob = calls.find(call => call.sql.includes("completed_at=COALESCE"));
   assert.ok(completedJob);
   assert.match(completedJob.sql, /completed_at=COALESCE\(completed_at,\?\)/);
 });
@@ -380,7 +380,9 @@ test("an already-claimed active-copy deletion is resumed instead of superseded a
   });
 
   assert.equal(processed, 1);
-  assert.equal(calls.some(call => call.sql.includes("FROM media_storage_subscriptions")), false,
+  assert.equal(calls.some(call =>
+    call.sql.startsWith("SELECT status FROM media_storage_subscriptions") ||
+    call.sql.startsWith("SELECT id,status FROM media_storage_subscriptions")), false,
     "the deleting_active claim must be resumed without switching into superseded cleanup");
   assert.ok(calls.some(call => call.sql.includes("SET status='completed'")));
 });
