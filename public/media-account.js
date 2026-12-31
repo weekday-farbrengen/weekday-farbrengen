@@ -163,19 +163,35 @@ function mediaElement(item){
     const publicLink=document.createElement("a");publicLink.href=publicSource;publicLink.textContent="Public link";publicLink.target="_blank";publicLink.rel="noopener noreferrer";card.append(publicLink);
   }
   const link=document.createElement("a");link.href=source+"?download=1";link.textContent="Download";link.setAttribute("download",item.display_name);card.append(link);
-  if(item.visibility==="public"&&item.content_type.startsWith("video/")){
+  if(item.content_type.startsWith("video/")){
     const youtubeArea=document.createElement("div");youtubeArea.className="youtube-publication-status";card.append(youtubeArea);
     mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/youtube-publication",{method:"GET",headers:{}}).then(result=>{
       const publication=result.publication;
       if(publication){
         const status=document.createElement("p");
-        const labels={pending_review:"YouTube request awaiting admin review",approved:"YouTube upload queued",uploading:"Uploading to YouTube",adding_to_playlist:"Adding to your YouTube playlist",published:"Published on YouTube",rejected:"YouTube request was not approved",failed:"YouTube upload needs administrator attention",cancelled:"YouTube upload stopped because the source recording is no longer public"};
+        const labels={pending_review:"YouTube request awaiting admin review",approved:"YouTube upload queued",uploading:"Uploading to YouTube",adding_to_playlist:"Adding to your YouTube playlist",published:"Published on YouTube",rejected:"YouTube request was not approved",failed:"YouTube upload needs administrator attention",cancelled:publication.lastErrorCode==="owner_deleted_on_youtube"?"YouTube copy removed after owner confirmation":"YouTube upload stopped because the source recording is no longer public"};
         status.textContent=labels[publication.status]||"YouTube status: "+publication.status;youtubeArea.append(status);
         if(publication.videoUrl){const videoLink=document.createElement("a");videoLink.href=publication.videoUrl;videoLink.textContent="Watch on YouTube";videoLink.target="_blank";videoLink.rel="noopener noreferrer";youtubeArea.append(videoLink)}
-        if(publication.lastErrorCode){const error=document.createElement("small");error.textContent="Last issue: "+publication.lastErrorCode;youtubeArea.append(error)}
+        if(publication.status==="published"&&publication.videoUrl){
+          const removeYouTube=document.createElement("button");removeYouTube.type="button";removeYouTube.className="btn outline";removeYouTube.textContent="Remove YouTube copy";
+          removeYouTube.addEventListener("click",async()=>{
+            const warning="This permanently deletes the separate video from the official Weekday Farbrengen YouTube channel. This cannot be undone. The hosted recording will not be deleted. YouTube video: "+publication.videoUrl+"\n\nContinue only if you, the account owner, explicitly want this YouTube video deleted.";
+            if(!confirm(warning))return;
+            const typed=prompt('To verify your request, type DELETE. No request will be sent unless you type it exactly.');
+            if(typed!=="DELETE")return;
+            removeYouTube.disabled=true;removeYouTube.textContent="Requesting YouTube deletion…";
+            try{
+              const result=await mediaApi("/api/media/items/"+encodeURIComponent(item.id)+"/youtube-publication/remove",{method:"POST",body:JSON.stringify({confirmDelete:true,videoId:publication.videoUrl.split("v=")[1]})});
+              showStatus(result.message||"YouTube deletion request accepted.");
+              await loadLibrary();
+            }catch(error){removeYouTube.disabled=false;removeYouTube.textContent="Retry YouTube removal";showStatus(error.message,true)}
+          });
+          youtubeArea.append(removeYouTube);
+        }
+        if(publication.lastErrorCode&&publication.lastErrorCode!=="owner_deleted_on_youtube"){const error=document.createElement("small");error.textContent="Last issue: "+publication.lastErrorCode;youtubeArea.append(error)}
         return;
       }
-      if(!youtubePublishingEnabled)return;
+      if(item.visibility!=="public"||!youtubePublishingEnabled)return;
       const publish=document.createElement("button");publish.type="button";publish.className="btn";publish.textContent="Request YouTube publication";
       publish.addEventListener("click",async()=>{
         if(!confirm("This sends a separate public copy of this video to the official Weekday Farbrengen YouTube channel. Confirm that you have the rights or permission to publish it publicly. The YouTube copy remains separate and may stay public even if you later make this hosted recording private or delete it. Continue?"))return;
