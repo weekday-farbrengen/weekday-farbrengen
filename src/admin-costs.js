@@ -42,6 +42,7 @@ async function getReport(db,month){
    "SELECT stripe_refund_id,MAX(amount_cents) AS amount_cents,MAX(CASE WHEN status='succeeded' THEN 1 ELSE 0 END) AS succeeded,"+
    "COALESCE(MAX(CASE WHEN is_native=1 AND status='succeeded' THEN refunded_at END),MAX(CASE WHEN is_native=0 AND status='succeeded' THEN refunded_at END)) AS refunded_at FROM ("+
    "SELECT r.stripe_refund_id,r.amount_cents,r.status,COALESCE(r.provider_succeeded_at,r.updated_at) AS refunded_at,1 AS is_native FROM live_broadcast_refunds r "+
+   "UNION ALL SELECT r.stripe_refund_id,r.amount_cents,r.status,COALESCE(r.provider_succeeded_at,r.updated_at) AS refunded_at,1 AS is_native FROM live_broadcast_extension_refunds r "+
    "UNION ALL SELECT a.stripe_refund_id,a.amount_cents,a.status,COALESCE(a.provider_succeeded_at,a.updated_at) AS refunded_at,0 AS is_native FROM admin_refund_records a WHERE a.payment_source IN ('livestream_initial','livestream_final')"+
    ") WHERE stripe_refund_id IS NOT NULL GROUP BY stripe_refund_id"+
    ") WHERE succeeded=1 AND refunded_at>=? AND refunded_at<?").bind(start,end).first(),
@@ -90,6 +91,9 @@ async function refundAccountTotal(db,accountId){
   "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,r.payment_reference,b.account_id "+
   "FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id "+
   "UNION ALL "+
+  "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,r.payment_reference,r.account_id "+
+  "FROM live_broadcast_extension_refunds r "+
+  "UNION ALL "+
   "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,s.payment_intent_id AS payment_reference,s.account_id "+
   "FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id "+
   "UNION ALL "+
@@ -108,6 +112,9 @@ async function paymentSuccessfullyRefundedAmount(db,accountId,paymentReference){
   "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,r.payment_reference,b.account_id "+
   "FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id "+
   "UNION ALL "+
+  "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,r.payment_reference,r.account_id "+
+  "FROM live_broadcast_extension_refunds r "+
+  "UNION ALL "+
   "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,s.payment_intent_id AS payment_reference,s.account_id "+
   "FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id "+
   "UNION ALL "+
@@ -124,6 +131,9 @@ async function paymentRefundedAmount(db,accountId,paymentReference){
   "SELECT COALESCE(stripe_refund_id,'pending:'||record_id) AS refund_key,MAX(amount_cents) AS amount_cents FROM ("+
   "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,r.payment_reference,b.account_id "+
   "FROM live_broadcast_refunds r JOIN live_broadcasts b ON b.id=r.broadcast_id "+
+  "UNION ALL "+
+  "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,r.payment_reference,r.account_id "+
+  "FROM live_broadcast_extension_refunds r "+
   "UNION ALL "+
   "SELECT r.stripe_refund_id AS stripe_refund_id,r.stripe_refund_id AS record_id,r.amount_cents,r.status,s.payment_intent_id AS payment_reference,s.account_id "+
   "FROM media_storage_refunds r JOIN media_storage_receipts s ON s.stripe_invoice_id=r.stripe_invoice_id "+
