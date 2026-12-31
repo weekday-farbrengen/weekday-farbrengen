@@ -64,3 +64,21 @@ test("one-time token consumption gates session creation atomically", async () =>
   assert.match(auth, /consumed_at IS NULL AND expires_at>\?/);
   assert.match(auth, /DELETE FROM media_auth_tokens WHERE token_hash=\?/);
 });
+
+
+test("hosted media page exposes username/password login, reset, and the existing email-link fallback", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../public/media-account.html", import.meta.url), "utf8");
+  const script = await readFile(new URL("../public/media-account.js", import.meta.url), "utf8");
+  assert.match(html, /id="media-password-form"/);
+  assert.match(html, /id="media-identity"/);
+  assert.match(html, /id="media-password"/);
+  assert.match(html, /id="media-password-reset-form"/);
+  assert.match(html, /id="media-auth-form"/);
+  assert.match(html, /Manage My Account/);
+  assert.match(script, /\/api\/account\/auth\/password/);
+  assert.match(script, /\/api\/media\/session/);
+  assert.match(script, /\/api\/account\/auth\/password-reset\/request/);
+  assert.match(script, /\/api\/account\/auth\/logout/);
+  assert.match(script, /one-time email link below once to link your hosted-media account/);
+});
