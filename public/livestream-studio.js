@@ -176,3 +176,22 @@ endBroadcastButton.addEventListener("click",endBroadcast);
 copyPrivateLinkButton.addEventListener("click",copyPrivateLink);
 if(customElements.get("rtk-meeting"))startStudio();
 else window.addEventListener("realtimekit-ui-ready",startStudio,{once:true});
+
+// Browsers may suspend media capture when the host leaves the page or locks the device.
+let studioWasBackgrounded=false;
+document.addEventListener("visibilitychange",()=>{
+ if(document.visibilityState==="hidden"){
+  studioWasBackgrounded=true;
+  if(broadcastState&&!broadcastState.classList.contains("hidden")){
+   broadcastState.classList.add("error");
+   broadcastState.textContent="Studio moved to the background. Your device may interrupt microphone or camera capture. Return promptly and check your devices; viewers may hear silence or see frozen video.";
+  }
+ }else if(studioWasBackgrounded){
+  studioWasBackgrounded=false;
+  if(broadcastState&&!broadcastState.classList.contains("hidden")){
+   broadcastState.classList.remove("error");
+   broadcastState.textContent="You returned to the studio. Check your microphone and camera controls and confirm that viewers can hear and see you.";
+  }
+  pollBroadcastStatus();
+ }
+});
