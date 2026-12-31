@@ -8,6 +8,30 @@ const ALLOWED_CONTENT_TYPES = new Set([
   "video/mp4", "video/webm", "video/quicktime"
 ]);
 const encoder = new TextEncoder();
+
+export async function persistUploadMultipartRetryCheckpoint(env, reservationId, uploadId, nowIso) {
+  if (typeof uploadId !== "string" || !uploadId) return false;
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const saved = await env.DB.prepare(
+        "UPDATE media_upload_reservations SET multipart_upload_id=COALESCE(multipart_upload_id,?),updated_at=? " +
+        "WHERE id=? AND status='active'"
+      ).bind(uploadId, nowIso, reservationId).run();
+      if (Number(saved?.meta?.changes || 0) === 1) return true;
+      const existing = await env.DB.prepare(
+        "SELECT multipart_upload_id,status FROM media_upload_reservations WHERE id=?"
+      ).bind(reservationId).first();
+      return existing?.multipart_upload_id === uploadId;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  console.error("Could not durably checkpoint failed hosted upload multipart ID", reservationId,
+    String(lastError?.message || "checkpoint failed").slice(0, 120));
+  return false;
+}
+
 function hex(bytes) { return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join(""); }
 
 function readCookie(request, name) {
@@ -129,17 +153,22 @@ async function createUploadIntent({ request, env, json }) {
     const failedAt = new Date().toISOString();
     let abortConfirmed = !multipart;
     if (multipart) {
-      // Preserve the handle even if the first persistence attempt failed, so a
-      // later cleanup pass can retry an abort that is not confirmed here.
-      try {
-        await env.DB.prepare(
-          "UPDATE media_upload_reservations SET multipart_upload_id=COALESCE(multipart_upload_id,?),updated_at=? " +
-          "WHERE id=? AND status='active'"
-        ).bind(multipart.uploadId, failedAt, reservationId).run();
-      } catch {}
+      // If the initial D1 checkpoint failed, retry it before and after abort
+      // handling. A confirmed checkpoint lets the scheduled cleanup retry an
+      // abort after this invocation has ended.
+      let checkpointed = await persistUploadMultipartRetryCheckpoint(env, reservationId, multipart.uploadId, failedAt);
       try { await multipart.abort(); abortConfirmed = true; }
       catch (abortError) {
-        console.error("Could not abort failed multipart initialization", itemId, String(abortError?.message || "abort error").slice(0, 160));
+        if (!checkpointed) {
+          checkpointed = await persistUploadMultipartRetryCheckpoint(env, reservationId, multipart.uploadId, failedAt);
+        }
+        if (!checkpointed) {
+          console.error("Multipart initialization abort and durable checkpoint both failed; reservation remains held for investigation", itemId,
+            String(abortError?.message || "abort error").slice(0, 120));
+        } else {
+          console.warn("Multipart initialization abort deferred to scheduled cleanup", itemId,
+            String(abortError?.message || "abort error").slice(0, 120));
+        }
       }
     }
     await env.DB.batch([
