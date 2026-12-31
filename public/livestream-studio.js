@@ -3,6 +3,7 @@ const meetingEl=document.getElementById("host-meeting");
 const studioActions=document.getElementById("studio-actions");
 const broadcastState=document.getElementById("broadcast-state");
 const endBroadcastButton=document.getElementById("end-broadcast");
+const reconnectHostButton=document.getElementById("reconnect-host");
 const countdownEl=document.getElementById("broadcast-countdown");
 const privateShare=document.getElementById("private-share");
 const generatePrivateLinkButton=document.getElementById("generate-private-link");
@@ -163,6 +164,7 @@ async function startStudio(){
   meetingClient=meeting;
   meetingEl.meeting=meeting;
   meetingEl.classList.remove("hidden");
+  if(reconnectHostButton)reconnectHostButton.classList.add("hidden");
   studioActions.classList.remove("hidden");
   await pollBroadcastStatus();
   statusPollTimer=setInterval(pollBroadcastStatus,5000);
@@ -172,7 +174,36 @@ async function startStudio(){
  }catch(error){showError(error.message||"The livestream studio could not be opened.");started=false}
 }
 generatePrivateLinkButton.addEventListener("click",generatePrivateLink);
+if(reconnectHostButton)reconnectHostButton.addEventListener("click",async()=>{
+ reconnectHostButton.disabled=true;
+ broadcastState.classList.remove("hidden","error");
+ broadcastState.textContent="Reconnecting to the existing broadcast…";
+ await leaveHostMeeting();
+ started=false;
+ await startStudio();
+ reconnectHostButton.disabled=false;
+});
 endBroadcastButton.addEventListener("click",endBroadcast);
 copyPrivateLinkButton.addEventListener("click",copyPrivateLink);
 if(customElements.get("rtk-meeting"))startStudio();
 else window.addEventListener("realtimekit-ui-ready",startStudio,{once:true});
+
+// Browsers may suspend media capture when the host leaves the page or locks the device.
+let studioWasBackgrounded=false;
+document.addEventListener("visibilitychange",()=>{
+ if(document.visibilityState==="hidden"){
+  studioWasBackgrounded=true;
+  if(broadcastState&&!broadcastState.classList.contains("hidden")){
+   broadcastState.classList.add("error");
+   broadcastState.textContent="Studio moved to the background. Your device may interrupt microphone or camera capture. Return promptly and check your devices; viewers may hear silence or see frozen video.";
+  }
+ }else if(studioWasBackgrounded){
+  studioWasBackgrounded=false;
+  if(broadcastState&&!broadcastState.classList.contains("hidden")){
+   broadcastState.classList.remove("error");
+   broadcastState.textContent="You returned to the studio. Check your microphone and camera controls and confirm that viewers can hear and see you.";
+  }
+  pollBroadcastStatus();
+  if(reconnectHostButton&&currentBroadcastId)reconnectHostButton.classList.remove("hidden");
+ }
+});

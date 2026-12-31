@@ -27,10 +27,13 @@
   <header><a href="/">Weekday Farbrengen</a></header>
   <main>
     <h1>Livestream Studio</h1>
-    <p>Your camera and microphone connect inside Weekday Farbrengen. Keep this page open while broadcasting.</p>
+    <p>Your camera and microphone connect inside Weekday Farbrengen. Keep this page open and in the foreground for the entire broadcast.</p>
+    <div class="notice" role="note"><strong>Before going live: protect your connection</strong><p>Phone calls, app switching, screen locking, weak connectivity, or closing the browser can interrupt your microphone or camera. Weekday Farbrengen cannot block incoming calls, and a browser cannot keep your camera and microphone running after it is closed. Turn on Do Not Disturb or Focus to reduce call interruptions; this silences calls where supported but does not guarantee uninterrupted capture.</p><p>If you receive a call or the page moves to the background, check the studio and your microphone/camera as soon as you return. Viewers may temporarily hear silence or see frozen video. Rejoin or restore your devices using the meeting controls. If you cannot restore the connection, end the broadcast from this page when possible. Do not assume the recording contains the missing audio or video.</p></div>
     <div id="studio-status" class="notice" role="status" aria-live="polite">Checking your host session…</div>
     <div id="broadcast-countdown" class="notice hidden" aria-live="off"></div>
     <div id="broadcast-state" class="notice hidden" role="status" aria-live="polite"></div>
+    <p class="notice">If you accidentally refresh or close this page, reopen the same studio link while signed in. Weekday Farbrengen will request a fresh host token for the same broadcast while it remains active and within its approved time limit. After reopening, check your microphone, camera, and the viewer feed. The stream may have been interrupted while you were away; reconnection is not guaranteed if the provider has already ended the meeting.</p>
+    <button id="reconnect-host" class="hidden" type="button">Reconnect to existing broadcast</button>
     <section id="private-share" class="notice hidden">
       <strong>Private viewer link</strong>
       <p>This link is the only way viewers can access a private broadcast. Creating a replacement immediately revokes the previous link.</p>
