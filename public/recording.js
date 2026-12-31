@@ -51,7 +51,7 @@
       const tx=db.transaction('sessions','readonly'),request=tx.objectStore('sessions').getAll();
       request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
     });
-    const session=sessions.filter(item=>item.state==='recording').sort((a,b)=>b.updatedAt-a.updatedAt)[0]||null;
+    const session=sessions.filter(item=>item.state==='recording'||item.state==='completed').sort((a,b)=>b.updatedAt-a.updatedAt)[0]||null;
     if(!session){db.close();return null}
     const chunks=await new Promise((resolve,reject)=>{
       const tx=db.transaction('chunks','readonly'),request=tx.objectStore('chunks').index('sessionId').getAll(session.id);
@@ -188,7 +188,7 @@
       catch{setStatus('Could not remove the local recovery data.')}
     });
     readRecoverableSession().then(session=>{
-      if(session&&session.chunks.length){pendingRecovery=session;recoverPanel.hidden=false;setStatus('An unfinished recording was found on this device. Recover the saved portion before continuing.');setControls()}
+      if(session&&session.chunks.length){pendingRecovery=session;recoverPanel.hidden=false;setStatus(session.state==='completed'?'A saved recording recovery copy remains on this device. Recover it to download again, or discard it after verifying your saved file.':'An unfinished recording was found on this device. Recover the saved portion before continuing.');setControls()}
     }).catch(error=>console.warn('Could not inspect local recovery data',error));
   }
   mode.addEventListener('change',setModeUi);
