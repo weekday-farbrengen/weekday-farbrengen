@@ -9,7 +9,7 @@ This tracker is the current post-soft-launch execution snapshot. It supplements 
 ## Current overall state
 
 - **Current operating rule:** Production-only development/configuration/testing until the full project reaches 100%; no Staging. Complete implementation and automated checks before combined owner acceptance. No synthetic events to Production Live webhooks, live charges/refunds, or destructive/irreversible tests.
-- Production hosted uploads are enabled by PR #191 / deployment #381. Earlier tracker wording that uploads are disabled is superseded; runtime acceptance is still pending.
+- Production hosted uploads are enabled by PR #191 / deployment #381. New hosted-storage subscriptions/upgrades are independently blocked by `HOSTED_STORAGE_BILLING_ENABLED=false`; runtime upload acceptance is still pending.
 - PR #189 resolved the `unstarted_livestream_refunds` joined-query SQL ambiguity; the 02:00:01 UTC Production scheduled batch succeeded. No refund was triggered and refund lifecycle acceptance remains pending.
 - PR #201/#202 deployed the Workers-compatible password hashing and username-login query fixes (#389/#390); the owner confirmed sign-in works.
 - Production livestream checkout/provider startup remain fail-closed while `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` is unset. Signed Stripe webhook pings were acknowledged for both destinations, but payment/refund lifecycle acceptance remains pending.
@@ -416,3 +416,4 @@ Perform a small, private, non-sensitive Production upload using an authorized ow
 - Confirmed auth fixes #201/#202 are deployed and owner sign-in succeeds.
 - Confirmed both Stripe webhook destinations acknowledged signed pings. No checkout, payment, refund, provider broadcast, R2 upload, or device acceptance is claimed by those pings.
 - Remaining code/configuration audit: inspect recording/no-record path behavior, provider partial-failure recovery, scheduled broadcast deadlines, private playback authorization, and storage reservation/reconciliation against current tests. Then complete the combined non-destructive acceptance plan without opening release gates prematurely.
+- Added an independent hosted-storage billing release switch: checkout and capacity upgrades are server-blocked unless `HOSTED_STORAGE_BILLING_ENABLED=true`; Production, Staging, and Preview defaults are false. Existing subscription status, portal, and cancellation routes remain available.
