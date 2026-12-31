@@ -1,8 +1,10 @@
 # Weekday Farbrengen — Operations & Environment Inventory
 
-**Last reconciled:** 2026-12-28 (after PR #101 merge; Production deployment of the new main commit is not yet confirmed)  
+**Last reconciled:** 2026-12-30 (current Production code/configuration and deployment evidence)  
 **Source of truth:** repository `wrangler.jsonc`, GitHub Actions deployment records, and explicitly verified project decisions.  
 **Safety:** Never place secret values, signed URLs, API tokens, OAuth tokens, or user media paths in this document. Unknown values remain marked unknown.
+
+> **Authority note (2026-12-30):** Sections below contain historical inventory snapshots and may be stale. The current verified state is in Section 19 and supersedes conflicting older rows. In particular, Production hosted uploads are enabled (`MEDIA_UPLOADS_ENABLED=true`); do not rely on older statements that they are disabled. Production-only work is required until the full project reaches 100%; no Staging.
 
 ## 1. Cloudflare environments
 
@@ -468,3 +470,38 @@ This addendum supersedes conflicting status snapshots above. Historical records 
 - Private backup repository PR [#15](https://github.com/ysero28/weekday-farbrengen-backup/pull/15) merged as `995fa1a50b0e8c9531c77efb03012afbd2cfe19e`. The daily D1 backup now explicitly dispatches the isolated remote D1 restore workflow after publishing the latest recovery manifest. Its PR checks passed; the first post-merge daily backup/dispatch/restore cycle is still pending and must be verified before marking the automation end-to-end proven.
 - Owner-approved recovery targets are now recorded in the private recovery runbook: target RPO no more than 24 hours and target RTO no more than 8 hours. These are targets, not measured recovery performance. The site owner is the recovery decision-maker/escalation owner; no Production traffic cutover or destructive restore is authorized without owner confirmation.
 - Remaining recovery work: verify the first post-merge automatic remote restore; rehearse Worker configuration reconstruction and secure secret restoration; complete full hosted-media library/object-pointer reconciliation; measure actual RPO/RTO in a controlled drill. Keep Production hosted uploads and billing disabled until the separate acceptance gates pass.
+
+## 19. Current Production reconciliation — December 30, 2026
+
+### Repository and deployment
+
+- Canonical repository: `weekday-farbrengen/weekday-farbrengen`; production branch: `main`.
+- Current reviewed Production deployment sequence includes PR #189 (scheduler SQL correction, deployment #379), PR #191 (Production hosted uploads enabled, deployment #381), PR #201 (Workers-compatible password hashing, deployment #389), and PR #202 (username sign-in SQL correction, deployment #390). The owner confirmed username/password sign-in works after #390.
+- Do not infer the current deployed commit from the older commit/deployment snapshots in Sections 1–18. Verify the latest successful Production workflow before recording a new deployment.
+
+### Production feature configuration and gates
+
+| Area | Current verified state | What this proves / does not prove |
+|---|---|---|
+| Hosted uploads | `MEDIA_UPLOADS_ENABLED=true` in Production `wrangler.jsonc`; `MEDIA_BUCKET` is bound to `weekday-farbrengen-media`; Production deployment #381 succeeded | Upload routes are enabled. It does not prove multipart upload, resume, cancellation, checksum, quota, cross-account isolation, download, playback, or archive acceptance. |
+| Hosted-storage Stripe | Production Price ID and restricted Billing Portal configuration are present in `wrangler.jsonc`; the dedicated webhook destination is enabled; signed Stripe ping returned `200 OK` | Configuration and webhook transport are verified. Checkout, invoice, payment failure, cancellation, refund, and subscription/account lifecycle acceptance remain outstanding. Never record actual IDs or key values in public docs. |
+| Livestream Stripe | Production Live livestream webhook destination is enabled; signed ping returned `200 OK` | Webhook transport is verified. No live charge, checkout, final settlement, or refund lifecycle has been accepted. |
+| Mux | Production provider configuration is recorded as present in the owner-verified environment inventory | Configuration presence is not proof of live ingest, HLS playback, shutdown, reconnect, or recording-master availability. |
+| RealtimeKit | Production account/app/host preset configuration is recorded; `REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED` remains unset | The application intentionally fails closed for paid checkout/provider startup until actual RealtimeKit-to-Mux RTMP interoperability is confirmed. Never set the flag by assumption. |
+| Scheduler | PR #189 qualified `b.updated_at` in the joined unstarted-refund query; Production deployment #379 succeeded; the 02:00:01 UTC scheduled batch reported the task succeeded | The recurring SQL ambiguity is resolved. This is not proof that a real refund was issued or accepted. |
+| Account authentication | PR #201 and #202 deployed in Production (#389 and #390); owner confirmed sign-in works | Credential enrollment/sign-in regression is resolved; this is separate from hosted media and livestream acceptance. |
+| YouTube | `YOUTUBE_PUBLISHING_ENABLED=false` | Publishing remains disabled. |
+
+### Outstanding acceptance — hosted media and livestream
+
+- Hosted media: private upload, resume, cancel, quota boundary, checksum verification, cross-account isolation, listing, download/playback, and archive/pointer reconciliation.
+- Billing: hosted-storage subscription checkout/invoices/failure/cancellation/refunds; livestream initial payment, final duration settlement, action-required recovery, failed/canceled payments, unstarted refund, duplicate/out-of-order webhook reconciliation. No synthetic events to Live and no real customer charges/refunds as tests.
+- Broadcast: actual RealtimeKit host join, RealtimeKit-to-Mux RTMP output, Mux ingest/playback, signed/private viewer access, reconnect, deadline shutdown, provider cleanup, and R2 recording import/visibility/cleanup.
+- Devices: Android Chrome, iOS Safari, and desktop browser acceptance after implementation is complete.
+
+### Operating constraints
+
+- Until the full project reaches 100%, all development/configuration/testing is Production-only. Do not deploy or test Staging.
+- Do not create synthetic payment events for Production Live webhook destinations; do not create live charges/refunds or destructive/irreversible test data.
+- Complete implementation and automated checks before asking the owner for the combined manual acceptance.
+- Once the project reaches 100%, back up Production and restore it to Staging before using Staging for future feature work.
