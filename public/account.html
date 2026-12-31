@@ -1,9 +1,82 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Your Account · Weekday Farbrengen</title><link rel="stylesheet" href="/styles.css"></head>
-<body><header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><nav><a href="/">Home</a><a href="/circles.html">Circles</a><a href="/media-account.html">Hosted media</a><a href="/account.html">Manage My Account</a></nav></header>
-<main class="record-panel"><p class="eyebrow">ACCOUNT DASHBOARD</p><h1>Your Weekday Farbrengen account</h1><p id="account-email"></p>
-<section id="account-credentials"><h2>Sign-in credentials</h2><p id="account-credentials-note">Loading…</p><form id="account-credentials-form" hidden><label for="account-username">Choose a username</label><input id="account-username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,23}" aria-describedby="account-username-rules" title="3–24 characters. Start with a letter or number. Only letters, numbers, periods, underscores, and hyphens are allowed." required><p id="account-username-rules" class="form-hint">3–24 characters. Use only letters (A–Z), numbers (0–9), periods (.), underscores (_), and hyphens (-). Start with a letter or number. No spaces or other symbols.</p><label for="account-new-password">Choose a password (12 characters minimum)</label><input id="account-new-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><button class="btn" type="submit">Save username and password</button></form><p id="account-credentials-status" role="status"></p></section><section><h2>Your circles</h2><div id="account-circles">Loading…</div></section>
-<section><h2>Your hosted media</h2><p id="account-media-note"></p><div id="account-media"></div><a class="btn outline" href="/media-account.html">Open hosted media</a></section>
-<section><h2>Your livestreams</h2><div id="account-livestreams">Loading…</div><a class="btn outline" href="/livestream-host.html">Prepare a livestream</a></section>
-<button class="btn outline" id="account-logout" type="button">Sign out</button><p id="account-status" role="status"></p></main>
-<footer><a href="/">Back to Weekday Farbrengen</a></footer><script src="/account.js" defer></script><script src="/account-credentials.js" defer></script></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#173b36">
+<title>Your Account · Weekday Farbrengen</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/account-portal.css">
+</head>
+<body class="account-page">
+<header class="site-header account-header"><a class="brand" href="/">Weekday Farbrengen</a><a class="account-home-link" href="/">Back to site</a></header>
+<main class="account-shell">
+<div class="account-heading"><p class="eyebrow">YOUR ACCOUNT</p><h1>Account dashboard</h1><p id="account-email" class="account-email"></p></div>
+<div class="account-layout">
+<details class="account-mobile-nav">
+<summary><span>Account menu</span><span aria-hidden="true">☰</span></summary>
+<nav aria-label="Account sections" class="account-nav account-nav-mobile">
+<a href="#account-overview" data-account-target="account-overview">Overview</a>
+<a href="#account-credentials" data-account-target="account-credentials">Sign-in & security</a>
+<a href="#account-circles-section" data-account-target="account-circles-section">My circles</a>
+<a href="#account-media-section" data-account-target="account-media-section">Hosted media</a>
+<a href="#account-livestreams-section" data-account-target="account-livestreams-section">My livestreams</a>
+<a href="/media-account.html">Open media library</a>
+</nav>
+</details>
+<aside class="account-sidebar">
+<div class="account-sidebar-brand"><span class="account-sidebar-mark">WF</span><div><strong>My account</strong><small>Personal dashboard</small></div></div>
+<nav aria-label="Account sections" class="account-nav">
+<p class="account-nav-label">ACCOUNT</p>
+<a class="active" href="#account-overview" data-account-target="account-overview" aria-current="location">Overview</a>
+<a href="#account-credentials" data-account-target="account-credentials">Sign-in & security</a>
+<p class="account-nav-label">YOUR ACTIVITY</p>
+<a href="#account-circles-section" data-account-target="account-circles-section">My circles</a>
+<a href="#account-media-section" data-account-target="account-media-section">Hosted media</a>
+<a href="#account-livestreams-section" data-account-target="account-livestreams-section">My livestreams</a>
+</nav>
+<div class="account-sidebar-footer"><a href="/media-account.html">Open media library <span aria-hidden="true">↗</span></a><a href="/">Back to Weekday Farbrengen</a></div>
+</aside>
+<div class="account-content">
+<section id="account-overview" class="account-card account-overview">
+<div><p class="eyebrow">WELCOME BACK</p><h2>Your Weekday Farbrengen account</h2><p>Manage your sign-in details and see your circles, recordings, and livestream activity in one place.</p></div>
+<div class="account-overview-mark" aria-hidden="true">WF</div>
+</section>
+<section id="account-credentials" class="account-card">
+<div class="account-section-heading"><span class="account-section-icon" aria-hidden="true">⌁</span><div><p class="eyebrow">ACCOUNT SECURITY</p><h2>Sign-in credentials</h2><p>Manage the username and password you use to sign in.</p></div></div>
+<p id="account-credentials-note">Loading…</p>
+<form id="account-credentials-form" class="account-credentials-form" hidden>
+<label for="account-username">Choose a username</label>
+<input id="account-username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,23}" aria-describedby="account-username-rules" title="3–24 characters. Start with a letter or number. Only letters, numbers, periods, underscores, and hyphens are allowed." required>
+<p id="account-username-rules" class="form-hint">3–24 characters. Use only letters, numbers, periods, underscores, and hyphens. Start with a letter or number.</p>
+<label for="account-new-password">Choose a password (12 characters minimum)</label>
+<input id="account-new-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+<button class="btn" type="submit">Save username and password</button>
+</form>
+<p id="account-credentials-status" role="status"></p>
+</section>
+<section id="account-circles-section" class="account-card">
+<div class="account-section-heading"><span class="account-section-icon" aria-hidden="true">◉</span><div><p class="eyebrow">COMMUNITY</p><h2>Your circles</h2><p>Circles you created and can manage.</p></div></div>
+<div id="account-circles" class="account-items">Loading…</div>
+</section>
+<section id="account-media-section" class="account-card">
+<div class="account-section-heading"><span class="account-section-icon" aria-hidden="true">▣</span><div><p class="eyebrow">HOSTED MEDIA</p><h2>Your recordings</h2><p id="account-media-note"></p></div></div>
+<div id="account-media" class="account-items"></div>
+<a class="btn outline" href="/media-account.html">Open hosted media library</a>
+</section>
+<section id="account-livestreams-section" class="account-card">
+<div class="account-section-heading"><span class="account-section-icon" aria-hidden="true">◌</span><div><p class="eyebrow">BROADCASTS</p><h2>Your livestreams</h2><p>View your livestream drafts and broadcasts.</p></div></div>
+<div id="account-livestreams" class="account-items">Loading…</div>
+<a class="btn outline" href="/livestream-host.html">Prepare a livestream</a>
+</section>
+<section class="account-card account-signout"><div><h2>Sign out</h2><p>End your current account session on this device.</p></div><button class="btn outline" id="account-logout" type="button">Sign out</button></section>
+<p id="account-status" class="account-status" role="status"></p>
+</div>
+</div>
+</main>
+<footer><a href="/">Weekday Farbrengen</a></footer>
+<script src="/account.js" defer></script>
+<script src="/account-credentials.js" defer></script>
+<script src="/account-portal.js" defer></script>
+</body></html>
