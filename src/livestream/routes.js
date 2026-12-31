@@ -468,7 +468,7 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
 
     let mux = null, meeting = null, participant = null;
     try {
-      const hardDeadlineAt = new Date(nowMs + Number(broadcast.paid_through_ms)).toISOString();
+      const hardDeadlineAt = new Date(nowMs + Number(broadcast.paid_through_ms || 1800000)).toISOString();
       const hostTokenExpiresAt = new Date(nowMs + Number(broadcast.max_duration_ms)).toISOString();
       mux = await createMuxLiveStream({
         env, broadcastId: broadcast.id, visibility: broadcast.visibility,
