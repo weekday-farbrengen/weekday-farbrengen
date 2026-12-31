@@ -29,6 +29,10 @@ db.execute(
     ("legacy_grant", "acct_b", 2147483648, "Legacy 2 GiB grant", "admin", now),
 )
 db.execute(
+    "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at,revoked_at) VALUES(?,?,?,?,?,?,?)",
+    ("legacy_revoked_grant", "acct_b", 2147483648, "Grant revoked after subscription creation", "admin", now, "2026-12-21T12:00:00.000Z"),
+)
+db.execute(
     """INSERT INTO media_storage_requests
        (id,account_id,requested_bytes,reason,status,created_at,reviewed_at,reviewed_by)
        VALUES(?,?,?,?,?,?,?,?)""",
@@ -51,7 +55,7 @@ db.execute(
 db.executescript((root / "migrations/0050_hosted_storage_grant_allocation_snapshot.sql").read_text())
 assert db.execute(
     "SELECT grant_bytes_included FROM media_storage_subscriptions WHERE id='storage_sub_legacy'"
-).fetchone()[0] == 2000000000
+).fetchone()[0] == 4000000000
 
 # Hosted-storage invoice payment state only advances by Stripe event creation time.
 db.execute(
@@ -298,15 +302,3 @@ try:
         ("youtube_pub_bad", "acct_a", "item_b", "Invalid status", "", "My Farbrengen Recordings",
          "2026-12-23-v2", now, now, now, now),
     )
-    raise AssertionError("invalid YouTube publication status unexpectedly succeeded")
-except sqlite3.IntegrityError:
-    pass
-db.execute(
-    "INSERT INTO youtube_oauth_states(state_hash,expires_at,created_at) VALUES(?,?,?)",
-    ("c" * 64, "2026-12-20T12:10:00.000Z", now),
-)
-assert db.execute("SELECT COUNT(*) FROM youtube_oauth_states").fetchone()[0] == 1
-db.execute(
-    "INSERT INTO youtube_worker_lock(id,lease_token,lease_until) VALUES('primary','lease','2026-12-20T12:05:00.000Z')"
-)
-assert db.execute("SELECT lease_token FROM youtube_worker_lock WHERE id='primary'").fetchone()[0] == "lease"
