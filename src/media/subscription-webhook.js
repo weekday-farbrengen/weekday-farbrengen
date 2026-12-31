@@ -163,6 +163,9 @@ async function applySubscriptionObject({ env, subscription, nowIso, eventCreated
       "AND (? IS NULL OR last_subscription_event_created IS NULL OR last_subscription_event_created<=?)"
     ).bind(id, nextStatus, cancelAtPeriodEnd, periodStart, periodEnd, nowIso, incomingEventCreated, row.id, id,
       incomingEventCreated, incomingEventCreated).run();
+    if (Number(subscriptionUpdate.meta?.changes || 0) !== 1) {
+      return { ignored: true, stale: true, reason: "subscription_changed_before_lifecycle_update" };
+    }
     if (row.status !== "canceled" && Number(subscriptionUpdate.meta?.changes || 0) === 1 &&
         ["active","trialing"].includes(nextStatus)) {
       await env.DB.prepare(
