@@ -55,3 +55,14 @@ The Worker now contains passwordless-session-gated multipart upload routes:
 Migration `0015_media_storage_requests.sql` adds a user request queue for additional capacity. Each request is fixed at 2 GB, requires a short reason, and is limited to one pending request per account. Requests do not change quota until an administrator approves them. Approval atomically marks the request reviewed and inserts an auditable 2 GB row in `media_storage_grants`; rejection grants no capacity. The account page shows the latest request state, and the admin dashboard exposes pending requests for review. This workflow is separate from payment/billing and does not automatically charge users.
 
 The multipart implementation targets a 10 GB (decimal) per-file limit using 32 MiB parts. The account page checks the selected file's full size against fresh available quota before starting, and the Worker atomically reserves the entire file size before creating the R2 multipart upload. This per-file limit does not increase the 2 GB base account allocation or separately approved 2 GB grants. The feature's live enablement state has not been verified. Staging migration, Worker plan/CPU requirements, automated checks, and Android/iPhone/desktop tests remain release gates.
+
+
+## Production status reconciliation — December 30, 2026
+
+This addendum supersedes earlier statements in this document that Production uploads remain disabled or that the upload feature must remain gated solely pending deployment.
+
+- Production hosted uploads are enabled (`MEDIA_UPLOADS_ENABLED=true`) with the private R2 binding. This records the current approved configuration; controlled runtime acceptance is still pending.
+- The 10 GB decimal per-file ceiling and 32 MiB multipart parts are implementation limits, not evidence of successful 10 GB real-device transfers.
+- The final multipart digest is a SHA-256 digest of the canonical ordered part manifest (`sha256-part-manifest-v1`), not an independently recomputed whole-file SHA-256. Each part is hashed by the Worker; completion verifies object size and content type.
+- Hosted-storage billing is independently disabled (`HOSTED_STORAGE_BILLING_ENABLED=false`). Upload enablement does not enable checkout or capacity upgrades.
+- Continue to require controlled acceptance for resume, cancellation/cleanup, quota boundaries, account isolation, download/playback, and archive/pointer reconciliation. Until the whole project reaches 100%, use Production only and do not use Staging.
