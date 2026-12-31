@@ -13,11 +13,42 @@
   const download=document.getElementById('record-download');
   const menu=document.getElementById('record-menu');
   const nav=document.getElementById('record-nav');
-  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false,starting=false;
+  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false,starting=false,interrupted=false;
 
   if(menu&&nav)menu.addEventListener('click',()=>nav.classList.toggle('open'));
   const supported=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
   const setStatus=message=>{status.textContent=message};
+  const markInterrupted=message=>{
+    interrupted=true;
+    if(recorder&&recorder.state==='recording'){
+      try{recorder.pause()}catch(error){console.warn('Could not pause interrupted recording',error)}
+    }
+    setStatus('Recording Interrupted — '+message+' Your captured data will be prepared when you stop recording.');
+  };
+  const bindTrackMonitoring=()=>{
+    if(!stream)return;
+    for(const track of stream.getTracks()){
+      track.addEventListener('mute',()=>markInterrupted(track.kind==='audio'?'Microphone input was interrupted.':'Camera input was interrupted.'));
+      track.addEventListener('unmute',()=>{
+        if(!recording)return;
+        const tracks=stream?stream.getTracks():[];
+        if(tracks.some(item=>item.readyState==='ended'||item.muted))return;
+        interrupted=false;
+        if(recorder&&recorder.state==='paused'){
+          try{recorder.resume()}catch(error){console.warn('Could not resume recording',error)}
+        }
+        setStatus('Recording resumed · '+elapsed()+' · Keep this page open.');
+      });
+      track.addEventListener('ended',()=>{
+        if(!recording)return;
+        markInterrupted(track.kind==='audio'?'Microphone access ended.':'Camera access ended.');
+        setStatus('Recording Interrupted — '+(track.kind==='audio'?'Microphone access ended.':'Camera access ended.')+' Stop and save any captured data; restart capture to continue.');
+        if(recorder&&recorder.state!=='inactive'){
+          try{recorder.stop()}catch(error){console.error('Could not finalize interrupted recording',error)}
+        }
+      });
+    }
+  };
   const setModeUi=()=>{facingWrap.hidden=mode.value!=='video'};
   const setControls=()=>{
     startButton.disabled=!supported||!warning.checked||recording||starting;
@@ -97,10 +128,12 @@
         setControls();
         saveBlob();
       },{once:true});
+      bindTrackMonitoring();
       recorder.start(1000);
       startedAt=Date.now();
       recording=true;starting=false;
-      ticker=setInterval(()=>setStatus('Recording locally · '+elapsed()+' · Keep this page open.'),1000);
+      ticker=setInterval(()=>{if(!interrupted&&recorder&&recorder.state==='recording')setStatus('Recording locally · '+elapsed()+' · Keep this page open.');},1000);
+      interrupted=false;
       setStatus('Recording locally · '+elapsed()+' · Nothing is being uploaded.');
       setControls();
     }catch(error){
@@ -112,7 +145,7 @@
   });
   stopButton.addEventListener('click',()=>{
     if(recorder&&recording){
-      setStatus('Stopping and preparing your local file…');
+      setStatus(interrupted?'Stopping and saving the recoverable recording data…':'Stopping and preparing your local file…');
       try{recorder.stop()}catch(error){recording=false;stopTracks();setControls();setStatus('The recording could not be finalized. Any captured data may not be recoverable.')}
     }
   });
@@ -120,8 +153,18 @@
     if(recording){event.preventDefault();event.returnValue='Your recording has not been saved yet.'}
   });
   window.addEventListener('pagehide',()=>{
-    if(recording&&recorder&&recorder.state!=='inactive'){try{recorder.stop()}catch{}}
+    if(recording&&recorder&&recorder.state!=='inactive'){
+      // Best-effort only: browser shutdown may prevent the final dataavailable event or download.
+      try{recorder.stop()}catch{}
+    }
     stopTracks();
+  });
+  document.addEventListener('visibilitychange',()=>{
+    if(recording&&document.visibilityState==='hidden'){
+      setStatus('Page is in the background. Your device or browser may pause microphone/camera capture. Keep this page open and check the recording status when you return.');
+    }else if(recording&&document.visibilityState==='visible'&&interrupted){
+      setStatus('Recording Interrupted — check microphone and camera access. Stop and save captured data, then restart if needed.');
+    }
   });
   if(!supported)setStatus('Recording is not supported in this browser. Use an up-to-date browser on the secure Weekday Farbrengen website.');
   setModeUi();setControls();
