@@ -65,7 +65,7 @@ test("public media endpoint streams only ready public items without account auth
     json
   });
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("cache-control"), "private, max-age=3600");
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(response.headers.get("content-type"), "video/mp4");
   assert.equal(response.headers.get("accept-ranges"), "bytes");
   assert.equal(response.headers.get("etag"), '"public-etag"');
