@@ -103,6 +103,49 @@ export async function applyConfirmedLivestreamExtension({
   return { processed: true, hardDeadlineAt: newDeadline, extensionMs, extensionPriceCents: Number(row.extension_price_cents) };
 }
 
+export async function processLivestreamExtensionRefundEvent({ env, event, nowIso }) {
+  const refund = event?.data?.object || {};
+  const paymentIntentRef = refund.payment_intent;
+  const paymentIntentId = typeof paymentIntentRef === "string" ? paymentIntentRef : paymentIntentRef?.id;
+  if (!/^re_[A-Za-z0-9]+$/.test(refund.id || "") || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId || "") ||
+      refund.currency !== "usd" || !Number.isSafeInteger(refund.amount) || refund.amount < 1) {
+    return { ignored: true };
+  }
+  const extension = await env.DB.prepare(
+    "SELECT id,broadcast_id,account_id,extension_price_cents FROM live_broadcast_extensions WHERE payment_intent_id=?"
+  ).bind(paymentIntentId).first();
+  if (!extension) return { ignored: true };
+  if (Number(extension.extension_price_cents) !== refund.amount) {
+    return { ignored: true, reason: "extension_refund_amount_mismatch" };
+  }
+  const status = event.type === "refund.failed" || event.type === "refund.canceled" ||
+    refund.status === "failed" || refund.status === "canceled" ? "failed" :
+    refund.status === "succeeded" ? "succeeded" : "pending";
+  const occurredAt = Number.isSafeInteger(event.created) && event.created > 0
+    ? new Date(event.created * 1000).toISOString() : nowIso;
+  await env.DB.prepare(
+    "INSERT INTO live_broadcast_extension_refunds(id,stripe_refund_id,extension_id,broadcast_id,account_id," +
+    "payment_reference,amount_cents,currency,status,failure_reason,created_at,updated_at,provider_succeeded_at) " +
+    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(stripe_refund_id) DO UPDATE SET " +
+    "status=CASE WHEN live_broadcast_extension_refunds.status='succeeded' THEN 'succeeded' ELSE excluded.status END," +
+    "failure_reason=excluded.failure_reason,updated_at=excluded.updated_at," +
+    "provider_succeeded_at=COALESCE(live_broadcast_extension_refunds.provider_succeeded_at,excluded.provider_succeeded_at)"
+  ).bind(crypto.randomUUID(), refund.id, extension.id, extension.broadcast_id, extension.account_id,
+    paymentIntentId, refund.amount, "usd", status,
+    String(refund.failure_reason || refund.failure_code || "").slice(0, 240) || null,
+    nowIso, nowIso, status === "succeeded" ? occurredAt : null).run();
+  if (status === "succeeded") {
+    await env.DB.prepare(
+      "UPDATE live_broadcast_extensions SET status='refunded',updated_at=? WHERE id=? AND status='pending'"
+    ).bind(nowIso, extension.id).run();
+  } else if (status === "failed") {
+    await env.DB.prepare(
+      "UPDATE live_broadcast_extensions SET status='failed',updated_at=? WHERE id=? AND status='pending'"
+    ).bind(nowIso, extension.id).run();
+  }
+  return { processed: true, stage: "extension", refundStatus: status };
+}
+
 export async function processLivestreamExtensionStripeEvent({ env, event, nowIso, fetchImpl = fetch }) {
   const intent = event?.data?.object || {};
   const extensionId = intent.metadata?.extension_id;
