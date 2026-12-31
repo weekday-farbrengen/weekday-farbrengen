@@ -924,6 +924,33 @@ test("final settlement rounds actual duration up and charges only the balance af
   assert.ok(calls.some(call => call.sql.includes("SET final_payment_ref=?")));
 });
 
+test("final settlement credits a paid 30-minute extension before creating the remaining balance", async () => {
+  const row = {
+    id: "12345678-1234-4234-8234-123456789abc", account_id: "acct_123456789",
+    status: "ending", started_at: "2026-12-22T03:00:00.000Z",
+    ended_at: "2026-12-22T04:01:00.000Z", maximum_charge_cents: 3250,
+    initial_payment_cents: 250, initial_payment_status: "succeeded",
+    initial_payment_method_ref: "pm_123456789", provider_customer_ref: "cus_123456789",
+    final_payment_ref: null, final_payment_status: "not_started", extension_paid_cents: 250
+  };
+  const { DB } = makeSettlementDb(row);
+  const result = await processPendingLivestreamSettlements({
+    DB, STRIPE_SECRET_KEY: "sk_test_123456789"
+  }, {
+    nowMs: Date.parse("2026-12-22T04:07:00.000Z"),
+    fetchImpl: async (_url, options) => {
+      const params = new URLSearchParams(options.body);
+      assert.equal(params.get("amount"), "250");
+      return new Response(JSON.stringify({
+        id: "pi_final_after_extension_123", amount: 250, currency: "usd",
+        customer: "cus_123456789", status: "succeeded"
+      }));
+    }
+  });
+  assert.equal(result.finalBalanceCents, 250);
+  assert.equal(result.saved, true);
+});
+
 test("concurrent settlement schedulers create only one final PaymentIntent", async () => {
   const due = {
     id: "12345678-1234-4234-8234-123456789abc",
