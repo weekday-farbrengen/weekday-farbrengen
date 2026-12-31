@@ -899,3 +899,8 @@ Latest completed CI before this checkpoint was run #436: 230 tests passed, depen
 - Scheduled draft expiry is two hours after its selected start time. Existing expiry/refund scheduler logic remains responsible for unstarted paid drafts.
 - Public listing returns a separate Upcoming collection only for public broadcasts whose initial Stripe payment is confirmed and whose circle remains active. Private events are never included.
 - Automated tests cover schedule validation, the early-start server gate, and the new migration. Real provider/payment testing remains a later staging gate.
+
+
+## Paid extensions while live
+
+A host may purchase additional broadcast time in 30-minute increments while the broadcast is live and before its currently authorized hard deadline. Each increment is a separate on-session Stripe card PaymentIntent for $2.50. A pending extension is resumable and blocks a second concurrent extension; the total authorized maximum remains 12 hours. The hard deadline and maximum charge are advanced only after Stripe confirms the extension payment. Stripe webhook processing and the host confirmation route share an idempotent application path. Paid extension amounts are credited against the final duration settlement so they are not charged twice. If the previous deadline is reached before a confirmed extension can be applied, the extension payment is refunded and recorded separately for financial reporting.
