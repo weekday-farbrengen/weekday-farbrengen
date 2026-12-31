@@ -134,3 +134,14 @@ The older paragraph above beginning **Not yet configured** is historical and is 
 - Required acceptance includes Stripe checkout and recurring invoices, failure/action-required, cancellation/resubscription, consent, portal, duplicate/out-of-order/retry webhooks, quota enforcement, and the Day 88/89/90 archive lifecycle using isolated test objects.
 - Staging's 2026-12-27 deployment used the isolated test R2 bucket. Staging Stripe credentials were not supplied in that run; do not use Production Live credentials for Staging testing.
 - The independent R2 disaster-recovery backup is not implemented. Do not enable Production hosted uploads until R2 backup and isolated restore have passed.
+
+
+## Production gate reconciliation — December 30, 2026
+
+This section supersedes earlier statements in this document that Production hosted uploads are disabled or that checkout is gated only by `MEDIA_UPLOADS_ENABLED`.
+
+- Production hosted uploads are enabled (`MEDIA_UPLOADS_ENABLED=true`) with the private R2 binding. Runtime upload, recovery, cancellation, quota, account-isolation, download, and archive acceptance are still pending.
+- Hosted-storage billing is independently disabled (`HOSTED_STORAGE_BILLING_ENABLED=false`). New checkout and capacity upgrades are server-blocked unless this separate flag is explicitly enabled. Enabling uploads does not enable billing.
+- The Production hosted-storage Stripe product, Price, Billing Portal configuration, and webhook destination are configured. Signed webhook destination pings verify transport only, not checkout, invoice, subscription, cancellation, refund, or retry lifecycle behavior.
+- Existing subscription status, portal, and cancellation paths remain available while new checkout/upgrades are gated.
+- Do not enable billing or conduct Live payment/refund tests without the relevant acceptance evidence and explicit owner approval. Do not use Staging under the current Production-only project policy.

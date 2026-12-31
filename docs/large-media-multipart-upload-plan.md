@@ -45,3 +45,11 @@
 
 - Validate Workers plan and CPU configuration before large-file Staging tests.
 - Complete real-device upload tests before calling the 10 GB target production-ready.
+
+
+## Production status reconciliation — December 30, 2026
+
+- Production hosted uploads are enabled (`MEDIA_UPLOADS_ENABLED=true`) with the private R2 binding. The previous statement that uploads must not be enabled is historical and superseded by the current approved configuration.
+- The 10 GB decimal per-file target, 32 MiB part size, and server-recorded per-part SHA-256 manifest are implemented in code. Real upload/resume/cancel/quota/account-isolation/download/playback acceptance remains outstanding; do not call the workflow production-verified until evidence is recorded.
+- Hosted-storage billing is separately disabled (`HOSTED_STORAGE_BILLING_ENABLED=false`); new checkout and capacity upgrades remain blocked.
+- Current project operating policy is Production-only until the entire project reaches 100%; do not use Staging. Do not perform synthetic Live payment events, real charges/refunds, destructive tests, or customer-data mutations.
