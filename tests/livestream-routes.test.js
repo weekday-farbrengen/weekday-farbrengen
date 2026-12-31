@@ -760,7 +760,7 @@ test("host token refresh requires an authenticated owner and active provider ses
     id: broadcastId, account_id: "acct-1", status: "live",
     realtimekit_meeting_id: "22345678-1234-4234-8234-123456789abc",
     realtimekit_host_participant_id: "32345678-1234-4234-8234-123456789abc",
-    hard_deadline_at: "2026-12-22T06:00:00.000Z"
+    hard_deadline_at: "2026-12-22T06:00:00.000Z", started_at: "2026-12-22T00:00:00.000Z", max_duration_ms: 21600000
   });
   Object.assign(env, {
     REALTIMEKIT_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
