@@ -32,6 +32,7 @@ const subscription = {
   last_payment_status: "paid",
   last_payment_event_created: 1000,
   pending_storage_blocks: null,
+  pending_grant_snapshot_at: null,
   pending_effective_at: null
 };
 
@@ -64,6 +65,47 @@ test("invoice.paid records the actual hosted-storage invoice receipt", async () 
   assert.equal(receipt.args[3], 76);
   assert.equal(receipt.args[4], "usd");
   assert.equal(receipt.args[5], new Date(1999 * 1000).toISOString());
+});
+
+test("paid storage upgrades apply the approved grant snapshot only when the invoice is paid", async () => {
+  const pendingSubscription = {
+    ...subscription,
+    grant_bytes_included: 0,
+    pending_storage_blocks: 2,
+    pending_allocated_bytes: 4000000000,
+    pending_unit_amount_cents: 76,
+    pending_grant_snapshot_at: 2000000000,
+    pending_effective_at: "2027-01-24T03:00:00.000Z"
+  };
+  const DB = fakeDb({ subscription: pendingSubscription });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2027-01-26T03:10:00.000Z",
+    event: {
+      id: "evt_invoice_paid_upgrade_123",
+      type: "invoice.paid",
+      created: 1801001000,
+      data: { object: {
+        id: "in_upgrade_12345678",
+        subscription: "sub_12345678",
+        amount_paid: 152,
+        currency: "usd",
+        lines: { data: [{
+          type: "subscription",
+          price: { id: "price_123" },
+          quantity: 2,
+          period: { start: 1801000000, end: 1803678400 }
+        }] }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  const update = DB.calls.find(call => call.sql.includes("UPDATE media_storage_subscriptions SET stripe_subscription_id=COALESCE"));
+  assert.ok(update);
+  assert.match(update.sql, /grant_snapshot_at=CASE WHEN \?=1 AND pending_grant_snapshot_at IS NOT NULL/);
+  assert.match(update.sql, /pending_grant_snapshot_at=CASE WHEN \?=1 THEN NULL/);
+  assert.equal(update.args[11], 1);
+  assert.equal(update.args[12], 1);
 });
 
 test("successful hosted-storage refunds are linked to their actual invoice", async () => {

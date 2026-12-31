@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { SESSION_COOKIE_NAME } from "../src/media/foundation.js";
-import { handleMediaStorageRequestRoute } from "../src/media/storage-requests.js";
+import { handleMediaStorageRequestRoute, handleMediaStorageAdminRoute } from "../src/media/storage-requests.js";
 
 const account = { id: "11111111-1111-4111-8111-111111111111", email_normalized: "tester@example.com" };
 const token = "a".repeat(64);
@@ -93,3 +93,42 @@ test("storage request reasons must be between 10 and 500 characters", async () =
   });
   assert.equal(response.status, 400);
 });
+test("approved grants on paid accounts require explicit acceptance of the updated monthly price", async () => {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      return { bind(...values) {
+        return {
+          async first() {
+            if (sql.includes("FROM media_storage_requests r")) {
+              return { id: "22222222-2222-4222-8222-222222222222", account_id: account.id,
+                reason: "Several long recordings need more space.", email_normalized: account.email_normalized };
+            }
+            if (sql.includes("FROM media_storage_subscriptions")) return { status: "active" };
+            return null;
+          },
+          async run() { calls.push({ sql, values }); return { meta: { changes: 1 } }; }
+        };
+      }};
+    },
+    async batch(statements) {
+      calls.push({ batch: statements });
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const emails = [];
+  const response = await handleMediaStorageAdminRoute({
+    request: new Request("https://weekday-farbrengen.example/api/admin/media/storage-requests/22222222-2222-4222-8222-222222222222", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "approved" })
+    }),
+    env: { DB },
+    json,
+    body: async request => request.json(),
+    sendEmail: async (...args) => { emails.push(args); return true; }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(emails.length, 1);
+  assert.match(emails[0][3], /will not be activated automatically/);
+  assert.match(emails[0][3], /explicitly accept/);
+});
+

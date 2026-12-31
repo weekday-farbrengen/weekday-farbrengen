@@ -73,8 +73,17 @@ async function currentAllocation(env, accountId, nowIso) {
     "SELECT COALESCE(SUM(bytes),0) AS grant_bytes FROM media_storage_grants WHERE account_id=? AND revoked_at IS NULL " +
     "AND (expires_at IS NULL OR expires_at>?)"
   ).bind(accountId, nowIso).first();
-  const allocatedBytes = HOSTED_STORAGE_BLOCK_BYTES + Number(row?.grant_bytes || 0);
-  return { storageBlocks: storageBlocksForAllocation(allocatedBytes), allocatedBytes };
+  const grantBytes = Number(row?.grant_bytes || 0);
+  const allocatedBytes = HOSTED_STORAGE_BLOCK_BYTES + grantBytes;
+  return { storageBlocks: storageBlocksForAllocation(allocatedBytes), allocatedBytes, grantBytes };
+}
+
+async function newlyApprovedGrantBytes(env, accountId, snapshotAt, nowIso) {
+  const row = await env.DB.prepare(
+    "SELECT COALESCE(SUM(bytes),0) AS grant_bytes FROM media_storage_grants WHERE account_id=? " +
+    "AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) AND granted_at>?"
+  ).bind(accountId, nowIso, snapshotAt || "1970-01-01T00:00:00.000Z").first();
+  return Number(row?.grant_bytes || 0);
 }
 
 async function loadMonthlyPrice(env, fetchImpl) {
@@ -105,29 +114,38 @@ export async function quote(env, accountId, nowIso, fetchImpl) {
     loadMonthlyPrice(env, fetchImpl),
     env.DB.prepare(
       "SELECT id,status,stripe_subscription_id,storage_blocks,allocated_bytes,unit_amount_cents,current_period_end,grace_until," +
-      "pending_storage_blocks,pending_allocated_bytes,pending_unit_amount_cents " +
+      "created_at,grant_snapshot_at,pending_storage_blocks,pending_allocated_bytes,pending_unit_amount_cents " +
       "FROM media_storage_subscriptions WHERE account_id=? AND status IN " +
       "('checkout_pending','incomplete','trialing','active','past_due','unpaid','paused','cancel_pending') " +
       "ORDER BY created_at DESC LIMIT 1"
     ).bind(accountId).first(),
     env.DB.prepare(
-      "SELECT storage_blocks,allocated_bytes,grace_until FROM media_storage_subscriptions " +
+      "SELECT storage_blocks,allocated_bytes,grace_until,created_at,grant_snapshot_at FROM media_storage_subscriptions " +
       "WHERE account_id=? AND status='canceled' AND grace_until>? ORDER BY created_at DESC LIMIT 1"
     ).bind(accountId, nowIso).first()
   ]);
-  const activeAllocation = existing && ["active","trialing","past_due","unpaid","paused","cancel_pending"].includes(existing.status) &&
-    Number(existing.allocated_bytes) > current.allocatedBytes
-    ? { storageBlocks: Number(existing.storage_blocks), allocatedBytes: Number(existing.allocated_bytes) }
-    : current;
-  // A canceled paid plan remains within its 90-day grace period. If the
-  // customer resubscribes before archive deletion, preserve the previous
-  // approved allocation so the replacement plan can retain existing media.
-  const allocation = !existing && graceSubscription &&
-    Number(graceSubscription.allocated_bytes) > activeAllocation.allocatedBytes
-    ? { storageBlocks: Number(graceSubscription.storage_blocks), allocatedBytes: Number(graceSubscription.allocated_bytes) }
-    : activeAllocation;
+  let activeAllocation = current;
+  if (existing && ["active","trialing","past_due","unpaid","paused","cancel_pending"].includes(existing.status)) {
+    const additionalGrantBytes = await newlyApprovedGrantBytes(
+      env, accountId, existing.grant_snapshot_at || existing.created_at, nowIso
+    );
+    const allocatedBytes = Math.max(Number(existing.allocated_bytes),
+      Number(existing.allocated_bytes) + additionalGrantBytes, current.allocatedBytes);
+    activeAllocation = { storageBlocks: storageBlocksForAllocation(allocatedBytes), allocatedBytes };
+  }
+  // A canceled paid plan remains within its 90-day grace period. Preserve its
+  // paid allocation and add only grants approved after its saved snapshot time.
+  let allocation = activeAllocation;
+  if (!existing && graceSubscription) {
+    const additionalGrantBytes = await newlyApprovedGrantBytes(
+      env, accountId, graceSubscription.grant_snapshot_at || graceSubscription.created_at, nowIso
+    );
+    const allocatedBytes = Math.max(Number(graceSubscription.allocated_bytes) + additionalGrantBytes,
+      current.allocatedBytes);
+    allocation = { storageBlocks: storageBlocksForAllocation(allocatedBytes), allocatedBytes };
+  }
   const amount = calculateHostedStorageAmount({ unitAmountCents: price.unitAmountCents, storageBlocks: allocation.storageBlocks });
-  return { ...allocation, ...amount, priceId: price.priceId, consentVersion: HOSTED_STORAGE_CONSENT_VERSION, existingSubscription: existing || null };
+  return { ...allocation, grantSnapshotAt: nowIso, ...amount, priceId: price.priceId, consentVersion: HOSTED_STORAGE_CONSENT_VERSION, existingSubscription: existing || null };
 }
 
 /** Separate recurring hosted-storage subscription endpoints. No livestream billing records are used. */
@@ -220,8 +238,10 @@ export async function handleHostedStorageSubscriptionRoute({
     await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO media_storage_subscriptions(id,account_id,stripe_price_id,storage_blocks,allocated_bytes," +
-        "unit_amount_cents,currency,interval,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'usd','month','checkout_pending',?,?)"
-      ).bind(localId, account.id, pricing.priceId, pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, nowIso, nowIso),
+        "unit_amount_cents,grant_snapshot_at,currency,interval,status,created_at,updated_at) " +
+        "VALUES(?,?,?,?,?,?,?,'usd','month','checkout_pending',?,?)"
+      ).bind(localId, account.id, pricing.priceId, pricing.storageBlocks, pricing.allocatedBytes,
+        pricing.unitAmountCents, pricing.grantSnapshotAt, nowIso, nowIso),
       env.DB.prepare(
         "INSERT INTO media_storage_billing_consents(id,account_id,stripe_customer_id,stripe_price_id,storage_blocks," +
         "allocated_bytes,unit_amount_cents,total_amount_cents,currency,billing_interval,consent_version,accepted_at,created_at) " +
@@ -324,7 +344,7 @@ export async function handleHostedStorageSubscriptionRoute({
     }
 
     const consentId = crypto.randomUUID();
-    await env.DB.batch([
+    const claimResults = await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO media_storage_billing_consents(id,account_id,stripe_customer_id,stripe_price_id,storage_blocks," +
         "allocated_bytes,unit_amount_cents,total_amount_cents,currency,billing_interval,consent_version,accepted_at,created_at) " +
@@ -333,10 +353,17 @@ export async function handleHostedStorageSubscriptionRoute({
         pricing.allocatedBytes, pricing.unitAmountCents, pricing.totalAmountCents, HOSTED_STORAGE_CONSENT_VERSION, nowIso, nowIso),
       env.DB.prepare(
         "UPDATE media_storage_subscriptions SET pending_storage_blocks=?,pending_allocated_bytes=?," +
-        "pending_unit_amount_cents=?,pending_consent_id=?,pending_effective_at=?,updated_at=? WHERE id=? AND account_id=? " +
+        "pending_unit_amount_cents=?,pending_consent_id=?,pending_effective_at=?,pending_grant_snapshot_at=?,updated_at=? WHERE id=? AND account_id=? " +
         "AND status IN ('active','trialing') AND pending_storage_blocks IS NULL"
-      ).bind(pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, consentId, stripePeriodEnd, nowIso, existing.id, account.id)
+      ).bind(pricing.storageBlocks, pricing.allocatedBytes, pricing.unitAmountCents, consentId, stripePeriodEnd,
+        pricing.grantSnapshotAt, nowIso, existing.id, account.id)
     ]);
+    if (Number(claimResults?.[1]?.meta?.changes || 0) !== 1) {
+      await env.DB.prepare(
+        "DELETE FROM media_storage_billing_consents WHERE id=? AND account_id=? AND revoked_at IS NULL"
+      ).bind(consentId, account.id).run();
+      return json({ error: "Another storage increase was submitted at the same time. Refresh the quote before trying again." }, 409);
+    }
     try {
       const updated = await stripeRequest({
         env, path: "/subscriptions/" + encodeURIComponent(existing.stripe_subscription_id), fetchImpl,

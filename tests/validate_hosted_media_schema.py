@@ -29,6 +29,10 @@ db.execute(
     ("legacy_grant", "acct_b", 2147483648, "Legacy 2 GiB grant", "admin", now),
 )
 db.execute(
+    "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at,revoked_at,revoked_by) VALUES(?,?,?,?,?,?,?,?)",
+    ("legacy_revoked_grant", "acct_b", 2147483648, "Grant revoked after subscription creation", "admin", now, "2027-01-01T12:00:00.000Z", "admin"),
+)
+db.execute(
     """INSERT INTO media_storage_requests
        (id,account_id,requested_bytes,reason,status,created_at,reviewed_at,reviewed_by)
        VALUES(?,?,?,?,?,?,?,?)""",
@@ -40,17 +44,29 @@ db.executescript((root / "migrations/0039_admin_financial_cost_guard.sql").read_
 db.executescript((root / "migrations/0040_admin_cost_entry_audit.sql").read_text())
 db.executescript((root / "migrations/0041_hosted_storage_invoice_event_order.sql").read_text())
 db.executescript((root / "migrations/0042_hosted_storage_financial_receipts.sql").read_text())
-
-# Hosted-storage invoice payment state only advances by Stripe event creation time.
+# Existing subscriptions retain the grant approval boundary included in their original allocation.
 db.execute(
     """INSERT INTO media_storage_subscriptions
        (id,account_id,stripe_price_id,storage_blocks,allocated_bytes,unit_amount_cents,status,created_at,updated_at)
        VALUES(?,?,?,?,?,?,?,?,?)""",
-    ("storage_sub_a", "acct_a", "price_test", 1, 2000000000, 76, "active", now, now),
+    ("storage_sub_legacy", "acct_b", "price_test", 3, 6000000000, 228, "active", now, now),
+)
+db.executescript((root / "migrations/0050_hosted_storage_grant_allocation_snapshot.sql").read_text())
+assert db.execute(
+    "SELECT grant_snapshot_at FROM media_storage_subscriptions WHERE id='storage_sub_legacy'"
+).fetchone()[0] == now
+
+# Hosted-storage invoice payment state only advances by Stripe event creation time.
+db.execute(
+    """INSERT INTO media_storage_subscriptions
+       (id,account_id,stripe_price_id,storage_blocks,allocated_bytes,unit_amount_cents,grant_snapshot_at,status,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?)""",
+    ("storage_sub_a", "acct_a", "price_test", 1, 2000000000, 76, now, "active", now, now),
 )
 assert db.execute(
-    "SELECT last_payment_event_created FROM media_storage_subscriptions WHERE id='storage_sub_a'"
-).fetchone()[0] is None
+    "SELECT last_payment_event_created,grant_snapshot_at,pending_grant_snapshot_at " +
+    "FROM media_storage_subscriptions WHERE id='storage_sub_a'"
+).fetchone() == (None, now, None)
 advanced = db.execute(
     """UPDATE media_storage_subscriptions SET last_payment_event_created=?
        WHERE id=? AND (last_payment_event_created IS NULL OR last_payment_event_created<=?)""",
