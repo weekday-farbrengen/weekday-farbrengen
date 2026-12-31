@@ -864,9 +864,18 @@ export async function handleLivestreamRoute({ request, env, json, fetchImpl = fe
       ).bind(extensionId,idempotencyKey,extensionMs,pricing.extensionPriceCents,nowIso,nowIso,
         broadcast.id,account.id,nowIso,broadcast.max_duration_ms,extensionMs).run();
       if (Number(inserted?.meta?.changes || 0) !== 1) {
-        return json({ error: "Another extension is pending or the 12-hour maximum would be exceeded. Refresh the livestream status and try again." }, 409);
+        const pending = await env.DB.prepare(
+          "SELECT id,extension_ms,extension_price_cents,payment_intent_id,status FROM live_broadcast_extensions " +
+          "WHERE broadcast_id=? AND account_id=? AND status='pending' ORDER BY created_at DESC LIMIT 1"
+        ).bind(broadcast.id, account.id).first();
+        if (!pending || Number(pending.extension_ms) !== extensionMs ||
+            Number(pending.extension_price_cents) !== pricing.extensionPriceCents) {
+          return json({ error: "Another extension payment is pending or the 12-hour maximum would be exceeded. Resume the pending payment or refresh the livestream status." }, 409);
+        }
+        extension = pending;
+      } else {
+        extension = { id: extensionId, extension_ms: extensionMs, extension_price_cents: pricing.extensionPriceCents, payment_intent_id: null, status: "pending" };
       }
-      extension = { id: extensionId, extension_ms: extensionMs, extension_price_cents: pricing.extensionPriceCents, payment_intent_id: null, status: "pending" };
     } else if (Number(extension.extension_ms) !== extensionMs || Number(extension.extension_price_cents) !== pricing.extensionPriceCents) {
       return json({ error: "That extension request key was already used for different choices." }, 409);
     }
