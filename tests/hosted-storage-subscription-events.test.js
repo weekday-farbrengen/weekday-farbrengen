@@ -372,7 +372,7 @@ test("older Stripe subscription lifecycle events cannot overwrite newer subscrip
     env: { DB },
     nowIso: "2026-12-28T12:00:00.000Z",
     event: {
-      id: "evt_subscription_deleted_old_123",
+      id: "evt_subscriptiondeletedold123",
       type: "customer.subscription.deleted",
       created: newerEventCreated - 60,
       data: { object: {
