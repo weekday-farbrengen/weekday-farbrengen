@@ -506,10 +506,12 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
 export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
   // Claim cleanup before touching R2. This serializes resubscription cleanup
   // against the irreversible active-copy deletion phase.
+  const claimExpiredBefore = new Date(Date.parse(nowIso) - 15 * 60 * 1000).toISOString();
   const claim = await env.DB.prepare(
     "UPDATE media_archive_jobs SET status='superseded',updated_at=? WHERE id=? AND " +
-    "((status='superseded' AND completed_at IS NULL) OR status IN ('scheduled','copying','verifying','verified','blocked'))"
-  ).bind(nowIso, job.id).run();
+    "(status IN ('scheduled','copying','verifying','verified','blocked') OR " +
+    "(status='superseded' AND completed_at IS NULL AND updated_at<?))"
+  ).bind(nowIso, job.id, claimExpiredBefore).run();
   if (Number(claim.meta?.changes || 0) !== 1) return false;
   const { results: rows = [] } = await env.DB.prepare(
     "SELECT o.*,i.object_key AS current_object_key FROM media_archive_objects o " +
@@ -604,7 +606,7 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
       "AND NOT EXISTS (SELECT 1 FROM media_archive_jobs j WHERE j.subscription_id=s.id)"
     ).bind(nowIso, nowIso).run();
     const result = await env.DB.prepare(
-      "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded') " +
+      "SELECT * FROM media_archive_jobs WHERE status IN ('scheduled','copying','verifying','verified','deleting_active','superseded','blocked') " +
       "AND ((status='superseded' AND completed_at IS NULL) OR " +
       "(status<>'superseded' AND (cancellation_notice_at IS NULL OR grace_until<=?))) ORDER BY grace_until LIMIT 5"
     ).bind(new Date(nowMs + 2 * 24 * 60 * 60 * 1000).toISOString()).all();
