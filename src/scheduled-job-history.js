@@ -1,6 +1,8 @@
 export function classifyScheduledOutcome(name, result) {
   if (result && typeof result === "object") {
-    if (result.due === false) return { name, status: "skipped", reason: "No due work was found." };
+    if (result.due === false || (typeof result.due === "number" && result.due === 0)) {
+      return { name, status: "skipped", reason: "No due work was found." };
+    }
     if (result.due === true && result.claimed === false) {
       return { name, status: "skipped", reason: "Another worker already owns this work item." };
     }
