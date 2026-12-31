@@ -201,7 +201,7 @@ async function beginPayment(broadcastId,button){
   currentPaymentNeedsCard=data.status!=="requires_action";
   stripeElements=currentPaymentNeedsCard?stripeClient.elements({clientSecret:data.clientSecret}):null;
   if(stripeElements)stripeElements.create("payment").mount("#payment-element");
-  currentPaymentBroadcastId=broadcastId;currentPaymentStage="initial";
+  currentPaymentBroadcastId=broadcastId;currentPaymentStage="initial";currentPaymentExtensionId=null;
   $("payment-heading").textContent="Initial $2.50 payment";
   $("payment-intro").textContent=currentPaymentNeedsCard
    ?"Your card details are entered directly into Stripe’s secure payment element. The $2.50 payment is credited toward your final duration-based total."
@@ -261,6 +261,7 @@ async function beginExtensionPayment(broadcastId,button){
   });
   const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not prepare the extension payment.");
   if(data.status==="succeeded"){message.classList.add("success");message.textContent="The extension is already confirmed.";await loadDrafts();return}
+  if(data.status==="processing"){message.classList.add("success");message.textContent=data.message||"Stripe is processing this payment. Do not pay again.";await loadDrafts();return}
   if(typeof window.Stripe!=="function")throw new Error("Secure card checkout did not load. Refresh the page and try again.");
   stripeClient=window.Stripe(data.publishableKey);
   currentPaymentClientSecret=data.clientSecret;currentPaymentBroadcastId=broadcastId;
@@ -289,7 +290,7 @@ async function beginFinalPayment(broadcastId,button){
   stripeClient=window.Stripe(data.publishableKey);
   currentPaymentClientSecret=data.clientSecret;
   $("payment-element").replaceChildren();
-  currentPaymentBroadcastId=broadcastId;currentPaymentStage="final_balance";
+  currentPaymentBroadcastId=broadcastId;currentPaymentStage="final_balance";currentPaymentExtensionId=null;
   if(data.status==="succeeded"||data.status==="processing"){
    stripeElements=null;currentPaymentNeedsCard=false;form.classList.add("hidden");
    message.classList.remove("hidden","error","success");
