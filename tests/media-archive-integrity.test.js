@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activeUploadsRemain, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs } from "../src/media/subscription-archive.js";
+import { activeUploadsRemain, claimHostedStorageArchiveProcessingLease, cleanSupersededArchive, matchesVerifiedArchiveObject, processHostedStorageArchiveJobs, releaseHostedStorageArchiveProcessingLease } from "../src/media/subscription-archive.js";
 
 const row = { size_bytes: 8_000_000, archive_etag: "verified-etag-123" };
 
@@ -490,4 +490,53 @@ test("a live superseded-archive cleanup lease prevents a second worker from touc
   assert.equal(calls.length, 1);
   assert.ok(calls[0].sql.includes("cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?"));
   assert.equal(bucketTouched, false);
+});
+
+
+test("archive copy and verification work has one shared expiring lease across Workers", async () => {
+  let leaseUntil = null;
+  let status = "copying";
+  const writes = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                writes.push({ sql, args });
+                if (sql.includes("SET cleanup_claimed_until=?")) {
+                  const nowIso = args[4];
+                  if (status !== args[3] || (leaseUntil && leaseUntil > nowIso)) {
+                    return { meta: { changes: 0 } };
+                  }
+                  leaseUntil = args[0];
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.includes("SET cleanup_claimed_until=NULL")) {
+                  if (leaseUntil !== args[2]) return { meta: { changes: 0 } };
+                  leaseUntil = null;
+                  return { meta: { changes: 1 } };
+                }
+                return { meta: { changes: 1 } };
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const job = { id: "job-copy", status: "copying" };
+  const nowIso = "2026-12-31T03:00:00.000Z";
+
+  const firstLease = await claimHostedStorageArchiveProcessingLease(env, job, nowIso);
+  const competingLease = await claimHostedStorageArchiveProcessingLease(env, job, nowIso);
+  assert.equal(firstLease, "2026-12-31T03:20:00.000Z");
+  assert.equal(competingLease, null, "a concurrent scheduled Worker must not enter the same copy job");
+  assert.equal(leaseUntil, firstLease);
+
+  assert.equal(await releaseHostedStorageArchiveProcessingLease(env, job.id, firstLease, nowIso), true);
+  const nextRunLease = await claimHostedStorageArchiveProcessingLease(env, job, nowIso);
+  assert.equal(nextRunLease, firstLease, "a normally completed batch must release work for the next scheduled run");
+  assert.equal(writes.filter(write => write.sql.includes("SET cleanup_claimed_until=?")).length, 3);
 });
