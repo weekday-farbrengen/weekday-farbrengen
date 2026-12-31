@@ -1,6 +1,5 @@
 import { refundLivestreamPayment } from "./providers/stripe.js";
-
-const MAX_DURATION_MS = 12 * 60 * 60 * 1000;
+import { calculatePaidExtension } from "./security.js";
 
 function validIntent(intent, row) {
   return intent && intent.paymentIntentId === row.payment_intent_id &&
@@ -62,7 +61,7 @@ export async function applyConfirmedLivestreamExtension({
 }) {
   const row = await env.DB.prepare(
     "SELECT e.id,e.broadcast_id,e.account_id,e.extension_ms,e.extension_price_cents,e.payment_intent_id,e.status," +
-    "b.status AS broadcast_status,b.started_at,b.hard_deadline_at,b.max_duration_ms,b.maximum_charge_cents,b.provider_customer_ref " +
+    "b.status AS broadcast_status,b.started_at,b.hard_deadline_at,b.paid_through_ms,b.max_duration_ms,b.maximum_charge_cents,b.provider_customer_ref " +
     "FROM live_broadcast_extensions e JOIN live_broadcasts b ON b.id=e.broadcast_id AND b.account_id=e.account_id " +
     "WHERE e.id=? AND e.broadcast_id=? AND e.account_id=?"
   ).bind(extensionId, broadcastId, accountId).first();
@@ -74,32 +73,39 @@ export async function applyConfirmedLivestreamExtension({
 
   const nowMs = Date.parse(nowIso);
   const deadlineMs = Date.parse(row.hard_deadline_at || "");
-  const currentMaxMs = Number(row.max_duration_ms);
+  const paidThroughMs = Number(row.paid_through_ms);
+  const selectedMaxDurationMs = Number(row.max_duration_ms);
   const extensionMs = Number(row.extension_ms);
   const startedAtMs = Date.parse(row.started_at || "");
-  if (row.broadcast_status !== "live" || !Number.isFinite(deadlineMs) || deadlineMs <= nowMs ||
-      !Number.isFinite(startedAtMs) || !Number.isSafeInteger(currentMaxMs) ||
-      !Number.isSafeInteger(extensionMs) || currentMaxMs + extensionMs > MAX_DURATION_MS) {
+  let pricing;
+  try {
+    pricing = calculatePaidExtension({ paidThroughMs, extensionMs, selectedMaxDurationMs });
+  } catch {
     return refundExpiredExtension({ env, row, nowIso, fetchImpl });
   }
-  const newDeadline = new Date(startedAtMs + currentMaxMs + extensionMs).toISOString();
+  if (row.broadcast_status !== "live" || !Number.isFinite(deadlineMs) || deadlineMs <= nowMs ||
+      !Number.isFinite(startedAtMs)) {
+    return refundExpiredExtension({ env, row, nowIso, fetchImpl });
+  }
+  const newDeadline = new Date(startedAtMs + pricing.newPaidThroughMs).toISOString();
   const results = await env.DB.batch([
     env.DB.prepare(
-      "UPDATE live_broadcasts SET max_duration_ms=max_duration_ms+?,maximum_charge_cents=maximum_charge_cents+?," +
-      "hard_deadline_at=?,updated_at=? WHERE id=? AND account_id=? AND status='live' AND hard_deadline_at>? " +
-      "AND max_duration_ms=? AND EXISTS (SELECT 1 FROM live_broadcast_extensions WHERE id=? AND status='pending' AND payment_intent_id=?)"
-    ).bind(extensionMs, Number(row.extension_price_cents), newDeadline, nowIso, broadcastId, accountId,
-      nowIso, currentMaxMs, extensionId, row.payment_intent_id),
+      "UPDATE live_broadcasts SET paid_through_ms=paid_through_ms+?,hard_deadline_at=?,updated_at=? " +
+      "WHERE id=? AND account_id=? AND status='live' AND hard_deadline_at>? " +
+      "AND paid_through_ms=? AND max_duration_ms=? AND EXISTS " +
+      "(SELECT 1 FROM live_broadcast_extensions WHERE id=? AND status='pending' AND payment_intent_id=?)"
+    ).bind(extensionMs, newDeadline, nowIso, broadcastId, accountId,
+      nowIso, paidThroughMs, selectedMaxDurationMs, extensionId, row.payment_intent_id),
     env.DB.prepare(
       "UPDATE live_broadcast_extensions SET status='succeeded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=? " +
-      "AND EXISTS (SELECT 1 FROM live_broadcasts WHERE id=? AND account_id=? AND max_duration_ms=? AND hard_deadline_at=?)"
-    ).bind(nowIso, extensionId, row.payment_intent_id, broadcastId, accountId, currentMaxMs + extensionMs, newDeadline)
+      "AND EXISTS (SELECT 1 FROM live_broadcasts WHERE id=? AND account_id=? AND paid_through_ms=? AND hard_deadline_at=?)"
+    ).bind(nowIso, extensionId, row.payment_intent_id, broadcastId, accountId, pricing.newPaidThroughMs, newDeadline)
   ]);
   if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
     const current = await env.DB.prepare(
-      "SELECT status,max_duration_ms,hard_deadline_at FROM live_broadcasts WHERE id=? AND account_id=?"
+      "SELECT status,paid_through_ms,max_duration_ms,hard_deadline_at FROM live_broadcasts WHERE id=? AND account_id=?"
     ).bind(broadcastId, accountId).first();
-    if (Number(current?.max_duration_ms) === currentMaxMs + extensionMs && current?.hard_deadline_at === newDeadline) {
+    if (Number(current?.paid_through_ms) === pricing.newPaidThroughMs && current?.hard_deadline_at === newDeadline) {
       await env.DB.prepare(
         "UPDATE live_broadcast_extensions SET status='succeeded',updated_at=? WHERE id=? AND status='pending' AND payment_intent_id=?"
       ).bind(nowIso, extensionId, row.payment_intent_id).run();
@@ -107,7 +113,7 @@ export async function applyConfirmedLivestreamExtension({
     }
     return refundExpiredExtension({ env, row, nowIso, fetchImpl });
   }
-  return { processed: true, hardDeadlineAt: newDeadline, extensionMs, extensionPriceCents: Number(row.extension_price_cents) };
+  return { processed: true, hardDeadlineAt: newDeadline, paidThroughMs: pricing.newPaidThroughMs, extensionMs, extensionPriceCents: Number(row.extension_price_cents) };
 }
 
 export async function processLivestreamExtensionRefundEvent({ env, event, nowIso }) {
