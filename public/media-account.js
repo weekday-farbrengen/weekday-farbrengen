@@ -258,7 +258,11 @@ async function loadLibrary({append=false}={}){
     libraryNextCursor=result.nextCursor||null;
     if(libraryNextCursor){
       const more=document.createElement("button");more.type="button";more.className="btn outline";more.dataset.loadMore="true";more.textContent="Load more recordings";
-      more.addEventListener("click",async()=>{more.disabled=true;more.textContent="Loading…";await loadLibrary({append:true})});
+      more.addEventListener("click",async()=>{
+        more.disabled=true;more.textContent="Loading…";
+        await loadLibrary({append:true});
+        if(more.isConnected){more.disabled=false;more.textContent="Retry loading recordings"}
+      });
       libraryList.append(more);
     }
   }catch(error){
