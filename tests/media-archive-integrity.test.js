@@ -386,3 +386,43 @@ test("an already-claimed active-copy deletion is resumed instead of superseded a
     "the deleting_active claim must be resumed without switching into superseded cleanup");
   assert.ok(calls.some(call => call.sql.includes("SET status='completed'")));
 });
+
+
+test("a live superseded-archive cleanup lease prevents a second worker from touching R2", async () => {
+  const calls = [];
+  let bucketTouched = false;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                calls.push({ sql, args });
+                return { meta: { changes: 0 } };
+              },
+              async all() {
+                throw new Error("A worker without the cleanup lease must not read archive objects.");
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head() { bucketTouched = true; return null; },
+      async delete() { bucketTouched = true; }
+    }
+  };
+
+  const result = await cleanSupersededArchive(
+    env,
+    { id: "job-lease-held", account_id: "account-a", status: "superseded" },
+    "2026-12-31T03:00:00.000Z"
+  );
+
+  assert.equal(result, false);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].sql.includes("cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?"));
+  assert.equal(bucketTouched, false);
+});
