@@ -48,3 +48,35 @@ test("account credential scripts share their page bootstrap without redeclaring 
  assert.match(nav,/\/api\/account\/session/);
  assert.match(nav,/Manage My Account/);
 });
+
+
+test("credential enrollment runs through the authenticated Worker route",async()=>{
+ const {default:worker}=await import("../src/worker.js");
+ const {createOpaqueToken,hashOpaqueToken}=await import("../src/media/foundation.js");
+ const token=createOpaqueToken(),tokenHash=await hashOpaqueToken(token);
+ const calls=[];
+ const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){calls.push({sql,args:this.args});if(sql.includes("api_rate_limits"))return {count:1};if(sql.includes("FROM user_sessions s JOIN user_accounts"))return {id:"user-test",email_normalized:"test@example.com"};if(sql.includes("SELECT password_hash FROM user_accounts"))return {password_hash:null};return null},async run(){calls.push({sql,args:this.args});return {meta:{changes:1}}},async all(){return {results:[]}}}}};
+ const env={DB:db,ASSETS:{async fetch(){return new Response("not found",{status:404})}}};
+ const request=new Request("https://example.test/api/account/credentials",{method:"POST",headers:{"content-type":"application/json","cookie":"__Host-wf_media_session="+token},body:JSON.stringify({username:"test_user",password:"a-long-test-password"})});
+ const response=await worker.fetch(request,env);
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{ok:true});
+ assert.ok(calls.some(x=>x.sql.includes("UPDATE user_accounts SET username=")));
+});
+
+test("credential enrollment returns a safe incident reference when D1 fails",async()=>{
+ const {default:worker}=await import("../src/worker.js");
+ const {createOpaqueToken,hashOpaqueToken}=await import("../src/media/foundation.js");
+ const token=createOpaqueToken(),tokenHash=await hashOpaqueToken(token);
+ const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){if(sql.includes("api_rate_limits"))return {count:1};if(sql.includes("FROM user_sessions s JOIN user_accounts"))return {id:"user-test",email_normalized:"test@example.com"};if(sql.includes("SELECT password_hash FROM user_accounts"))return {password_hash:null};return null},async run(){if(sql.includes("UPDATE user_accounts SET username="))throw new Error("simulated D1 failure");return {meta:{changes:1}}}}}};
+ const env={DB:db,ASSETS:{async fetch(){return new Response("not found",{status:404})}}};
+ const original=console.error;console.error=()=>{};
+ try{
+  const request=new Request("https://example.test/api/account/credentials",{method:"POST",headers:{"content-type":"application/json","cookie":"__Host-wf_media_session="+token},body:JSON.stringify({username:"test_user",password:"a-long-test-password"})});
+  const response=await worker.fetch(request,env);
+  const data=await response.json();
+  assert.equal(response.status,500);
+  assert.equal(data.error,"Server error.");
+  assert.match(data.incident_id,/^[0-9a-f-]{36}$/i);
+ }finally{console.error=original}
+});
