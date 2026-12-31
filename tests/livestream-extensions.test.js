@@ -13,7 +13,8 @@ function makeEnv({ status = "pending", broadcastStatus = "live" } = {}) {
     extension_ms: 1800000, extension_price_cents: 250, payment_intent_id: paymentIntentId,
     status, broadcast_status: broadcastStatus,
     started_at: "2026-12-31T08:00:00.000Z",
-    hard_deadline_at: "2026-12-31T14:00:00.000Z",
+    hard_deadline_at: "2026-12-31T08:30:00.000Z",
+    paid_through_ms: 1800000,
     max_duration_ms: 21600000, maximum_charge_cents: 3000,
     provider_customer_ref: "cus_extension123"
   };
@@ -50,9 +51,8 @@ function makeEnv({ status = "pending", broadcastStatus = "live" } = {}) {
         calls.push({ method: "batch", statements });
         const update = statements[0];
         const extension = statements[1];
-        row.max_duration_ms += update.args[0];
-        row.maximum_charge_cents += update.args[1];
-        row.hard_deadline_at = update.args[2];
+        row.paid_through_ms += update.args[0];
+        row.hard_deadline_at = update.args[1];
         row.status = "live";
         if (extension) row.status = "succeeded";
         return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
@@ -74,12 +74,13 @@ test("a confirmed extension atomically extends the hard deadline and approved ma
   const { env, row, calls } = makeEnv();
   const result = await applyConfirmedLivestreamExtension({
     env, extensionId, broadcastId, accountId, paymentIntent: paymentIntent(),
-    nowIso: "2026-12-31T12:00:00.000Z"
+    nowIso: "2026-12-31T08:15:00.000Z"
   });
   assert.equal(result.processed, true);
-  assert.equal(result.hardDeadlineAt, "2026-12-31T14:30:00.000Z");
-  assert.equal(row.max_duration_ms, 23400000);
-  assert.equal(row.maximum_charge_cents, 3250);
+  assert.equal(result.hardDeadlineAt, "2026-12-31T09:00:00.000Z");
+  assert.equal(row.paid_through_ms, 3600000);
+  assert.equal(row.max_duration_ms, 21600000);
+  assert.equal(row.maximum_charge_cents, 3000);
   assert.equal(row.status, "succeeded");
   assert.ok(calls.some(call => call.method === "batch"));
 });
@@ -89,7 +90,7 @@ test("extension payment identity must match the exact account, broadcast, amount
   const result = await applyConfirmedLivestreamExtension({
     env, extensionId, broadcastId, accountId,
     paymentIntent: paymentIntent({ amountCents: 500 }),
-    nowIso: "2026-12-31T12:00:00.000Z"
+    nowIso: "2026-12-31T08:15:00.000Z"
   });
   assert.equal(result.ignored, true);
   assert.equal(result.reason, "extension_payment_identity_mismatch");
@@ -100,7 +101,7 @@ test("replayed successful extension events are idempotent", async () => {
   const { env, calls } = makeEnv({ status: "succeeded" });
   const result = await applyConfirmedLivestreamExtension({
     env, extensionId, broadcastId, accountId, paymentIntent: paymentIntent(),
-    nowIso: "2026-12-31T12:00:00.000Z"
+    nowIso: "2026-12-31T08:15:00.000Z"
   });
   assert.equal(result.alreadyApplied, true);
   assert.equal(calls.some(call => call.method === "batch"), false);
@@ -115,7 +116,7 @@ test("signed Stripe success events apply the matching extension", async () => {
       customer: "cus_extension123",
       metadata: { broadcast_id: broadcastId, account_id: accountId, extension_id: extensionId, payment_stage: "extension" }
     } } },
-    nowIso: "2026-12-31T12:00:00.000Z"
+    nowIso: "2026-12-31T08:15:00.000Z"
   });
   assert.equal(result.processed, true);
   assert.equal(row.status, "succeeded");
@@ -129,7 +130,7 @@ test("Stripe refund updates are recorded against the extension payment and its a
       id: "re_extension123456", payment_intent: paymentIntentId,
       amount: 250, currency: "usd", status: "succeeded"
     } } },
-    nowIso: "2026-12-31T12:00:00.000Z"
+    nowIso: "2026-12-31T08:15:00.000Z"
   });
   assert.equal(result.processed, true);
   assert.equal(result.refundStatus, "succeeded");
