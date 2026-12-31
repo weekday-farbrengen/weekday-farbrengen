@@ -13,7 +13,7 @@
   const download=document.getElementById('record-download');
   const menu=document.getElementById('record-menu');
   const nav=document.getElementById('record-nav');
-  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false,starting=false,interrupted=false;
+  let stream=null,recorder=null,chunks=[],startedAt=0,ticker=null,objectUrl=null,recording=false,starting=false,interrupted=false,backgrounded=false;
 
   if(menu&&nav)menu.addEventListener('click',()=>nav.classList.toggle('open'));
   const supported=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
@@ -132,8 +132,8 @@
       recorder.start(1000);
       startedAt=Date.now();
       recording=true;starting=false;
-      ticker=setInterval(()=>{if(!interrupted&&recorder&&recorder.state==='recording')setStatus('Recording locally · '+elapsed()+' · Keep this page open.');},1000);
-      interrupted=false;
+      ticker=setInterval(()=>{if(!interrupted&&!backgrounded&&recorder&&recorder.state==='recording')setStatus('Recording locally · '+elapsed()+' · Keep this page open.');},1000);
+      interrupted=false;backgrounded=false;
       setStatus('Recording locally · '+elapsed()+' · Nothing is being uploaded.');
       setControls();
     }catch(error){
@@ -161,9 +161,16 @@
   });
   document.addEventListener('visibilitychange',()=>{
     if(recording&&document.visibilityState==='hidden'){
+      backgrounded=true;
       setStatus('Page is in the background. Your device or browser may pause microphone/camera capture. Keep this page open and check the recording status when you return.');
-    }else if(recording&&document.visibilityState==='visible'&&interrupted){
-      setStatus('Recording Interrupted — check microphone and camera access. Stop and save captured data, then restart if needed.');
+    }else if(recording&&document.visibilityState==='visible'){
+      backgrounded=false;
+      const tracks=stream?stream.getTracks():[];
+      if(interrupted||tracks.some(track=>track.readyState==='ended'||track.muted)){
+        setStatus('Recording Interrupted — check microphone and camera access. Stop and save captured data, then restart if needed.');
+      }else{
+        setStatus('You are back in the recording page. Check the microphone and camera indicators before continuing.');
+      }
     }
   });
   if(!supported)setStatus('Recording is not supported in this browser. Use an up-to-date browser on the secure Weekday Farbrengen website.');
