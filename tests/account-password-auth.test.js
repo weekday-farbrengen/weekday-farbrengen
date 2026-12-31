@@ -28,6 +28,8 @@ test("password credentials are optional for users and administrators and preserv
  const accountScript=await read("public/account-credentials.js");
  assert.match(accountScript,/setCustomValidity/);
  assert.match(accountScript,/only letters, numbers, periods, underscores, and hyphens are allowed/);
+ assert.match(accountScript,/error\.incident_id=d\.incident_id/);
+ assert.match(accountScript,/Reference: \"\+x\.incident_id/);
  const admin=await read("public/admin-access.html");
  assert.match(admin,/admin-password-form/);
  assert.match(admin,/admin-invite-form/);
