@@ -250,6 +250,7 @@ uploadForm?.addEventListener("submit",async event=>{
   const type=file.type.toLowerCase();
   if(!["audio/mpeg","audio/mp4","audio/webm","audio/wav","audio/x-wav","video/mp4","video/webm","video/quicktime"].includes(type)){uploadStatus.textContent="This audio or video format is not supported.";return}
   uploadButton.disabled=true;
+  mediaFileInput.disabled=true;
   if(uploadCancelButton)uploadCancelButton.disabled=true;
   try{
     uploadStatus.textContent="Checking for a previous upload before starting…";
@@ -320,6 +321,7 @@ uploadForm?.addEventListener("submit",async event=>{
   }catch(error){if(!uploadCancelPending)uploadStatus.textContent=error.message||"Upload failed. Please try again."}
   finally{
     uploadAbortController=null;
+    mediaFileInput.disabled=false;
     if(uploadCancelButton)uploadCancelButton.disabled=uploadCancelPending;
     const selected=mediaFileInput?.files?.[0];
     uploadButton.disabled=!!selected&&(selected.size<1||selected.size>MAX_UPLOAD_BYTES||selectedResumeUpload?.status==="canceling"||(!selectedResumeUpload&&(latestAvailableBytes===null||selected.size>latestAvailableBytes)));
