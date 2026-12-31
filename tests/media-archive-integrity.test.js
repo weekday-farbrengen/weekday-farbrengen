@@ -454,6 +454,122 @@ test("a second active-copy deletion worker cannot enter while the deletion lease
 });
 
 
+test("active-copy deletion resumes the next bounded batch after releasing its lease", async () => {
+  const nowIso = "2026-12-31T03:00:00.000Z";
+  const job = {
+    id: "job-multi-batch",
+    account_id: "account-a",
+    subscription_id: "subscription-old",
+    grace_until: "2026-12-20T00:00:00.000Z",
+    status: "deleting_active",
+    cancellation_notice_at: "sent",
+    day88_notice_at: "sent",
+    day89_notice_at: "sent",
+    day90_notice_at: "sent"
+  };
+  const objects = Array.from({ length: 3 }, (_, index) => ({
+    id: `archive-${index + 1}`,
+    job_id: job.id,
+    media_item_id: `media-${index + 1}`,
+    source_object_key: `active/${index + 1}`,
+    archive_object_key: `archive/${index + 1}`,
+    size_bytes: 10,
+    archive_etag: `etag-${index + 1}`,
+    status: "verified"
+  }));
+  const activeKeys = new Set(objects.map(row => row.source_object_key));
+  const deletedInOrder = [];
+  let leaseUntil = null;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                if (sql.includes("SET cleanup_claimed_until=NULL")) {
+                  if (leaseUntil !== args[2]) return { meta: { changes: 0 } };
+                  leaseUntil = null;
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.includes("SET cleanup_claimed_until=?") && sql.includes("status='deleting_active'")) {
+                  if (leaseUntil && leaseUntil > args[3]) return { meta: { changes: 0 } };
+                  leaseUntil = args[0];
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.includes("SET status='deleted'")) {
+                  const row = objects.find(item => item.id === args[1]);
+                  row.status = "deleted";
+                  deletedInOrder.push(row.id);
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.includes("SET status='completed'")) {
+                  job.status = "completed";
+                  return { meta: { changes: 1 } };
+                }
+                throw new Error("Unexpected run query: " + sql);
+              },
+              async first() {
+                if (sql.includes("SELECT COUNT(*) AS total")) {
+                  return { total: objects.length, verified: objects.filter(row => ["verified", "deleted"].includes(row.status)).length };
+                }
+                if (sql.includes("SELECT status,cancellation_notice_at")) {
+                  return {
+                    status: job.status,
+                    cancellation_notice_at: "sent",
+                    day88_notice_at: "sent",
+                    day89_notice_at: "sent",
+                    day90_notice_at: "sent"
+                  };
+                }
+                if (sql.includes("SELECT object_key FROM media_items")) {
+                  const row = objects.find(item => item.media_item_id === args[0]);
+                  return { object_key: row.archive_object_key };
+                }
+                if (sql.includes("SELECT COUNT(*) AS count FROM media_archive_objects")) {
+                  return { count: objects.filter(row => row.status !== "deleted").length };
+                }
+                throw new Error("Unexpected first query: " + sql);
+              },
+              async all() {
+                if (sql.includes("FROM media_archive_jobs")) return { results: [job] };
+                if (sql.includes("FROM media_archive_objects") && sql.includes("status='verified'")) {
+                  return { results: objects.filter(row => row.status === "verified").slice(0, args[1]) };
+                }
+                throw new Error("Unexpected all query: " + sql);
+              }
+            };
+          }
+        };
+      }
+    },
+    MEDIA_BUCKET: {
+      async head(key) {
+        if (key.startsWith("archive/")) {
+          const row = objects.find(item => item.archive_object_key === key);
+          return { size: 10, etag: row.archive_etag };
+        }
+        return activeKeys.has(key) ? { size: 10 } : null;
+      },
+      async delete(key) {
+        activeKeys.delete(key);
+      }
+    }
+  };
+
+  const firstProcessed = await processHostedStorageArchiveJobs(env, { nowMs: Date.parse(nowIso) });
+  assert.equal(firstProcessed, 1);
+  assert.deepEqual(deletedInOrder, ["archive-1", "archive-2"]);
+  assert.equal(job.status, "deleting_active", "the first bounded batch must leave the job resumable");
+  assert.equal(leaseUntil, null, "a normally completed partial batch must release its lease");
+
+  const secondProcessed = await processHostedStorageArchiveJobs(env, { nowMs: Date.parse(nowIso) + 60_000 });
+  assert.equal(secondProcessed, 1);
+  assert.deepEqual(deletedInOrder, ["archive-1", "archive-2", "archive-3"]);
+  assert.equal(job.status, "completed");
+  assert.equal(leaseUntil, null);
+});
+
 test("a live superseded-archive cleanup lease prevents a second worker from touching R2", async () => {
   const calls = [];
   let bucketTouched = false;
