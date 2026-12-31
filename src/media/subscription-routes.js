@@ -356,6 +356,15 @@ export async function handleHostedStorageSubscriptionRoute({
         });
       }
       if (stripeQuantity === Number(existing.storage_blocks)) {
+        const pendingConsent = existing.pending_consent_id
+          ? await env.DB.prepare(
+              "SELECT created_at FROM media_storage_billing_consents WHERE id=? AND account_id=?"
+            ).bind(existing.pending_consent_id, account.id).first()
+          : null;
+        const pendingCreatedAt = Date.parse(pendingConsent?.created_at || "");
+        if (!Number.isFinite(pendingCreatedAt) || nowMs - pendingCreatedAt < 5 * 60 * 1000) {
+          return json({ error: "The previous storage increase is still being reconciled. Wait a few minutes and retry; do not submit another payment." }, 409);
+        }
         await env.DB.batch([
           env.DB.prepare(
             "UPDATE media_storage_subscriptions SET pending_storage_blocks=NULL,pending_allocated_bytes=NULL," +
