@@ -268,6 +268,27 @@ test("customer.subscription.updated reactivates a subscription and supersedes pe
 });
 
 
+test("subscription update cannot supersede archive work when cancellation wins the database race", async () => {
+  const DB = fakeDb({ row: { ...subscription, status: "active" }, changes: 0 });
+  const result = await processHostedStorageStripeEvent({
+    env: { DB },
+    nowIso: "2026-12-28T12:00:00.000Z",
+    event: {
+      id: "evt_subscription_update_cancel_race_123",
+      type: "customer.subscription.updated",
+      data: { object: {
+        id: subscriptionId,
+        object: "subscription",
+        status: "active",
+        cancel_at_period_end: false,
+        metadata: { hosted_storage_record_id: localId }
+      } }
+    }
+  });
+  assert.equal(result.processed, true);
+  assert.equal(DB.calls.some(x => x.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false);
+});
+
 test("customer.subscription.paused pauses hosted storage without starting archive work", async () => {
   const DB = fakeDb({ row: { ...subscription, status: "active" } });
   const result = await processHostedStorageStripeEvent({
