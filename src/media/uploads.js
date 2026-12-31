@@ -163,6 +163,14 @@ async function uploadMediaPart({ request, env, json }) {
   const account = await authenticatedAccount(request, env, nowIso);
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
+  const pathParts = new URL(request.url).pathname.split("/");
+  if (pathParts.length !== 7 || pathParts[1] !== "api" || pathParts[2] !== "media" ||
+      pathParts[3] !== "uploads" || pathParts[5] !== "parts" ||
+      !/^[0-9a-f-]{36}$/i.test(pathParts[4]) || !/^\d+$/.test(pathParts[6]) || !request.body) {
+    return json({ error: "Invalid upload part." }, 400);
+  }
+  const mediaItemId = pathParts[4], partNumber = Number(pathParts[6]);
+  if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000) return json({ error: "Invalid upload part number." }, 400);
   // Upload-part requests bypass the IP-only edge limiter so large legitimate
   // uploads can complete reliably. Enforce a second 400/minute limit keyed to
   // the authenticated account to prevent distributing part traffic across IPs.
@@ -177,14 +185,6 @@ async function uploadMediaPart({ request, env, json }) {
     return json({ error: "Too many upload parts were sent for this account. Please wait a minute and retry." }, 429,
       { "retry-after": "60" });
   }
-  const pathParts = new URL(request.url).pathname.split("/");
-  if (pathParts.length !== 7 || pathParts[1] !== "api" || pathParts[2] !== "media" ||
-      pathParts[3] !== "uploads" || pathParts[5] !== "parts" ||
-      !/^[0-9a-f-]{36}$/i.test(pathParts[4]) || !/^\d+$/.test(pathParts[6]) || !request.body) {
-    return json({ error: "Invalid upload part." }, 400);
-  }
-  const mediaItemId = pathParts[4], partNumber = Number(pathParts[6]);
-  if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10000) return json({ error: "Invalid upload part number." }, 400);
   const row = await env.DB.prepare(
     "SELECT i.id AS media_item_id,i.object_key,r.id AS reservation_id,r.account_id,r.reserved_bytes,r.expires_at,r.status AS reservation_status,r.cancel_requested_at,r.multipart_upload_id " +
     "FROM media_items i JOIN media_upload_reservations r ON r.media_item_id=i.id AND r.account_id=i.account_id " +
