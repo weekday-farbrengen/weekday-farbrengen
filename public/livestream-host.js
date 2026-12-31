@@ -162,7 +162,8 @@ async function loadDrafts(){
  const data=await response.json();
  const broadcasts=data.broadcasts||[];
  await Promise.all(broadcasts.filter(item=>
-  ["pending","failed"].includes(item.initialPaymentStatus)||item.finalPaymentStatus==="pending"
+  ["pending","failed"].includes(item.initialPaymentStatus)||item.finalPaymentStatus==="pending"||
+  (item.finalPaymentStatus==="failed"&&item.finalPaymentRequiresAction)
  ).map(async item=>{
   try{
    const statusResponse=await fetch("/api/livestream/broadcasts/"+encodeURIComponent(item.id)+"/payment-status",{
