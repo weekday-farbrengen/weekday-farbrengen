@@ -34,6 +34,9 @@ test("shared navigation exposes the complete public site map and omits token-spe
   assert.match(nav, /api\/admin\/auth\/session/);
   assert.match(nav, /if\(admin\?\.authenticated\)addLink\(section,"Administrator Portal","\/admin-access\.html"\)/);
   assert.match(nav, /if\(media\?\.authenticated\)addLink\(section,"Host a Livestream","\/livestream-host\.html"\)/);
+  assert.match(nav, /const normalizePath=value=>/);
+  assert.match(nav, /const normalized=normalizePath\(path\)/);
+  assert.doesNotMatch(nav, /if\(group\.title==="Take part"\)\{addLink\(section,"Host a Livestream"/);
   assert.doesNotMatch(nav, /\["Administrator Portal","\/admin-access\.html"\]/);
   for (const path of ["/manage-circle.html", "/livestream-studio.html", "/livestream-watch.html", "/reset-password.html"]) {
     assert.ok(!nav.includes('"' + path + '"'), "Token/owner-specific page must not be a global destination: " + path);
