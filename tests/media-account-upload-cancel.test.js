@@ -21,3 +21,9 @@ test("ambiguous cancellation keeps reserved storage protected and permits retry"
   assert.match(client, /Storage confirmed cleanup and released the reserved space/);
   assert.match(client, /if\(!uploadCancelPending\)uploadStatus\.textContent/);
 });
+
+
+test("file selection stays locked while an upload is active so its cancel target cannot change", () => {
+  assert.match(client, /uploadButton\.disabled=true;\s*mediaFileInput\.disabled=true;/);
+  assert.match(client, /mediaFileInput\.disabled=false;/);
+});
