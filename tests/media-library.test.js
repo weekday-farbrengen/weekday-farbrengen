@@ -316,7 +316,12 @@ function makeMediaManagementEnv({ accountSignedIn = true, archive = null, delete
               if (sql.includes("JOIN media_archive_jobs")) return archive;
               return null;
             },
-            all: async () => ({ results: [] }),
+            all: async () => {
+              if (sql.includes("FROM media_items WHERE id=? AND status='deleting'")) {
+                return { results: [{ id: mediaId, object_key: "accounts/" + account.id + "/items/" + mediaId }] };
+              }
+              return { results: [] };
+            },
             run: async () => {
               calls.updates.push({ sql, values });
               return { meta: { changes: 1 } };
@@ -354,9 +359,10 @@ test("recording rename is account-authenticated and updates only the owner's rea
   assert.equal(response.status, 200);
   assert.equal((await response.json()).displayName, "New title.mp4");
   assert.ok(mock.calls.updates.some(x => x.sql.includes("UPDATE media_items SET display_name=?")));
+  const deniedMock = makeMediaManagementEnv({ accountSignedIn: false });
   const denied = await managementRequest("/api/media/items/" + mediaId + "/name", {
     token: "f".repeat(64), body: { displayName: "Not yours.mp4" }
-  }, mock.env);
+  }, deniedMock.env);
   assert.equal(denied.status, 401);
 });
 
