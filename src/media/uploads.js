@@ -163,6 +163,20 @@ async function uploadMediaPart({ request, env, json }) {
   const account = await authenticatedAccount(request, env, nowIso);
   if (!account) return json({ error: "Sign in to your hosted media account first." }, 401);
   if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) return json({ error: "Hosted uploads are not enabled yet." }, 503);
+  // Upload-part requests bypass the IP-only edge limiter so large legitimate
+  // uploads can complete reliably. Enforce a second 400/minute limit keyed to
+  // the authenticated account to prevent distributing part traffic across IPs.
+  const accountRateKey = await hashOpaqueToken("media-upload-part-account|" + account.id);
+  const accountRateWindow = Math.floor(Date.parse(nowIso) / 60000);
+  const accountRate = await env.DB.prepare(
+    "INSERT INTO api_rate_limits(key,window_start,count) VALUES(?,?,1) " +
+    "ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start=excluded.window_start THEN count+1 ELSE 1 END," +
+    "window_start=excluded.window_start RETURNING count"
+  ).bind(accountRateKey, accountRateWindow).first();
+  if (Number(accountRate?.count || 0) > 400) {
+    return json({ error: "Too many upload parts were sent for this account. Please wait a minute and retry." }, 429,
+      { "retry-after": "60" });
+  }
   const pathParts = new URL(request.url).pathname.split("/");
   if (pathParts.length !== 7 || pathParts[1] !== "api" || pathParts[2] !== "media" ||
       pathParts[3] !== "uploads" || pathParts[5] !== "parts" ||
