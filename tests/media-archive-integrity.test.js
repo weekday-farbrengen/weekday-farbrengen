@@ -279,7 +279,7 @@ test("resubscription cleanup retains the multipart ID and retries when R2 abort 
   assert.equal(result, false);
   assert.equal(calls.some(call => call.sql.includes("SET archive_upload_id=NULL")), false,
     "the upload ID must remain available for the next scheduled retry");
-  assert.equal(calls.some(call => call.sql.includes("UPDATE media_archive_jobs SET status='superseded'")), false,
+  assert.equal(calls.some(call => call.sql.includes("completed_at=COALESCE")), false,
     "the job must not be marked complete while R2 abort is unconfirmed");
   assert.equal(calls.length, 1, "only the initial atomic cleanup claim may be written");
   assert.match(calls[0].sql, /SET status='superseded'/);
@@ -321,7 +321,7 @@ test("resubscription cleanup cannot claim an archive already in active-copy dele
 
   assert.equal(result, false);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].sql, /status IN \\('scheduled','copying','verifying','verified','blocked'\\)/);
+  assert.ok(calls[0].sql.includes("status IN ('scheduled','copying','verifying','verified','blocked')"));
   assert.equal(bucketTouched, false);
 });
 
