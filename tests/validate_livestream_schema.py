@@ -34,6 +34,16 @@ db.executescript((root / "migrations/0043_livestream_provider_financial_timestam
 db.executescript((root / "migrations/0044_admin_refund_review_records.sql").read_text())
 db.executescript((root / "migrations/0045_media_account_issues.sql").read_text())
 db.executescript((root / "migrations/0051_livestream_payment_reconciliation.sql").read_text())
+# The focused livestream schema fixture does not otherwise need the full hosted-storage
+# subscription schema; this parent table is sufficient to validate its event-order column.
+db.execute("CREATE TABLE media_storage_subscriptions (id TEXT PRIMARY KEY NOT NULL)")
+for name in (
+    "0053_livestream_paid_extensions.sql",
+    "0054_hosted_storage_subscription_event_order.sql",
+    "0055_livestream_paid_through_duration.sql",
+    "0056_livestream_extension_payment_ledger.sql",
+):
+    db.executescript((root / "migrations" / name).read_text())
 
 now = "2026-12-21T12:00:00.000Z"
 for account_id, email in (("acct-a", "a@example.com"), ("acct-b", "b@example.com")):
