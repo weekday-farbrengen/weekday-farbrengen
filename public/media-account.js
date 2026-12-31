@@ -4,6 +4,12 @@ const requestPanel=document.getElementById("media-request-panel");
 const sessionPanel=document.getElementById("media-session-panel");
 const emailLabel=document.getElementById("media-session-email");
 const requestButton=document.getElementById("media-request-button");
+const passwordForm=document.getElementById("media-password-form");
+const passwordButton=document.getElementById("media-password-button");
+const passwordStatus=document.getElementById("media-password-status");
+const passwordResetForm=document.getElementById("media-password-reset-form");
+const passwordResetButton=document.getElementById("media-password-reset-button");
+const passwordResetStatus=document.getElementById("media-password-reset-status");
 const logoutButton=document.getElementById("media-logout");
 document.getElementById("media-menu").addEventListener("click",()=>document.getElementById("media-nav").classList.toggle("open"));
 
@@ -48,6 +54,41 @@ async function completeSignIn(){
     showStatus(error.message,true);
   }
 }
+passwordForm?.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!passwordForm.reportValidity())return;
+  passwordButton.disabled=true;
+  passwordStatus.textContent="Signing in…";
+  try{
+    await api("/api/account/auth/password",{method:"POST",body:JSON.stringify({
+      identity:document.getElementById("media-identity").value,
+      password:document.getElementById("media-password").value
+    })});
+    const session=await api("/api/media/session",{method:"GET",headers:{}});
+    if(!session.authenticated){
+      await api("/api/account/auth/logout",{method:"POST",body:"{}"});
+      throw new Error("Your username and password are valid, but this account is not linked to hosted media yet. Use the one-time email link below once to link your hosted-media account. After that, username and password will work here.");
+    }
+    showSignedIn(session.account.email);
+    passwordStatus.textContent="You are signed in.";
+  }catch(error){
+    passwordStatus.textContent=error.message;
+    passwordStatus.classList.add("error");
+  }finally{passwordButton.disabled=false}
+});
+passwordResetForm?.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!passwordResetForm.reportValidity())return;
+  passwordResetButton.disabled=true;
+  passwordResetStatus.textContent="Requesting a password reset…";
+  try{
+    const result=await api("/api/account/auth/password-reset/request",{method:"POST",body:JSON.stringify({
+      email:document.getElementById("media-reset-email").value
+    })});
+    passwordResetStatus.textContent=result.message||"If password sign-in is enabled for this account, a reset link will be emailed.";
+  }catch(error){passwordResetStatus.textContent=error.message;passwordResetStatus.classList.add("error")}
+  finally{passwordResetButton.disabled=false}
+});
 form.addEventListener("submit",async event=>{
   event.preventDefault();
   if(!form.reportValidity())return;
