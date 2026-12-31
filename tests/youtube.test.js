@@ -457,8 +457,9 @@ test("hosted account owner must explicitly confirm and match the published YouTu
   assert.equal(mismatched.status, 409);
   assert.equal(calls.length, 0);
   const removed = await invoke({ confirmDelete: true, videoId: "video-123" });
-  assert.equal(removed.status, 200);
-  assert.equal((await removed.json()).status, "removed");
+  const removedBody = await removed.json();
+  assert.equal(removed.status, 200, JSON.stringify(removedBody));
+  assert.equal(removedBody.status, "removed");
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /videos\\?id=video-123/);
   assert.equal(calls[0].method, "DELETE");
