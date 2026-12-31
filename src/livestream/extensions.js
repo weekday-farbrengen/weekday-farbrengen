@@ -168,7 +168,7 @@ export async function processLivestreamExtensionStripeEvent({ env, event, nowIso
   const occurredAt = Number.isSafeInteger(event.created) && event.created > 0
     ? new Date(event.created * 1000).toISOString() : nowIso;
   const paymentStatus = event.type === "payment_intent.succeeded" && intent.status === "succeeded" ? "succeeded" :
-    event.type === "payment_intent.canceled" ? "failed" : "pending";
+    ["payment_intent.payment_failed","payment_intent.canceled"].includes(event.type) ? "failed" : "pending";
   await env.DB.prepare(
     "INSERT OR IGNORE INTO live_broadcast_payment_events" +
     "(id,broadcast_id,provider,provider_event_id,event_type,payment_reference,amount_cents,status,created_at,processed_at,provider_occurred_at) " +
