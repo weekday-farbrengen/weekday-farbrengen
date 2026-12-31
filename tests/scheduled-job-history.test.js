@@ -34,6 +34,9 @@ test("pending or processing child work cannot be reported as a successful schedu
   assert.equal(classifyScheduledOutcome("recording_imports", {
     outcomes: [{ status: "pending", reason: "provider is still processing" }]
   }).status, "failed");
+  assert.equal(classifyScheduledOutcome("livestream_settlements", {
+    status: "processing", reason: "provider is still processing"
+  }).status, "failed");
 });
 
 test("a nonzero count is recorded as succeeded", () => {
