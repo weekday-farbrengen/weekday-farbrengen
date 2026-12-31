@@ -158,7 +158,10 @@ test("completed superseded archive jobs are not selected for repeated cleanup", 
   assert.match(selection.sql, /status='superseded' AND completed_at IS NULL/);
   assert.ok(selection.sql.includes("status NOT IN ('superseded','blocked')"));
   assert.ok(selection.sql.includes("'blocked'"));
-  assert.match(selection.sql, /status='blocked' AND EXISTS/);
+  assert.match(selection.sql, /status='blocked' AND \(last_error_code IN/);
+  assert.match(selection.sql, /archive_copy_not_complete_by_day_90/);
+  assert.match(selection.sql, /archive_verification_not_complete_by_day_90/);
+  assert.match(selection.sql, /OR EXISTS \(SELECT 1 FROM media_storage_subscriptions newer/);
 });
 
 test("resubscription cleanup never points to an archive that no longer matches its verified ETag", async () => {
