@@ -149,3 +149,6 @@ This section supersedes earlier statements in this document that Production host
 ## Owner media-library controls
 
 The hosted media account library supports paginated browsing, renaming recordings, switching hosted visibility between public and private, and requesting deletion. Deletion first hides the recording with a tombstone, then removes its R2 source and any archived copies; transient storage failures remain queued for scheduled retry. Deletion is refused while a cancellation archive job is actively processing the recording. Making a recording private cancels unstarted YouTube publication requests, but cannot make an already-published YouTube copy private or delete it.
+
+
+Subscription lifecycle webhook updates also persist the Stripe event creation timestamp and reject older lifecycle events, separately from invoice/payment-event ordering. Stranded checkout records without a Stripe session are expired after a 24-hour recovery window; pending storage upgrades are reconciled against Stripe's actual item quantity before a stale local claim is cleared.
