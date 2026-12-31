@@ -29,8 +29,8 @@ db.execute(
     ("legacy_grant", "acct_b", 2147483648, "Legacy 2 GiB grant", "admin", now),
 )
 db.execute(
-    "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at,revoked_at) VALUES(?,?,?,?,?,?,?)",
-    ("legacy_revoked_grant", "acct_b", 2147483648, "Grant revoked after subscription creation", "admin", now, "2026-12-21T12:00:00.000Z"),
+    "INSERT INTO media_storage_grants(id,account_id,bytes,reason,granted_by,granted_at,revoked_at,revoked_by) VALUES(?,?,?,?,?,?,?,?)",
+    ("legacy_revoked_grant", "acct_b", 2147483648, "Grant revoked after subscription creation", "admin", now, "2027-01-01T12:00:00.000Z", "admin"),
 )
 db.execute(
     """INSERT INTO media_storage_requests
