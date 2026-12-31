@@ -65,6 +65,7 @@
   const discardRecoveryButton=document.getElementById('record-discard-recovery');
   let pendingRecovery=null;
   let recoveryCheckpointFailed=false;
+  let recoveryInspectionFailed=false;
   const supported=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
   const setStatus=message=>{status.textContent=message};
   const markInterrupted=message=>{
@@ -100,7 +101,7 @@
   };
   const setModeUi=()=>{facingWrap.hidden=mode.value!=='video'};
   const setControls=()=>{
-    startButton.disabled=!supported||!warning.checked||recording||starting||!!pendingRecovery||!!recoverySessionId;
+    startButton.disabled=!supported||!('indexedDB' in window)||recoveryInspectionFailed||!warning.checked||recording||starting||!!pendingRecovery||!!recoverySessionId;
     stopButton.disabled=!recording;
     mode.disabled=recording;
     facing.disabled=recording;
@@ -190,13 +191,20 @@
     });
     readRecoverableSession().then(session=>{
       if(session&&session.chunks.length){pendingRecovery=session;recoverPanel.hidden=false;setStatus(session.state==='completed'?'A saved recording recovery copy remains on this device. Recover it to download again, or discard it after verifying your saved file.':'An unfinished recording was found on this device. Recover the saved portion before continuing.');setControls()}
-    }).catch(error=>console.warn('Could not inspect local recovery data',error));
+    }).catch(error=>{
+      recoveryInspectionFailed=true;
+      console.warn('Could not inspect local recovery data',error);
+      setStatus('Could not check for an earlier saved recording on this device. Reload this page before starting a new recording so existing recovery data is not overlooked.');
+      setControls();
+    });
   }
   mode.addEventListener('change',setModeUi);
   startButton.addEventListener('click',async()=>{
     if(recoverySessionId){setStatus('Verify and save the previous recording, then clear its browser recovery copy before starting another recording.');return}
     if(!warning.checked){setStatus('Please acknowledge the technical warning before recording.');return}
     if(!supported){setStatus('This browser does not support local recording. Try a current browser on HTTPS.');return}
+    if(!('indexedDB' in window)){setStatus('This browser does not provide local recovery storage, which is required to protect recording progress. Try a current browser with site storage enabled.');return}
+    if(recoveryInspectionFailed){setStatus('Reload this page before starting a new recording so earlier recovery data can be checked.');return}
     result.hidden=true;
     if(clearRecoveryButton)clearRecoveryButton.hidden=false;
     if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}
