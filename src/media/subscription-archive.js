@@ -49,7 +49,7 @@ async function recordFailure(env, job, object, code, notifyAdmin) {
     ).bind(safeCode, object.id, job.id).run();
   }
   await env.DB.prepare(
-    "UPDATE media_archive_jobs SET status='blocked',last_error_code=?,updated_at=? WHERE id=?"
+    "UPDATE media_archive_jobs SET status='blocked',last_error_code=?,cleanup_claimed_until=NULL,updated_at=? WHERE id=?"
   ).bind(safeCode, new Date().toISOString(), job.id).run();
   console.error("Hosted-storage archive blocked", job.id, safeCode);
   if (notifyAdmin) {
@@ -411,7 +411,7 @@ async function verifyCopiedObjects(env, job, nowIso, notifyAdmin) {
   return true;
 }
 
-async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
+async function deleteActiveObjects(env, job, nowIso, notifyAdmin, existingLeaseUntil = null) {
   const state = await env.DB.prepare(
     "SELECT COUNT(*) AS total,SUM(CASE WHEN status='verified' OR status='deleted' THEN 1 ELSE 0 END) AS verified " +
     "FROM media_archive_objects WHERE job_id=?"
@@ -435,16 +435,18 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
     graceUntil: job.grace_until
   })) return false;
 
-  const deletionLeaseUntil = new Date(Date.parse(nowIso) + 20 * 60 * 1000).toISOString();
-  const claimed = currentJob.status === "verified"
-    ? await env.DB.prepare(
-        "UPDATE media_archive_jobs SET status='deleting_active',cleanup_claimed_until=?,updated_at=? " +
-        "WHERE id=? AND status='verified' AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
-      ).bind(deletionLeaseUntil, nowIso, job.id, nowIso).run()
-    : await env.DB.prepare(
-        "UPDATE media_archive_jobs SET cleanup_claimed_until=?,updated_at=? " +
-        "WHERE id=? AND status='deleting_active' AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
-      ).bind(deletionLeaseUntil, nowIso, job.id, nowIso).run();
+  const deletionLeaseUntil = existingLeaseUntil || new Date(Date.parse(nowIso) + 20 * 60 * 1000).toISOString();
+  const claimed = existingLeaseUntil
+    ? { meta: { changes: 1 } }
+    : currentJob.status === "verified"
+      ? await env.DB.prepare(
+          "UPDATE media_archive_jobs SET status='deleting_active',cleanup_claimed_until=?,updated_at=? " +
+          "WHERE id=? AND status='verified' AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+        ).bind(deletionLeaseUntil, nowIso, job.id, nowIso).run()
+      : await env.DB.prepare(
+          "UPDATE media_archive_jobs SET cleanup_claimed_until=?,updated_at=? " +
+          "WHERE id=? AND status='deleting_active' AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+        ).bind(deletionLeaseUntil, nowIso, job.id, nowIso).run();
   if (Number(claimed.meta?.changes || 0) !== 1) return false;
   const { results: rows = [] } = await env.DB.prepare(
     "SELECT * FROM media_archive_objects WHERE job_id=? AND status='verified' ORDER BY id LIMIT ?"
@@ -506,6 +508,15 @@ async function deleteActiveObjects(env, job, nowIso, notifyAdmin) {
       "WHERE id=? AND status='deleting_active'"
     ).bind(nowIso, nowIso, job.id).run();
     return Number(completed.meta?.changes || 0) === 1;
+  }
+  // This invocation finished its bounded batch normally. Release the lease so
+  // the next minute's scheduled run can continue; a crashed Worker still
+  // leaves the lease to expire naturally.
+  if (!existingLeaseUntil) {
+    await env.DB.prepare(
+      "UPDATE media_archive_jobs SET cleanup_claimed_until=NULL,updated_at=? " +
+      "WHERE id=? AND status='deleting_active' AND cleanup_claimed_until=?"
+    ).bind(nowIso, job.id, deletionLeaseUntil).run();
   }
   return false;
 }
@@ -571,6 +582,10 @@ export async function cleanSupersededArchive(env, job, nowIso, notifyAdmin) {
             // scheduled run can retry. Never orphan an unconfirmed multipart abort.
             console.warn("Superseded hosted-storage archive multipart abort is still pending",
               job.id, row.id, String(error?.message || "abort failed").slice(0, 120));
+            await env.DB.prepare(
+              "UPDATE media_archive_jobs SET cleanup_claimed_until=NULL,updated_at=? " +
+              "WHERE id=? AND status='superseded' AND cleanup_claimed_until=?"
+            ).bind(nowIso, job.id, claimUntil).run();
             return false;
           }
         }
@@ -662,6 +677,16 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
     if (replacement && ["checkout_pending","incomplete","cancel_pending"].includes(replacement.status)) {
       continue;
     }
+    // Serialize normal archive copy/verification work against overlapping
+    // cron invocations and resubscription cleanup. The same expiring lease is
+    // used by cleanup and active-copy deletion.
+    const processingLeaseUntil = new Date(nowMs + 20 * 60 * 1000).toISOString();
+    const processingClaim = await env.DB.prepare(
+      "UPDATE media_archive_jobs SET cleanup_claimed_until=?,updated_at=? WHERE id=? AND status=? " +
+      "AND (cleanup_claimed_until IS NULL OR cleanup_claimed_until<=?)"
+    ).bind(processingLeaseUntil, nowIso, job.id, job.status, nowIso).run();
+    if (Number(processingClaim?.meta?.changes || 0) !== 1) continue;
+    try {
     const phase = hostedStorageArchivePhase({ graceStartedAt: job.grace_started_at, now: nowMs });
     if (!job.cancellation_notice_at && !await sendLifecycleNotice(env, job, 0, sendEmail, notifyAdmin, nowIso)) continue;
     if (phase === "grace") continue;
@@ -694,8 +719,16 @@ export async function processHostedStorageArchiveJobs(env, { notifyAdmin, sendEm
         !await sendLifecycleNotice(env, job, 89, sendEmail, notifyAdmin, nowIso)) continue;
     if ((job.status === "verified" || job.status === "deleting_active") && phase === "day_90") {
       if (!await sendLifecycleNotice(env, job, 90, sendEmail, notifyAdmin, nowIso)) continue;
-      await deleteActiveObjects(env, job, nowIso, notifyAdmin);
+      await deleteActiveObjects(env, job, nowIso, notifyAdmin, processingLeaseUntil);
       processed++;
+    }
+    } finally {
+      // Release after a normally completed invocation; if the Worker is
+      // terminated before finally runs, the lease expires and recovery resumes.
+      await env.DB.prepare(
+        "UPDATE media_archive_jobs SET cleanup_claimed_until=NULL,updated_at=? " +
+        "WHERE id=? AND cleanup_claimed_until=?"
+      ).bind(nowIso, job.id, processingLeaseUntil).run();
     }
   }
   return processed;
