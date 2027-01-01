@@ -79,6 +79,10 @@ test("public login and account dashboard are present and admin portal uses persi
   assert.match(login, /\/api\/account\/auth\/request/);
   assert.match(account, /\/api\/account\/dashboard/);
   assert.match(account, /manage-circle\.html\?id=/);
+  const manage = await read("public/manage-circle.js");
+  assert.match(manage, /if\(!id\)\{status\.textContent=/);
+  assert.match(manage, /path\.startsWith\(\x27\/api\/host\/circles\/\x27\)&&token/);
+  assert.match(manage, /\/api\/host\/circles\/\x27\+encodeURIComponent\(id\)/);
   assert.match(admin, /\/api\/admin\/auth\/bootstrap/);
   assert.match(admin, /\/api\/admin\/auth\/session/);
   assert.match(admin, /\/api\/admin\/auth\/logout/);
