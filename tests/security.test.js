@@ -627,3 +627,18 @@ test('public circle directory returns only public location fields and never priv
   for(const key of ['address','host_email','host_token_hash','host_name'])assert.equal(Object.hasOwn(listed,key),false);
   assert.equal(listed.neighborhood,'Brooklyn, NY');
 });
+
+test('temporary livestream provider test endpoint requires administrator authorization',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/admin/livestream-provider-test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'start'})}),envWithRateCount());
+  assert.equal(response.status,401);
+  assert.deepEqual(await response.json(),{error:'Admin authorization required.'});
+});
+
+test('temporary livestream provider test endpoint rejects non-owner administrator sessions',async()=>{
+  const token='a'.repeat(64);
+  const db={prepare(){return {bind(){return this},async first(){return {id:'admin-editor',role:'editor'}},async run(){return {meta:{changes:1}}}}}};
+  const env={DB:db,ASSETS:{async fetch(){return new Response('not found',{status:404})}}};
+  const response=await worker.fetch(new Request('https://example.test/api/admin/livestream-provider-test',{method:'POST',headers:{'content-type':'application/json',cookie:'__Host-wf_admin_session='+token},body:JSON.stringify({action:'start'})}),env);
+  assert.equal(response.status,401);
+  assert.deepEqual(await response.json(),{error:'Admin authorization required.'});
+});

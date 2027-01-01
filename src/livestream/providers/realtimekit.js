@@ -54,11 +54,12 @@ export async function createRealtimeKitMeeting({
   rtmpUrl,
   recordingChoice,
   maxDurationMs,
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  allowUnconfirmedExternalRtmpForOwnerTest = false
 }) {
   realtimeKitConfig(env);
   validateBroadcastDuration(maxDurationMs);
-  if (env.REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED !== "true") {
+  if (env.REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED !== "true" && allowUnconfirmedExternalRtmpForOwnerTest !== true) {
     throw new Error("External RTMP output behavior has not been verified for this RealtimeKit app.");
   }
   if (typeof broadcastId !== "string" || !/^[0-9a-f-]{36}$/i.test(broadcastId)) {

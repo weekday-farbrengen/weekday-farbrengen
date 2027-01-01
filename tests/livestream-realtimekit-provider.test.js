@@ -228,3 +228,26 @@ test("RealtimeKit host token refresh refuses expired and invalid participant det
     /expiry is invalid/
   );
 });
+
+test("owner-only provider smoke test may exercise external RTMP without changing the production confirmation flag", async () => {
+  const unverified = { ...env, REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED: undefined };
+  await assert.rejects(
+    createRealtimeKitMeeting({
+      env: unverified, broadcastId, rtmpUrl, recordingChoice: "none", maxDurationMs: 1800000,
+      fetchImpl: async () => { throw new Error("fetch must not run"); }
+    }),
+    /External RTMP output behavior has not been verified/
+  );
+  let captured;
+  const result = await createRealtimeKitMeeting({
+    env: unverified, broadcastId, rtmpUrl, recordingChoice: "none", maxDurationMs: 1800000,
+    allowUnconfirmedExternalRtmpForOwnerTest: true,
+    fetchImpl: async (url, options) => {
+      captured = { url, options };
+      return rtkResponse({ id: meetingId });
+    }
+  });
+  assert.equal(result.meetingId, meetingId);
+  assert.equal(JSON.parse(captured.options.body).recording_config.live_streaming_config.rtmp_url, rtmpUrl);
+  assert.equal(unverified.REALTIMEKIT_EXTERNAL_RTMP_CONFIRMED, undefined);
+});

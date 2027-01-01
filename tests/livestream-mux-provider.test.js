@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createMuxLiveStream,
+  getMuxLiveStream,
   disableMuxLiveStream,
   deleteMuxLiveStream,
   deleteMuxAsset,
@@ -127,4 +128,16 @@ test("Mux master access can be refreshed when an archive import is delayed", asy
   assert.equal(captured.options.method, "PUT");
   assert.deepEqual(JSON.parse(captured.options.body), { master_access: "temporary" });
   assert.equal(result.master_access, "temporary");
+});
+
+test("Mux cleanup lookup treats an already-deleted live input as absent when explicitly requested", async () => {
+  const result = await getMuxLiveStream({
+    env, liveStreamId: "mux-live-123456", allowNotFound: true,
+    fetchImpl: async (url, options) => {
+      assert.ok(String(url).endsWith("/live-streams/mux-live-123456"));
+      assert.equal(options.method, "GET");
+      return new Response("not found", { status: 404 });
+    }
+  });
+  assert.equal(result, null);
 });
