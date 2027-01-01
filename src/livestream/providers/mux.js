@@ -126,7 +126,7 @@ export async function deleteMuxAsset({ env, assetId, fetchImpl = fetch }) {
   });
 }
 
-export async function getMuxLiveStream({ env, liveStreamId, fetchImpl = fetch }) {
+export async function getMuxLiveStream({ env, liveStreamId, fetchImpl = fetch, allowNotFound = false }) {
   if (typeof liveStreamId !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(liveStreamId)) {
     throw new Error("Mux live stream ID is invalid.");
   }
@@ -134,7 +134,8 @@ export async function getMuxLiveStream({ env, liveStreamId, fetchImpl = fetch })
     env,
     path: "/live-streams/" + encodeURIComponent(liveStreamId),
     method: "GET",
-    fetchImpl
+    fetchImpl,
+    allowNotFound
   });
   return result?.data ?? null;
 }
