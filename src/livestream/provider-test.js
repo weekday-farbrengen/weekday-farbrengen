@@ -1,5 +1,5 @@
 import {
-  createMuxLiveStream, getMuxLiveStream, disableMuxLiveStream, deleteMuxLiveStream
+  createMuxLiveStream, getMuxLiveStream, disableMuxLiveStream, deleteMuxLiveStream, deleteMuxAsset
 } from "./providers/mux.js";
 import {
   createRealtimeKitMeeting, addRealtimeKitHostParticipant, endRealtimeKitMeeting
@@ -32,16 +32,32 @@ function validIds(data) {
 }
 
 async function cleanup({ env, meetingId, liveStreamId, fetchImpl }) {
-  const outcomes = await Promise.allSettled([
+  const stopped = await Promise.allSettled([
     meetingId ? endRealtimeKitMeeting({ env, meetingId, fetchImpl }) : Promise.resolve(),
     liveStreamId ? disableMuxLiveStream({ env, liveStreamId, fetchImpl }) : Promise.resolve()
   ]);
+  let stream = null, lookupOk = true;
   if (liveStreamId) {
-    outcomes.push(await Promise.allSettled([
-      deleteMuxLiveStream({ env, liveStreamId, fetchImpl })
-    ]).then(x => x[0]));
+    try {
+      stream = await getMuxLiveStream({ env, liveStreamId, fetchImpl });
+    } catch {
+      lookupOk = false;
+    }
   }
-  return outcomes.every(x => x.status === "fulfilled");
+  const assetIds = [...new Set([
+    stream?.active_asset_id,
+    ...(Array.isArray(stream?.recent_asset_ids) ? stream.recent_asset_ids : [])
+  ].filter(id => typeof id === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(id)))];
+  const assetResults = await Promise.allSettled(assetIds.map(assetId =>
+    deleteMuxAsset({ env, assetId, fetchImpl })
+  ));
+  const inputResult = liveStreamId
+    ? await Promise.allSettled([deleteMuxLiveStream({ env, liveStreamId, fetchImpl })]).then(x => x[0])
+    : { status: "fulfilled" };
+  return lookupOk &&
+    stopped.every(x => x.status === "fulfilled") &&
+    assetResults.every(x => x.status === "fulfilled") &&
+    inputResult.status === "fulfilled";
 }
 
 /**
@@ -68,7 +84,7 @@ export async function handleLivestreamProviderTestRoute({
       const broadcastId = crypto.randomUUID();
       mux = await createMuxLiveStream({
         env, broadcastId, visibility: "private", maxDurationMs: TEST_DURATION_MS,
-        fetchImpl, createAsset: false
+        fetchImpl
       });
       meeting = await createRealtimeKitMeeting({
         env, broadcastId, rtmpUrl: mux.rtmpUrl, recordingChoice: "none",
