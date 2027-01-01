@@ -39,7 +39,7 @@ async function cleanup({ env, meetingId, liveStreamId, fetchImpl }) {
   let stream = null, lookupOk = true;
   if (liveStreamId) {
     try {
-      stream = await getMuxLiveStream({ env, liveStreamId, fetchImpl });
+      stream = await getMuxLiveStream({ env, liveStreamId, fetchImpl, allowNotFound: true });
     } catch {
       lookupOk = false;
     }
@@ -51,13 +51,13 @@ async function cleanup({ env, meetingId, liveStreamId, fetchImpl }) {
   const assetResults = await Promise.allSettled(assetIds.map(assetId =>
     deleteMuxAsset({ env, assetId, fetchImpl })
   ));
-  const inputResult = liveStreamId
-    ? await Promise.allSettled([deleteMuxLiveStream({ env, liveStreamId, fetchImpl })]).then(x => x[0])
-    : { status: "fulfilled" };
-  return lookupOk &&
+  const earlierCleanupOk = lookupOk &&
     stopped.every(x => x.status === "fulfilled") &&
-    assetResults.every(x => x.status === "fulfilled") &&
-    inputResult.status === "fulfilled";
+    assetResults.every(x => x.status === "fulfilled");
+  const inputResult = liveStreamId && earlierCleanupOk
+    ? await Promise.allSettled([deleteMuxLiveStream({ env, liveStreamId, fetchImpl })]).then(x => x[0])
+    : { status: earlierCleanupOk ? "fulfilled" : "rejected" };
+  return earlierCleanupOk && inputResult.status === "fulfilled";
 }
 
 /**
