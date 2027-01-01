@@ -86,3 +86,60 @@ test("hosted media access is managed from the unified Account security page", as
   assert.match(mediaScript, /account\.html\?section=credentials&return=media/);
   assert.match(mediaScript, /\/api\/account\/auth\/logout/);
 });
+
+test("media session checks do not clear a valid email-free user account session", async () => {
+  const { handleMediaAuthRoute } = await import("../src/media/auth.js");
+  const token = "c".repeat(64);
+  const tokenHash = await hashOpaqueToken(token);
+  const queries = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        args: [],
+        bind(...args) { this.args = args; return this; },
+        async first() {
+          queries.push(sql);
+          if (sql.includes("FROM media_sessions")) return null;
+          if (sql.includes("FROM user_sessions")) return { id: "password-only-user" };
+          return null;
+        }
+      };
+    }
+  };
+  const request = new Request("https://example.test/api/media/session", {
+    headers: { cookie: SESSION_COOKIE_NAME + "=" + token }
+  });
+  const response = await handleMediaAuthRoute({
+    request, env: { DB },
+    json: (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers }),
+    sendEmail: async () => false
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { authenticated: false });
+  assert.equal(response.headers.get("set-cookie"), null, "a media check must not clear the shared user session cookie");
+  assert.ok(queries.some(sql => sql.includes("FROM user_sessions")), "the handler must check whether a valid user session owns the cookie");
+});
+
+test("media session checks clear the shared cookie only when neither media nor user session is valid", async () => {
+  const { handleMediaAuthRoute } = await import("../src/media/auth.js");
+  const token = "d".repeat(64);
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() { return null; }
+      };
+    }
+  };
+  const request = new Request("https://example.test/api/media/session", {
+    headers: { cookie: SESSION_COOKIE_NAME + "=" + token }
+  });
+  const response = await handleMediaAuthRoute({
+    request, env: { DB },
+    json: (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers }),
+    sendEmail: async () => false
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { authenticated: false });
+  assert.match(response.headers.get("set-cookie") || "", /Max-Age=0/);
+});
