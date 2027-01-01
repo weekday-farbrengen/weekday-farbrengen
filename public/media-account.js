@@ -28,9 +28,10 @@ function showSignedIn(email){
   requestPanel.hidden=true;
   sessionPanel.hidden=false;
   emailLabel.textContent="Signed in as "+email+".";
-  loadLibrary();
-  loadBilling();
-  loadAccountIssues();
+  const page=document.body.dataset.mediaPage||"recordings";
+  if(page==="recordings")loadLibrary();
+  if(page==="billing")loadBilling();
+  if(page==="issues")loadAccountIssues();
 }
 async function checkSession(){
   try{
