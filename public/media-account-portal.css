@@ -25,3 +25,11 @@
 .media-account-page .media-account-sidebar .account-nav a[aria-current="page"]{background:#173b36;color:#fff}
 .media-account-page .media-account-mobile-nav{display:none}
 @media(max-width:780px){.media-account-page .media-account-mobile-nav{display:block}.media-account-page .media-account-sidebar{display:none}}
+
+/* Focused Media Library destinations inside the shared Account shell. */
+.media-account-content #media-session-panel{display:grid;gap:18px;min-width:0}
+.media-account-content #media-session-panel>[hidden],.media-account-content>[hidden]{display:none!important}
+.media-account-content #media-library-panel,.media-account-content #media-billing-panel,.media-account-content #media-issue-panel{padding:22px;background:#fff;border:1px solid #dfe6e2;border-radius:12px;box-shadow:0 4px 18px #173b3608}
+.media-account-content #media-library-panel h3,.media-account-content #media-billing-panel h3,.media-account-content #media-issue-panel h3{margin-top:0;color:#173b36;font:500 1.45rem Georgia,serif}
+.media-account-content #media-request-panel{padding:22px;background:#fff;border:1px solid #dfe6e2;border-radius:12px}
+.media-account-content .record-privacy{padding:16px 18px;border-radius:10px;background:#f3f6f2;border:1px solid #e0e8e1}
