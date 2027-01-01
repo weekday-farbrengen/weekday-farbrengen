@@ -20,3 +20,8 @@
 .media-category-list details>.btn,.media-category-list details>.text-link{display:inline-block;margin:0 0 12px 14px}
 .media-category-list .text-link{color:#31564a;font-weight:650}
 @media(max-width:780px){.media-category-hub{padding:15px}}
+
+/* Hosted-media task pages share the single Account navigation. */
+.media-account-page .media-account-sidebar .account-nav a[aria-current="page"]{background:#173b36;color:#fff}
+.media-account-page .media-account-mobile-nav{display:none}
+@media(max-width:780px){.media-account-page .media-account-mobile-nav{display:block}.media-account-page .media-account-sidebar{display:none}}

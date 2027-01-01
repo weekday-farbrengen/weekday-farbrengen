@@ -4,59 +4,49 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#173b36">
-<meta name="description" content="Set up or access a Weekday Farbrengen hosted media account.">
-<title>Hosted Media Account · Weekday Farbrengen</title>
+<meta name="description" content="Access and manage your Weekday Farbrengen media library.">
+<title>Media library · Weekday Farbrengen</title>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/recording.css">
 <link rel="stylesheet" href="/account-portal.css">
 <link rel="stylesheet" href="/media-account-portal.css">
 </head>
 <body class="account-page media-account-page">
-<header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><button id="media-menu" class="menu" aria-label="Open navigation">Menu</button><nav id="media-nav"><a href="/">Home</a><a href="/livestream.html">Livestreams</a><a href="/livestream-host.html">Host a livestream</a><a href="/record.html">Device-only recording</a><a href="/contact.html">Contact</a></nav></header>
+<header class="site-header account-header"><a class="brand" href="/">Weekday Farbrengen</a><a class="account-home-link" href="/">Back to site</a></header>
 <main class="account-shell">
 <div class="account-layout media-account-layout">
 <details class="account-mobile-nav media-account-mobile-nav">
-<summary><span>Hosted media menu</span><span aria-hidden="true">☰</span></summary>
-<nav aria-label="Hosted media sections" class="account-nav account-nav-mobile">
-<a class="active" href="/media-account.html?section=overview" data-media-page="overview" aria-current="page">Overview</a>
-<a href="/media-account.html?section=access" data-media-page="access" data-media-guest-only>Sign in & access</a>
-<a href="/media-account.html?section=recordings" data-media-page="recordings" data-media-auth-only>Your recordings</a>
-<a href="/media-account.html?section=billing" data-media-page="billing" data-media-auth-only>Storage & billing</a>
-<a href="/media-account.html?section=issues" data-media-page="issues" data-media-auth-only>Report an issue</a>
-<a href="/account.html">Manage My Account</a>
-</nav>
-</details>
-
+<summary><span>Account menu</span><span aria-hidden="true">☰</span></summary>
+<nav aria-label="Account sections" class="account-nav account-nav-mobile">
+<a href="/account.html?section=overview">Overview</a><a href="/account.html?section=credentials">Sign-in &amp; security</a><a href="/account.html?section=circles">My circles</a>
+<a href="/media-account.html?section=recordings" data-media-page="recordings">Media library</a><a href="/account.html?section=livestreams">Livestream activity</a>
+<a href="/media-account.html?section=billing" data-media-page="billing">Storage &amp; billing</a><a href="/media-account.html?section=issues" data-media-page="issues">Help &amp; support</a>
+</nav></details>
 <aside class="account-sidebar media-account-sidebar">
-<div class="account-sidebar-brand"><span class="account-sidebar-mark">WF</span><div><strong>Hosted media</strong><small>Your media dashboard</small></div></div>
-<nav aria-label="Hosted media sections" class="account-nav">
-<p class="account-nav-label">MEDIA ACCOUNT</p>
-<a class="active" href="/media-account.html?section=overview" data-media-page="overview" aria-current="page">Overview</a>
-<a href="/media-account.html?section=access" data-media-page="access" data-media-guest-only>Sign in & access</a>
-<a href="/media-account.html?section=recordings" data-media-page="recordings" data-media-auth-only>Your recordings</a>
-<a href="/media-account.html?section=billing" data-media-page="billing" data-media-auth-only>Storage & billing</a>
-<a href="/media-account.html?section=issues" data-media-page="issues" data-media-auth-only>Report an issue</a>
-</nav>
-<div class="account-sidebar-footer"><a href="/account.html">Manage My Account <span aria-hidden="true">↗</span></a><a href="/">Back to Weekday Farbrengen</a></div>
-</aside>
+<div class="account-sidebar-brand"><span class="account-sidebar-mark">WF</span><div><strong>My account</strong><small>Personal dashboard</small></div></div>
+<nav aria-label="Account sections" class="account-nav">
+<p class="account-nav-label">ACCOUNT</p><a href="/account.html?section=overview">Overview</a><a href="/account.html?section=credentials">Sign-in &amp; security</a><a href="/account.html?section=circles">My circles</a>
+<p class="account-nav-label">MEDIA &amp; LIVESTREAM</p><a href="/media-account.html?section=recordings" data-media-page="recordings">Media library</a><a href="/account.html?section=livestreams">Livestream activity</a><a href="/media-account.html?section=billing" data-media-page="billing">Storage &amp; billing</a>
+<p class="account-nav-label">HELP</p><a href="/media-account.html?section=issues" data-media-page="issues">Help &amp; support</a>
+</nav><div class="account-sidebar-footer"><a href="/">Back to Weekday Farbrengen</a></div></aside>
 <div class="account-content media-account-content">
 <section id="media-account-overview" class="record-hero">
-<p class="eyebrow">HOSTED MEDIA · ACCOUNT ACCESS</p>
-<h1>Your media account</h1>
-<p class="lead">Access your hosted recordings with your username and password, or use a one-time email sign-in link.</p>
+<p class="eyebrow">MEDIA LIBRARY</p>
+<h1>Your media library</h1>
+<p class="lead">Access, upload, and manage recordings saved to your media library.</p>
 </section>
 <section class="record-panel">
 <div class="record-privacy">
 <strong>Important privacy information</strong>
-<p>Hosted media is an optional service separate from browser-only recording. Recordings stored in a hosted account are not end-to-end private: authorized Weekday Farbrengen site operators may be able to access hosted recordings for service, support, security, and legal purposes.</p>
+<p>Hosted storage is an optional service separate from browser-only recording. Recordings stored in a hosted account are not end-to-end private: authorized Weekday Farbrengen site operators may be able to access hosted recordings for service, support, security, and legal purposes.</p>
 <p id="media-feature-notice"><strong>Hosted uploads are optional.</strong> Files uploaded here are stored in your private account and may be accessible to authorized site operators as explained above. Device-only recording remains available separately.</p>
 </div>
-<section id="media-category-hub" class="media-category-hub" aria-label="Hosted media categories">
+<section id="media-category-hub" class="media-category-hub" aria-label="Media categories">
 <h2>What would you like to do?</h2>
 <p class="muted">Choose a category to see its options. Each section opens on its own focused page.</p>
 <div class="media-category-list">
 <details><summary><span>Account access</span><small>Sign in, create access, or manage credentials</small></summary><a class="btn outline" href="/media-account.html?section=access">Open account access</a><a class="text-link" href="/account.html?section=credentials">Manage username and password</a></details>
-<details><summary><span>Your recordings</span><small>Upload, play, download, and manage recordings</small></summary><a class="btn outline" href="/media-account.html?section=recordings">Open your recordings</a></details>
+<details><summary><span>Media library</span><small>Upload, play, download, and manage recordings</small></summary><a class="btn outline" href="/media-account.html?section=recordings">Open your recordings</a></details>
 <details><summary><span>Storage &amp; billing</span><small>Review storage, requests, and subscription details</small></summary><a class="btn outline" href="/media-account.html?section=billing">Open storage &amp; billing</a></details>
 <details><summary><span>Support</span><small>Report a problem and track your requests</small></summary><a class="btn outline" href="/media-account.html?section=issues">Open support</a></details>
 <details><summary><span>Livestreams</span><small>Prepare or manage a broadcast</small></summary><a class="btn outline" href="/livestream-host.html">Open livestream setup</a></details>
@@ -93,7 +83,7 @@
 <h2>You are signed in</h2>
 <p id="media-session-email"></p>
 <p><a class="btn outline" href="/account.html">Manage My Account and sign-in credentials</a></p>
-<p id="media-account-intro">Your hosted media account is ready.</p>
+<p id="media-account-intro">Your media library account is ready.</p>
 <div class="record-result">
   <h3>Host a livestream</h3>
   <p>Prepare a public or private broadcast using your existing account. Payment and live-provider connections are still being completed, so this page currently supports setup review and drafts only.</p>
@@ -124,7 +114,7 @@
   <div id="media-library-list" aria-live="polite"></div>
 </div>
 <section id="media-issue-panel" class="record-result">
-  <h3>Report an issue</h3>
+  <h3>Help & support</h3>
   <p>Send a request directly to the Weekday Farbrengen administrators. Choose the closest category and explain what happened. You can check the status of your requests here.</p>
   <form id="media-issue-form">
     <label for="media-issue-category">What is the issue about?</label>
@@ -183,7 +173,7 @@
 </div>
 </div>
 </main>
-<footer><p>Weekday Farbrengen · Hosted media account access</p><a href="/">Back to main site</a><a href="/record.html">Device-only recording</a></footer>
+<footer><p>Weekday Farbrengen · Media library</p><a href="/">Back to main site</a><a href="/record.html">Record on this device</a></footer>
 <script src="/media-account.js" defer></script>
 <script src="/media-account-pages.js" defer></script>
 <script src="/media-account-portal.js" defer></script>

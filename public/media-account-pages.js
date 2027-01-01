@@ -1,18 +1,18 @@
 (()=>{
   const params=new URLSearchParams(location.search);
-  const requested=params.get("section")||"overview";
-  const page=["overview","access","recordings","billing","issues"].includes(requested)?requested:"overview";
+  const requested=params.get("section")||"recordings";
+  const page=["overview","access","recordings","billing","issues"].includes(requested)?(requested==="overview"?"recordings":requested):"recordings";
   const config={
-    overview:["Your media account","Your hosted media account, recordings, and livestream setup at a glance."],
+    overview:["Media library","Access and manage recordings stored in your media library."],
     access:["Sign in & access","Manage access to your hosted media account."],
-    recordings:["Your recordings","Upload, play, download, rename, and manage the privacy of your hosted recordings."],
+    recordings:["Media library","Upload, play, download, rename, and manage the privacy of recordings stored in your media library."],
     billing:["Storage & billing","Review storage usage, capacity requests, and hosted-storage billing."],
-    issues:["Report an issue","Send a request to the Weekday Farbrengen administrators and track its status."]
+    issues:["Help & support","Get help with your account, media library, storage, or livestreams and track your requests."]
   };
   const hero=document.querySelector(".media-account-content > .record-hero");
   if(hero){hero.querySelector("h1").textContent=config[page][0];hero.querySelector(".lead").textContent=config[page][1]}
   const hub=document.getElementById("media-category-hub");
-  if(hub)hub.hidden=page!=="overview";
+  if(hub)hub.hidden=true;
   const request=document.getElementById("media-request-panel");
   const library=document.getElementById("media-library-panel");
   const billing=document.getElementById("media-billing-panel");
@@ -30,5 +30,7 @@
   if(livestream)livestream.hidden=true;
   if(support)support.hidden=page!=="access";
   document.body.dataset.mediaPage=page;
+  document.querySelectorAll("[data-media-page]").forEach(link=>{const active=link.dataset.mediaPage===page||(page==="access"&&link.dataset.mediaPage==="recordings");link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current")});
+  const heading=document.querySelector(".account-heading h1");if(heading)heading.textContent=config[page][0];
   fetch("/api/media/session",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(session=>{if(!session?.authenticated&&page!=="access")location.replace("/media-account.html?section=access")}).catch(()=>{if(page!=="access")location.replace("/media-account.html?section=access")});
 })();
