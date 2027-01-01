@@ -53,9 +53,19 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
       if (user) {
         let linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
         if (!linked) {
-          const mediaId = crypto.randomUUID();
-          await env.DB.prepare("INSERT OR IGNORE INTO media_accounts(id,email_normalized,user_account_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)").bind(mediaId, user.email_normalized, user.id, nowIso, nowIso).run();
-          linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
+          const existing = await env.DB.prepare("SELECT id,status,user_account_id FROM media_accounts WHERE email_normalized=?").bind(user.email_normalized).first();
+          if (existing?.status === "active" && !existing.user_account_id) {
+            await env.DB.prepare("UPDATE media_accounts SET user_account_id=?,updated_at=? WHERE id=? AND user_account_id IS NULL").bind(user.id, nowIso, existing.id).run();
+            linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
+          } else if (existing && existing.status !== "active") {
+            return json({ error: "The existing hosted-media account is not active. Please contact support." }, 403);
+          } else if (existing?.user_account_id && existing.user_account_id !== user.id) {
+            return json({ error: "This hosted-media account is already linked to another site account." }, 409);
+          } else if (!existing) {
+            const mediaId = crypto.randomUUID();
+            await env.DB.prepare("INSERT OR IGNORE INTO media_accounts(id,email_normalized,user_account_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)").bind(mediaId, user.email_normalized, user.id, nowIso, nowIso).run();
+            linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
+          }
         }
         if (!linked) return json({ error: "Hosted-media access could not be activated. Please try again." }, 503);
         await env.DB.prepare("INSERT OR IGNORE INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)").bind(cookieHash, linked.id, nowIso, user.expires_at, nowIso).run();
