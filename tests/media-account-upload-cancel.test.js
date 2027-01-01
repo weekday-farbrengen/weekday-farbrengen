@@ -36,3 +36,16 @@ test("hosted upload progress reports transferred bytes continuously instead of o
   assert.match(client, /media-upload-progress/);
   assert.match(client, /formatBytes\(sent\).*formatBytes\(safeTotal\)/);
 });
+
+
+test("successful hosted upload parts are not retried and do not parse a nonexistent Fetch response", () => {
+  assert.match(client, /partUploaded=true;\s*break;/);
+  assert.match(client, /if\(!partUploaded\)throw lastError/);
+  const uploadFlow=client.slice(client.indexOf("let partUploaded"),client.indexOf('uploadStatus.textContent="Verifying and assembling'));
+  assert.doesNotMatch(uploadFlow, /await response\.json\(\)/);
+});
+
+test("resumed completed parts advance the overall byte progress before the next part", () => {
+  assert.match(client, /setUploadProgress\(end,file\.size,partNumber,intent\.partCount\);\s*uploadStatus\.textContent="Resuming upload… "/);
+  assert.match(client, /uploadProgress\.value=0/);
+});
