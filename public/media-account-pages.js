@@ -18,6 +18,9 @@
   const session=document.getElementById("media-session-panel");
   const livestream=session?.querySelector(":scope > .record-result");
   const support=document.querySelector(".media-account-content .record-support");
+  const showAccountSummary=page==="overview"||page==="access";
+  const accountSummary=[session?.querySelector(":scope > h2"),session?.querySelector(":scope > p:nth-of-type(1)"),session?.querySelector(":scope > p:nth-of-type(2)"),document.getElementById("media-account-intro")];
+  for(const element of accountSummary)if(element)element.hidden=!showAccountSummary;
   if(request)request.hidden=page!=="access";
   if(library)library.hidden=page!=="recordings";
   if(billing)billing.hidden=page!=="billing";
