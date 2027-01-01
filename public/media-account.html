@@ -30,7 +30,7 @@
 <p class="account-nav-label">HELP</p><a href="/media-account.html?section=issues" data-media-page="issues">Help &amp; support</a>
 </nav><div class="account-sidebar-footer"><a href="/">Back to Weekday Farbrengen</a></div></aside>
 <div class="account-content media-account-content">
-<section id="media-account-overview" class="record-hero">
+<section id="media-library-hero" class="record-hero">
 <p class="eyebrow">MEDIA LIBRARY</p>
 <h1>Your media library</h1>
 <p class="lead">Access, upload, and manage recordings saved to your media library.</p>
@@ -41,54 +41,12 @@
 <p>Hosted storage is an optional service separate from browser-only recording. Recordings stored in a hosted account are not end-to-end private: authorized Weekday Farbrengen site operators may be able to access hosted recordings for service, support, security, and legal purposes.</p>
 <p id="media-feature-notice"><strong>Hosted uploads are optional.</strong> Files uploaded here are stored in your private account and may be accessible to authorized site operators as explained above. Device-only recording remains available separately.</p>
 </div>
-<section id="media-category-hub" class="media-category-hub" aria-label="Media categories">
-<h2>What would you like to do?</h2>
-<p class="muted">Choose a category to see its options. Each section opens on its own focused page.</p>
-<div class="media-category-list">
-<details><summary><span>Account access</span><small>Sign in, create access, or manage credentials</small></summary><a class="btn outline" href="/media-account.html?section=access">Open account access</a><a class="text-link" href="/account.html?section=credentials">Manage username and password</a></details>
-<details><summary><span>Media library</span><small>Upload, play, download, and manage recordings</small></summary><a class="btn outline" href="/media-account.html?section=recordings">Open your recordings</a></details>
-<details><summary><span>Storage &amp; billing</span><small>Review storage, requests, and subscription details</small></summary><a class="btn outline" href="/media-account.html?section=billing">Open storage &amp; billing</a></details>
-<details><summary><span>Support</span><small>Report a problem and track your requests</small></summary><a class="btn outline" href="/media-account.html?section=issues">Open support</a></details>
-<details><summary><span>Livestreams</span><small>Prepare or manage a broadcast</small></summary><a class="btn outline" href="/livestream-host.html">Open livestream setup</a></details>
-</div>
-</section>
-<div id="media-request-panel" class="record-result">
-<h2>Sign in with username and password</h2>
-<form id="media-password-form">
-<label for="media-identity">Username or email</label>
-<input id="media-identity" name="identity" autocomplete="username" maxlength="254" required>
-<label for="media-password">Password</label>
-<input id="media-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required>
-<button id="media-password-button" class="btn" type="submit">Sign in</button>
-</form>
-<p id="media-password-status" role="status" aria-live="polite"></p>
-<form id="media-password-reset-form">
-<label for="media-reset-email">Forgot your password? Enter your account email</label>
-<input id="media-reset-email" type="email" autocomplete="email" maxlength="254" required>
-<button id="media-password-reset-button" class="btn outline" type="submit">Email password reset link</button>
-</form>
-<p id="media-password-reset-status" role="status" aria-live="polite"></p>
-<p class="muted">To create your username and password, sign in with the email link below, then open <a href="/account.html">Manage My Account</a> and set your credentials. Your email sign-in link will continue to work.</p>
-<hr>
-<h2>Or sign in with a one-time email link</h2>
-<form id="media-auth-form">
-<label for="media-email">Email address</label>
-<input id="media-email" name="email" type="email" autocomplete="email" maxlength="254" required>
-<label class="record-warning"><input id="media-consent" type="checkbox" required><span>I understand that hosted recordings are stored on the service and may be accessible to authorized site operators. I am choosing to create a hosted-media account and understand that hosted uploads are optional.</span></label>
-<button id="media-request-button" class="btn" type="submit">Email me a sign-in link</button>
-</form>
-<p id="media-auth-status" role="status" aria-live="polite"></p>
-</div>
+<p id="media-page-status" role="status" aria-live="polite"></p>
 <div id="media-session-panel" class="record-result" hidden>
-<h2>You are signed in</h2>
+<h2>Your account is connected</h2>
 <p id="media-session-email"></p>
 <p><a class="btn outline" href="/account.html">Manage My Account and sign-in credentials</a></p>
-<p id="media-account-intro">Your media library account is ready.</p>
-<div class="record-result">
-  <h3>Host a livestream</h3>
-  <p>Prepare a public or private broadcast using your existing account. Payment and live-provider connections are still being completed, so this page currently supports setup review and drafts only.</p>
-  <a class="btn outline" href="/livestream-host.html">Prepare livestream setup</a>
-</div>
+<p id="media-account-intro">Your hosted-media account is connected. Choose a section from the Account menu to manage recordings, storage, or support.</p>
 <div id="media-library-panel" hidden>
   <h3>Upload a recording</h3>
   <p>Audio and video files up to 10 GB per upload, subject to your available account storage. Your included storage is 2 GB.</p>
@@ -158,17 +116,6 @@
 </section>
 <button id="media-logout" class="btn outline" type="button">Sign out</button>
 </div>
-<div class="record-support">
-<h2>How sign-in works</h2>
-<ul>
-<li>You can sign in with your account username and password after setting them in Manage My Account.</li>
-<li>You can also use a one-time email link that expires after 10 minutes.</li>
-<li>The link can be used only once.</li>
-<li>Your browser receives a secure, HttpOnly session cookie.</li>
-<li>Signing out revokes the current session.</li>
-<li>If you did not request a sign-in link, ignore the email.</li>
-</ul>
-</div>
 </section>
 </div>
 </div>
@@ -176,7 +123,6 @@
 <footer><p>Weekday Farbrengen · Media library</p><a href="/">Back to main site</a><a href="/record.html">Record on this device</a></footer>
 <script src="/media-account.js" defer></script>
 <script src="/media-account-pages.js" defer></script>
-<script src="/media-account-portal.js" defer></script>
 <script src="/site-nav.js" defer></script>
 </body>
 </html>

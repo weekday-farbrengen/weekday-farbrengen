@@ -52,11 +52,11 @@ test("media pages reuse the unified responsive Account sidebar", () => {
   for (const path of ["/account.html?section=overview", "/account.html?section=credentials", "/account.html?section=circles", "/media-account.html?section=recordings", "/account.html?section=livestreams", "/media-account.html?section=billing", "/media-account.html?section=issues"]) {
     assert.ok(html.includes(path), "Missing unified Account destination: " + path);
   }
-  for (const id of ["media-account-overview", "media-request-panel", "media-library-panel", "media-billing-panel", "media-issue-panel"]) {
+  for (const id of ["media-library-hero", "media-library-panel", "media-billing-panel", "media-issue-panel"]) {
     assert.match(html, new RegExp('id="' + id + '"'));
   }
   assert.match(html, /media-account-pages\.js/);
-  assert.match(html, /media-account-portal\.js/);
+  assert.doesNotMatch(html, /media-account-portal\.js/);
   assert.match(html, /class="account-mobile-nav media-account-mobile-nav"/);
   assert.doesNotMatch(html, /Hosted media menu/);
 });

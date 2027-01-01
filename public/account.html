@@ -44,7 +44,7 @@
 </aside>
 <div class="account-content">
 <section id="account-overview" data-account-page="overview" class="account-card account-overview">
-<div><p class="eyebrow">WELCOME BACK</p><h2>Your Weekday Farbrengen account</h2><p>Manage your sign-in details and see your circles, recordings, and livestream activity in one place.</p></div>
+<div><p class="eyebrow">WELCOME BACK</p><h2>Your Weekday Farbrengen account</h2><p>Manage your sign-in details, circles, media library, and livestream activity in one place.</p></div>
 <div class="account-overview-mark" aria-hidden="true">WF</div>
 <div class="account-shortcuts" aria-label="Account destinations">
 <a href="/account.html?section=credentials"><strong>Sign-in &amp; security</strong><span>Update your username and password</span><b>Open →</b></a>
@@ -65,15 +65,21 @@
 <button class="btn" type="submit">Save username and password</button>
 </form>
 <p id="account-credentials-status" role="status"></p>
+<div class="account-media-access">
+  <h3>Hosted media access</h3>
+  <p id="account-media-access-status" role="status" aria-live="polite">Checking your hosted-media connection…</p>
+  <form id="account-media-access-form" class="account-credentials-form">
+    <label for="account-media-email">Account email</label>
+    <input id="account-media-email" type="email" autocomplete="email" maxlength="254" required>
+    <label class="account-media-consent"><input id="account-media-consent" type="checkbox" required> I understand that hosted recordings are stored by the service and may be accessible to authorized site operators. Hosted storage is optional and separate from device-only recording.</label>
+    <button class="btn outline" id="account-media-link-button" type="submit">Email me a hosted-media sign-in link</button>
+  </form>
+  <p class="form-hint">The one-time link expires after 10 minutes and can be used only once. You can continue using your account password for this Account dashboard.</p>
+</div>
 </section>
 <section id="account-circles-section" data-account-page="circles" class="account-card">
 <div class="account-section-heading"><span class="account-section-icon" aria-hidden="true">◉</span><div><p class="eyebrow">COMMUNITY</p><h2>Circles you manage</h2><p>Circles you created and can manage.</p></div></div>
 <div id="account-circles" class="account-items">Loading…</div>
-</section>
-<section id="account-media-section" data-account-page="media" class="account-card">
-<div class="account-section-heading"><span class="account-section-icon" aria-hidden="true">▣</span><div><p class="eyebrow">HOSTED MEDIA</p><h2>Your recordings</h2><p id="account-media-note"></p></div></div>
-<div id="account-media" class="account-items"></div>
-<a class="btn outline" href="/media-account.html">Open media library library</a>
 </section>
 <section id="account-livestreams-section" data-account-page="livestreams" class="account-card">
 <div class="account-section-heading"><span class="account-section-icon" aria-hidden="true">◌</span><div><p class="eyebrow">BROADCASTS</p><h2>Livestream activity</h2><p>View your livestream drafts and broadcasts.</p></div></div>
@@ -88,6 +94,7 @@
 <footer><a href="/">Weekday Farbrengen</a></footer>
 <script src="/account.js" defer></script>
 <script src="/account-credentials.js" defer></script>
+<script src="/account-media-access.js" defer></script>
 <script src="/account-portal.js" defer></script>
 <script src="/site-nav.js" defer></script>
 </body></html>
