@@ -22,7 +22,7 @@ const response=(json,data,status=200,headers={})=>json(data,status,headers);
 async function currentUser(req,env){
  const token=readCookie(req,USER_COOKIE);if(!validToken(token))return null;
  const hash=await hashOpaqueToken(token),now=nowIso();
- const row=await env.DB.prepare("SELECT a.id,a.email_normalized FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'").bind(hash,now).first();
+ const row=await env.DB.prepare("SELECT a.id,CASE WHEN a.email_login_enabled=1 THEN a.email_normalized ELSE NULL END AS email_normalized FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'").bind(hash,now).first();
  if(row)await env.DB.prepare("UPDATE user_sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
  return row||null;
 }
@@ -77,7 +77,7 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
   const id=crypto.randomUUID();
   await env.DB.prepare("INSERT OR IGNORE INTO user_accounts(id,email_normalized,status,created_at,updated_at) VALUES(?,?,'active',?,?)").bind(id,email,now,now).run();
   const account=await env.DB.prepare("SELECT status FROM user_accounts WHERE email_normalized=?").bind(email).first();
-  if(account?.status==="active")await sendLogin(env,email,url.origin,sendEmail,"user");
+  if(account?.status==="active"&&account.email_login_enabled!==0)await sendLogin(env,email,url.origin,sendEmail,"user");
   return json({ok:true,message:"If this address can receive a sign-in link, an email will arrive shortly."});
  }
  if(path==="/api/account/auth/complete"&&request.method==="POST"){
@@ -110,7 +110,8 @@ export async function handleAccountAuthRoute({request,env,json,sendEmail}){
    const live=await env.DB.prepare("SELECT id,circle_id,visibility,recording_choice,status,created_at,scheduled_start_at FROM live_broadcasts WHERE account_id=? ORDER BY created_at DESC LIMIT 100").bind(media.id).all();
    broadcasts=live.results||[];
   }
-  return json({account:{email:account.email_normalized},circles:circles.results||[],media_enabled:!!media,media_items:mediaItems,broadcasts});
+  const identity=await env.DB.prepare("SELECT email_normalized,username,email_login_enabled FROM user_accounts WHERE id=?").bind(account.id).first();
+  return json({account:{email:identity?.email_login_enabled===0?null:account.email_normalized,username:identity?.username||null,email_login_enabled:identity?.email_login_enabled!==0},circles:circles.results||[],media_enabled:!!media,media_items:mediaItems,broadcasts});
  }
  if(path==="/api/account/session"&&request.method==="GET"){
   const account=await currentUser(request,env);return json(account?{authenticated:true,account:{email:account.email_normalized}}:{authenticated:false});

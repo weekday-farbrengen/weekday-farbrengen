@@ -1,8 +1,17 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Sign in to your Weekday Farbrengen account."><title>Log In · Weekday Farbrengen</title><link rel="stylesheet" href="/styles.css"></head>
 <body><header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><nav><a href="/">Home</a><a href="/circles.html">Circles</a><a href="/admin-access.html">Administrator</a></nav></header>
-<main class="record-panel"><p class="eyebrow">YOUR ACCOUNT</p><h1>Log in or create an account</h1><p class="lead">Use your email address. We’ll send you a one-time sign-in link. Creating an account does not subscribe you to hosted storage or start any paid service.</p>
+<main class="record-panel"><p class="eyebrow">YOUR ACCOUNT</p><h1>Log in or create an account</h1><p class="lead">Sign in with a username and password, or use an email one-time link. Creating an account is free and does not subscribe you to hosted storage or start any paid service.</p>
 <section id="login-request"><h2>Sign in with username and password</h2><form id="password-login-form"><label for="login-identity">Username or email</label><input id="login-identity" autocomplete="username" required><label for="login-password">Password</label><input id="login-password" type="password" autocomplete="current-password" required><button class="btn" type="submit">Sign in</button></form><p id="password-login-status" role="status"></p><form id="password-reset-request-form"><label for="password-reset-email">Forgot your password? Enter your email</label><input id="password-reset-email" type="email" autocomplete="email" required><button class="btn outline" type="submit">Email password reset link</button></form><p id="password-reset-status" role="status"></p><section id="create-account-section" aria-labelledby="create-account-heading">
+<h2>Create an account with a username and password</h2>
+<p>Email is not required. Choose a unique username and a password of at least 12 characters. Without an email address, you cannot receive password-reset links, so keep your password safe.</p>
+<form id="password-register-form">
+<label for="register-username">Username</label><input id="register-username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,23}" required>
+<label for="register-password">Password (12 characters minimum)</label><input id="register-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+<button class="btn" type="submit" id="password-register-submit">Create account without email</button>
+</form><p id="password-register-status" role="status" aria-live="polite"></p>
+<hr>
+<section id="email-create-account-section" aria-labelledby="create-account-heading">
 <h2 id="create-account-heading">New here? Create an account</h2>
 <p>Enter your email to create your free Weekday Farbrengen account. We’ll email you a one-time link to verify your address and finish signing in. No hosted-storage subscription or payment is required.</p>
 <form id="create-account-form">
@@ -11,6 +20,7 @@
 <button class="btn" type="submit" id="create-account-submit">Create free account</button>
 </form>
 <p id="create-account-status" role="status" aria-live="polite"></p>
+</section>
 </section>
 <hr><h2>Or use an email sign-in link</h2><form id="login-form"><label for="login-email">Email address</label><input id="login-email" type="email" autocomplete="email" maxlength="254" required><button class="btn" type="submit" id="login-submit">Email me a sign-in link</button></form><p id="login-status" role="status" aria-live="polite"></p></section>
 <section id="login-complete" hidden><h2>Signing you in…</h2><p id="login-complete-status" role="status"></p></section></main>

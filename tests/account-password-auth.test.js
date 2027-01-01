@@ -87,3 +87,21 @@ test("credential enrollment returns a safe incident reference when D1 fails",asy
   assert.match(data.incident_id,/^[0-9a-f-]{36}$/i);
  }finally{console.error=original}
 });
+
+
+test("email-free registration creates a username/password account and signs it in without sending email",async()=>{
+ const {handlePasswordAuthRoute}=await import("../src/account-password-auth.js");
+ const calls=[];
+ const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){return null},async run(){calls.push({sql,args:this.args});return {meta:{changes:1}}},async all(){return {results:[]}}}}};
+ let emailSent=false;
+ const request=new Request("https://example.test/api/account/auth/register-password",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username:"NewMember_01",password:"a-long-safe-password"})});
+ const response=await handlePasswordAuthRoute({request,env:{DB:db},json:(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers}),sendEmail:async()=>{emailSent=true;return true}});
+ assert.equal(response.status,201);
+ assert.equal((await response.json()).ok,true);
+ assert.match(response.headers.get("set-cookie")||"",/__Host-wf_media_session=/);
+ assert.equal(emailSent,false);
+ const account=calls.find(x=>x.sql.includes("INSERT INTO user_accounts"));
+ assert.ok(account);
+ assert.equal(account.args[1],"newmember_01+"+account.args[0].replace(/-/g,"")+"@no-email.accounts.weekday-farbrengen.invalid");
+ assert.equal(account.args.length,8);
+});
