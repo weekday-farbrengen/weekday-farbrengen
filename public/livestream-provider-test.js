@@ -90,9 +90,3 @@ if(session){
  saveSession(null);say("Sign in with an administrator account to create the temporary test session.");
 }
 window.addEventListener("realtimekit-ui-ready",()=>{});
-window.addEventListener("pagehide",()=>{
- if(!session)return;
- // Best-effort shutdown on navigation; the visible cleanup button remains the reliable path.
- fetch(endpoint,{method:"POST",credentials:"same-origin",keepalive:true,headers:{"content-type":"application/json"},
-  body:JSON.stringify({action:"stop",...session})}).catch(()=>{});
-});
