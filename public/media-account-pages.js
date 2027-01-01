@@ -25,4 +25,5 @@
   if(livestream)livestream.hidden=page!=="overview";
   if(support)support.hidden=page!=="access";
   document.body.dataset.mediaPage=page;
+  fetch("/api/media/session",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(session=>{if(!session?.authenticated&&page!=="access")location.replace("/media-account.html?section=access")}).catch(()=>{if(page!=="access")location.replace("/media-account.html?section=access")});
 })();
