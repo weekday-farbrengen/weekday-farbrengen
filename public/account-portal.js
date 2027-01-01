@@ -1,1 +1,17 @@
-(()=>{const links=[...document.querySelectorAll("[data-account-target]")];const sections=links.map(a=>document.getElementById(a.dataset.accountTarget)).filter(Boolean);const setActive=id=>{for(const a of links){const active=a.dataset.accountTarget===id;a.classList.toggle("active",active);if(active&&a.closest(".account-sidebar"))a.setAttribute("aria-current","location");else a.removeAttribute("aria-current")}};if("IntersectionObserver"in window){const observer=new IntersectionObserver(entries=>{const visible=entries.filter(e=>e.isIntersecting).sort((a,b)=>b.intersectionRatio-a.intersectionRatio)[0];if(visible)setActive(visible.target.id)},{rootMargin:"-15% 0px -65% 0px",threshold:[0,.15,.35]});sections.forEach(s=>observer.observe(s))}links.forEach(a=>a.addEventListener("click",()=>{const menu=a.closest("details");if(menu)menu.open=false;setActive(a.dataset.accountTarget)}));})();
+(()=>{
+const links=[...document.querySelectorAll("[data-account-target]")];
+const valid=["overview","credentials","circles","media","livestreams"];
+const requested=new URLSearchParams(location.search).get("section")||"overview";
+const page=valid.includes(requested)?requested:"overview";
+const targets={overview:"account-overview",credentials:"account-credentials",circles:"account-circles-section",media:"account-media-section",livestreams:"account-livestreams-section"};
+for(const section of document.querySelectorAll("[data-account-page]"))section.hidden=section.dataset.accountPage!==page;
+for(const link of links){
+const active=link.getAttribute("href")===("/account.html?section="+page);
+link.classList.toggle("active",active);
+if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");
+}
+const heading=document.querySelector(".account-heading h1");
+if(heading&&page!=="overview")heading.textContent=({credentials:"Sign-in & security",circles:"Circles I manage",media:"Hosted Media",livestreams:"Livestream activity"})[page];
+const menu=document.querySelector(".account-mobile-nav");
+if(menu){const active=menu.querySelector('[href="/account.html?section='+page+'"]');if(active)active.setAttribute("aria-current","page")}
+})();
