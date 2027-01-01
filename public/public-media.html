@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173b36">
+<meta name="description" content="Browse recordings that Weekday Farbrengen members have chosen to share publicly.">
+<title>Public Media · Weekday Farbrengen</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/recording.css">
+<link rel="stylesheet" href="/site-nav.css">
+<link rel="stylesheet" href="/public-media.css">
+</head>
+<body class="public-media-page">
+<header class="site-header"><a class="brand" href="/">Weekday Farbrengen</a><button class="menu" type="button" aria-label="Open navigation">Menu</button><nav hidden></nav></header>
+<main class="public-media-shell">
+<section class="public-media-hero">
+<p class="eyebrow">COMMUNITY RECORDINGS</p>
+<h1>Public Media</h1>
+<p class="lead">Recordings that their owners have chosen to share publicly. Private recordings never appear here.</p>
+</section>
+<p id="public-media-status" role="status" aria-live="polite">Loading public recordings…</p>
+<section id="public-media-list" class="public-media-grid" aria-label="Public recordings"></section>
+<button id="public-media-more" class="btn outline" type="button" hidden>Load more</button>
+</main>
+<script src="/site-nav.js" defer></script>
+<script src="/public-media.js" defer></script>
+</body>
+</html>
