@@ -45,12 +45,12 @@ test("shared navigation exposes the complete public site map and omits token-spe
   }
 });
 
-test("hosted media has a responsive sidebar linking to dedicated pages", () => {
+test("media pages reuse the unified responsive Account sidebar", () => {
   const html = read("media-account.html");
   assert.match(html, /class="account-sidebar media-account-sidebar"/);
-  for (const section of ["overview", "access", "recordings", "billing", "issues"]) {
-    assert.match(html, new RegExp('href="/media-account\\.html\\?section=' + section + '"'));
-    assert.match(html, new RegExp('data-media-page="' + section + '"'));
+  assert.match(html, /<strong>My account<\/strong>/);
+  for (const path of ["/account.html?section=overview", "/account.html?section=credentials", "/account.html?section=circles", "/media-account.html?section=recordings", "/account.html?section=livestreams", "/media-account.html?section=billing", "/media-account.html?section=issues"]) {
+    assert.ok(html.includes(path), "Missing unified Account destination: " + path);
   }
   for (const id of ["media-account-overview", "media-request-panel", "media-library-panel", "media-billing-panel", "media-issue-panel"]) {
     assert.match(html, new RegExp('id="' + id + '"'));
@@ -58,11 +58,7 @@ test("hosted media has a responsive sidebar linking to dedicated pages", () => {
   assert.match(html, /media-account-pages\.js/);
   assert.match(html, /media-account-portal\.js/);
   assert.match(html, /class="account-mobile-nav media-account-mobile-nav"/);
-  assert.match(html, /data-media-guest-only/);
-  assert.match(html, /data-media-auth-only/);
-  const portal = readFileSync(join(publicDir, "media-account-portal.js"), "utf8");
-  assert.ok(portal.includes("/api/media/session"));
-  assert.ok(portal.includes("link.hidden=!authenticated"));
+  assert.doesNotMatch(html, /Hosted media menu/);
 });
 
 test("customer account has a desktop sidebar and compact mobile navigation", () => {
@@ -70,9 +66,9 @@ test("customer account has a desktop sidebar and compact mobile navigation", () 
   assert.match(html, /class="account-sidebar"/);
   assert.match(html, /class="account-mobile-nav"/);
   assert.match(html, /account-portal\.js/);
-  assert.ok(html.includes("Circles I manage"));
+  assert.ok(html.includes("My circles"));
   assert.ok(html.includes("Livestream activity"));
-  assert.ok(!html.includes("Open media library"));
+  assert.ok(html.includes("/media-account.html?section=recordings"));
 });
 
 test("account, circle, media, livestream, and administrator data endpoints enforce authorization", () => {
