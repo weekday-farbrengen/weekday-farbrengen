@@ -43,9 +43,38 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
     try { raw = await request.text(); } catch { return json({ error: "Invalid request." }, 400); }
     if (new TextEncoder().encode(raw).byteLength > 4096) return json({ error: "Request body is too large." }, 413);
     try { data = JSON.parse(raw); } catch { return json({ error: "Invalid request." }, 400); }
-    const email = normalizeAccountEmail(data?.email);
-    if (!email) return json({ error: "Enter a valid email address." }, 400);
     if (data?.consent !== true) return json({ error: "Please confirm the hosted-media account disclosure." }, 400);
+
+    // An authenticated site account can activate hosted media without an email address.
+    const cookieToken = readCookie(request, SESSION_COOKIE_NAME);
+    if (validOpaqueToken(cookieToken)) {
+      const cookieHash = await hashOpaqueToken(cookieToken);
+      const user = await env.DB.prepare("SELECT a.id,a.email_normalized,s.expires_at FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'").bind(cookieHash, nowIso).first();
+      if (user) {
+        let linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
+        if (!linked) {
+          const existing = await env.DB.prepare("SELECT id,status,user_account_id FROM media_accounts WHERE email_normalized=?").bind(user.email_normalized).first();
+          if (existing?.status === "active" && !existing.user_account_id) {
+            await env.DB.prepare("UPDATE media_accounts SET user_account_id=?,updated_at=? WHERE id=? AND user_account_id IS NULL").bind(user.id, nowIso, existing.id).run();
+            linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
+          } else if (existing && existing.status !== "active") {
+            return json({ error: "The existing hosted-media account is not active. Please contact support." }, 403);
+          } else if (existing?.user_account_id && existing.user_account_id !== user.id) {
+            return json({ error: "This hosted-media account is already linked to another site account." }, 409);
+          } else if (!existing) {
+            const mediaId = crypto.randomUUID();
+            await env.DB.prepare("INSERT OR IGNORE INTO media_accounts(id,email_normalized,user_account_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)").bind(mediaId, user.email_normalized, user.id, nowIso, nowIso).run();
+            linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
+          }
+        }
+        if (!linked) return json({ error: "Hosted-media access could not be activated. Please try again." }, 503);
+        await env.DB.prepare("INSERT OR IGNORE INTO media_sessions(token_hash,account_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)").bind(cookieHash, linked.id, nowIso, user.expires_at, nowIso).run();
+        return json({ ok: true, authenticated: true, message: "Hosted media is now connected to your account." }, 200);
+      }
+    }
+
+    const email = normalizeAccountEmail(data?.email);
+    if (!email) return json({ error: "Sign in to your Weekday Farbrengen account first." }, 401);
 
     // The response is intentionally identical for existing, suspended, and new accounts.
     let account = await env.DB.prepare("SELECT id,status FROM media_accounts WHERE email_normalized=?").bind(email).first();

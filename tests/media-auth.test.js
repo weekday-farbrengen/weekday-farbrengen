@@ -73,9 +73,11 @@ test("hosted media access is managed from the unified Account security page", as
   const mediaHtml = await readFile(new URL("../public/media-account.html", import.meta.url), "utf8");
   const mediaScript = await readFile(new URL("../public/media-account.js", import.meta.url), "utf8");
   assert.match(accountHtml, /id="account-media-access-form"/);
-  assert.match(accountHtml, /id="account-media-email"/);
   assert.match(accountHtml, /id="account-media-consent"/);
   assert.match(accessScript, /\/api\/media\/auth\/request/);
+  assert.match(accountHtml, /Enable hosted media for this account/);
+  assert.doesNotMatch(accountHtml, /account-media-email/);
+  assert.match(accessScript, /JSON\.stringify\(\{consent:consent\.checked\}\)/);
   assert.match(accessScript, /\/api\/media\/session/);
   assert.match(mediaHtml, /media-account-pages\.js/);
   assert.doesNotMatch(mediaHtml, /id="media-password-form"/);
@@ -142,4 +144,13 @@ test("media session checks clear the shared cookie only when neither media nor u
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { authenticated: false });
   assert.match(response.headers.get("set-cookie") || "", /Max-Age=0/);
+});
+
+test("signed-in email-free accounts can activate hosted media without an email link", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const auth = await readFile(new URL("../src/media/auth.js", import.meta.url), "utf8");
+  assert.match(auth, /FROM user_sessions s JOIN user_accounts a/);
+  assert.match(auth, /INSERT OR IGNORE INTO media_accounts\(id,email_normalized,user_account_id,status,created_at,updated_at\)/);
+  assert.match(auth, /INSERT OR IGNORE INTO media_sessions\(token_hash,account_id,created_at,expires_at,last_seen_at\)/);
+  assert.match(auth, /Hosted media is now connected to your account/);
 });
