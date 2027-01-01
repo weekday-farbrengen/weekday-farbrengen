@@ -13,7 +13,8 @@ test("Media pages reuse the unified Account navigation and account sign-in",()=>
  assert.ok(account.includes('id="account-media-access-form"'));
 });
 test("Media destinations isolate their own panel and route guests to Account security",()=>{
- for(const expression of ['library.hidden=page!=="recordings"','billing.hidden=page!=="billing"','issues.hidden=page!=="issues"','location.replace("/account.html?section=credentials&return=media")'])assert.ok(pageScript.includes(expression),expression);
+ for(const expression of ['library.hidden=page!=="recordings"','billing.hidden=page!=="billing"','issues.hidden=page!=="issues"'])assert.ok(pageScript.includes(expression),expression);
+ assert.ok(mediaScript.includes('location.replace("/account.html?section=credentials&return=media")'));
  assert.ok(mediaScript.includes('api("/api/media/auth/complete"'));
  assert.ok(mediaScript.includes('loadLibrary()'));
  assert.ok(!mediaScript.includes('getElementById("media-menu")'));
