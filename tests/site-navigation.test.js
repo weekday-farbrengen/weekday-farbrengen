@@ -35,7 +35,8 @@ test("shared navigation exposes the complete public site map and omits token-spe
   assert.match(nav, /if\(media\?\.authenticated\)addLink\(section,"Host a Livestream","\/livestream-host\.html"\)/);
   assert.match(nav, /const normalizePath=value=>/);
   assert.match(nav, /if\(normalizePath\(path\)===current\)/);
-  for (const label of ["Explore", "Participate", "Learn", "Help", "Account"]) assert.ok(nav.includes('title:"' + label + '"'));
+  for (const label of ["Explore", "Participate", "Learn", "Help"]) assert.ok(nav.includes('title:"' + label + '"'));
+  assert.ok(nav.includes('h.textContent="Account"'));
   assert.doesNotMatch(nav, /\/#(why|structure|find|start|about)/);
   assert.doesNotMatch(nav, /if\(group\.title==="Take part"\)\{addLink\(section,"Host a Livestream"/);
   assert.doesNotMatch(nav, /\["Administrator Portal","\/admin-access\.html"\]/);
