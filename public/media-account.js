@@ -293,6 +293,7 @@ uploadForm?.addEventListener("submit",async event=>{
   mediaFileInput.disabled=true;
   if(uploadCancelButton)uploadCancelButton.disabled=true;
   try{
+    if(uploadProgress){uploadProgress.hidden=false;uploadProgress.max=Math.max(1,file.size);uploadProgress.value=0;uploadProgress.setAttribute("aria-valuetext","0% uploaded");}
     uploadStatus.textContent="Checking for a previous upload before starting…";
     const active=await mediaApi("/api/media/uploads/active",{method:"GET",headers:{}});
     const matchingUploads=(active.uploads||[]).filter(item=>item.fileName===file.name&&item.contentType===type&&item.sizeBytes===file.size&&Date.parse(item.reservationExpiresAt)>Date.now());
@@ -324,11 +325,12 @@ uploadForm?.addEventListener("submit",async event=>{
         uploadStatus.textContent="Verifying saved part "+partNumber+" of "+intent.partCount+" against the selected file…";
         const localDigest=digestHex(await crypto.subtle.digest("SHA-256",await chunk.arrayBuffer()));
         if(localDigest===savedPart.sha256){
-          uploadStatus.textContent="Resuming upload… "+Math.round((end/file.size)*100)+"% ("+partNumber+" of "+intent.partCount+" parts verified)";
+          setUploadProgress(end,file.size,partNumber,intent.partCount);
+          uploadStatus.textContent="Resuming upload… "+Math.floor((end/file.size)*100)+"% ("+partNumber+" of "+intent.partCount+" parts verified)";
           continue;
         }
       }
-      let response=null,lastError=null;
+      let partUploaded=false,lastError=null;
       for(let attempt=0;attempt<3;attempt++){
         try{
           if(uploadCancelPending)throw new Error("Upload cancellation was requested.");
@@ -338,16 +340,16 @@ uploadForm?.addEventListener("submit",async event=>{
           await uploadPartWithProgress("/api/media/uploads/"+encodeURIComponent(intent.mediaItemId)+"/parts/"+partNumber,chunk,controller.signal,(loaded)=>setUploadProgress(start+loaded,file.size,partNumber,intent.partCount));
           if(uploadAbortController===controller)uploadAbortController=null;
           setUploadProgress(end,file.size,partNumber,intent.partCount);
-          response={ok:true};
+          partUploaded=true;
+          break;
         }catch(error){
           if(uploadAbortController?.signal.aborted)uploadAbortController=null;
           if(uploadCancelPending)throw new Error("Upload cancellation was requested.");
           lastError=error;
+          if(attempt<2)await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));
         }
-        if(attempt<2&&!uploadCancelPending)await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));
       }
-      if(!response?.ok)throw lastError||new Error("Upload part failed. Please try again.");
-      await response.json();
+      if(!partUploaded)throw lastError||new Error("Upload part failed. Please try again.");
     }
     uploadStatus.textContent="Verifying and assembling your recording…";
     await mediaApi("/api/media/uploads/complete",{method:"POST",body:JSON.stringify({mediaItemId:intent.mediaItemId})});
