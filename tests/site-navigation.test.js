@@ -53,8 +53,8 @@ test("hosted media has a responsive sidebar linking to dedicated pages", () => {
   for (const id of ["media-account-overview", "media-request-panel", "media-library-panel", "media-billing-panel", "media-issue-panel"]) {
     assert.match(html, new RegExp('id="' + id + '"'));
   }
-  assert.match(html, /media-account-pages\\.js/);
-  assert.match(html, /media-account-portal\\.js/);
+  assert.match(html, /media-account-pages\.js/);
+  assert.match(html, /media-account-portal\.js/);
   assert.match(html, /class="account-mobile-nav media-account-mobile-nav"/);
   assert.match(html, /data-media-guest-only/);
   assert.match(html, /data-media-auth-only/);
