@@ -6,30 +6,22 @@ const html = await readFile(new URL("../public/media-account.html", import.meta.
 const pageScript = await readFile(new URL("../public/media-account-pages.js", import.meta.url), "utf8");
 const navScript = await readFile(new URL("../public/media-account-portal.js", import.meta.url), "utf8");
 
-test("Hosted Media navigation opens dedicated page routes", () => {
-  for (const section of ["overview", "access", "recordings", "billing", "issues"]) {
-    assert.ok(html.includes("media-account.html?section=" + section));
-    assert.ok(navScript.includes("data-media-page"));
+test("Media pages reuse the unified Account navigation", () => {
+  for (const path of ["/account.html?section=overview", "/account.html?section=credentials", "/account.html?section=circles", "/media-account.html?section=recordings", "/account.html?section=livestreams", "/media-account.html?section=billing", "/media-account.html?section=issues"]) {
+    assert.ok(html.includes(path), "missing unified account destination: " + path);
   }
-  assert.ok(html.includes("media-account-pages.js"));
-  assert.ok(pageScript.includes('location.replace("/media-account.html?section=access")'));
+  assert.ok(html.includes('<strong>My account</strong>'));
+  assert.ok(!html.includes("Hosted media menu"));
+  assert.ok(html.includes('id="media-library-panel"'));
+  assert.ok(html.includes('id="media-request-panel"'));
 });
 
-test("Hosted Media page routes isolate feature panels and sign-in guidance", () => {
+test("Media library routes isolate panels and preserve sign-in guidance", () => {
   assert.ok(pageScript.includes('library.hidden=page!=="recordings"'));
   assert.ok(pageScript.includes('billing.hidden=page!=="billing"'));
   assert.ok(pageScript.includes('issues.hidden=page!=="issues"'));
-  assert.ok(pageScript.includes('document.querySelector(".media-account-content .record-support")'));
   assert.ok(pageScript.includes('support.hidden=page!=="access"'));
-  assert.ok(pageScript.includes('showAccountSummary=page==="overview"||page==="access"'));
-  assert.ok(pageScript.includes("element.hidden=!showAccountSummary"));
-});
-
-test("Hosted Media overview starts with compact collapsed categories", () => {
-  assert.ok(html.includes('id="media-category-hub"'));
-  for (const category of ["Account access", "Your recordings", "Storage &amp; billing", "Support"]) {
-    assert.ok(html.includes(category));
-  }
-  assert.equal((html.match(/<details>/g)||[]).length >= 4, true);
-  assert.ok(pageScript.includes('hub.hidden=page!=="overview"'));
+  assert.ok(pageScript.includes('location.replace("/media-account.html?section=access")'));
+  assert.ok(pageScript.includes('hub.hidden=true'));
+  assert.ok(navScript.includes('params.get("section")||"recordings"'));
 });
