@@ -26,8 +26,7 @@ test("shared navigation exposes the complete public site map and omits token-spe
     "/all-farbrengens.html", "/map.html", "/livestream.html", "/create-circle.html",
     "/record.html", "/media-account.html", "/hachlotos.html", "/resources.html",
     "/blog.html", "/nigunim.html", "/duch.html", "/contact.html",
-    "/notification-preferences.html", "/privacy.html", "/terms.html",
-    "/#why", "/#structure", "/#find", "/#start", "/#about"
+    "/notification-preferences.html", "/privacy.html", "/terms.html"
   ]) assert.ok(nav.includes(path), "Missing navigation destination: " + path);
   assert.match(nav, /api\/account\/session/);
   assert.match(nav, /api\/media\/session/);
@@ -35,7 +34,10 @@ test("shared navigation exposes the complete public site map and omits token-spe
   assert.match(nav, /if\(admin\?\.authenticated\)addLink\(section,"Administrator Portal","\/admin-access\.html"\)/);
   assert.match(nav, /if\(media\?\.authenticated\)addLink\(section,"Host a Livestream","\/livestream-host\.html"\)/);
   assert.match(nav, /const normalizePath=value=>/);
-  assert.match(nav, /const normalized=normalizePath\(path\)/);
+  assert.ok(nav.includes("if(normalizePath(path)===current"));
+  for (const label of ["Explore", "Participate", "Learn", "Help"]) assert.ok(nav.includes('title:"' + label + '"'));
+  assert.ok(nav.includes('h.textContent="Account"'));
+  assert.doesNotMatch(nav, /\/#(why|structure|find|start|about)/);
   assert.doesNotMatch(nav, /if\(group\.title==="Take part"\)\{addLink\(section,"Host a Livestream"/);
   assert.doesNotMatch(nav, /\["Administrator Portal","\/admin-access\.html"\]/);
   for (const path of ["/manage-circle.html", "/livestream-studio.html", "/livestream-watch.html", "/reset-password.html"]) {
@@ -68,6 +70,9 @@ test("customer account has a desktop sidebar and compact mobile navigation", () 
   assert.match(html, /class="account-sidebar"/);
   assert.match(html, /class="account-mobile-nav"/);
   assert.match(html, /account-portal\.js/);
+  assert.ok(html.includes("Circles I manage"));
+  assert.ok(html.includes("Livestream activity"));
+  assert.ok(!html.includes("Open media library"));
 });
 
 test("account, circle, media, livestream, and administrator data endpoints enforce authorization", () => {
