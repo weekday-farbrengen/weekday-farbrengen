@@ -1,1 +1,7 @@
 .media-account-page .account-shell{max-width:1500px}.media-account-layout{grid-template-columns:250px minmax(0,1fr)}.media-account-sidebar{min-height:calc(100vh - 40px)}.media-account-content{gap:18px}.media-account-content>.record-hero,.media-account-content>.record-panel{margin:0;max-width:none;width:100%}.media-account-content>.record-hero{padding:28px 24px;background:#fff;border:1px solid #dfe6e2;border-radius:12px}.media-account-content>.record-panel{padding:22px;background:transparent;border:0;box-shadow:none}.media-account-content .record-support,.media-account-content .record-result{scroll-margin-top:18px}.media-account-sidebar .account-nav a{white-space:normal}@media(max-width:780px){.media-account-page .account-shell{padding:18px 12px 40px}.media-account-layout{grid-template-columns:1fr}.media-account-sidebar{position:static;min-height:0}.media-account-content>.record-hero{padding:20px 16px}.media-account-content>.record-panel{padding:12px 0}.media-account-sidebar .account-sidebar-footer{margin-top:8px}}
+/* Each Hosted Media navigation destination is a focused page. */
+.media-account-page [hidden]{display:none!important}
+.media-account-page .media-account-content>.record-panel{min-width:0}
+.media-account-page .media-account-content>.record-panel>.record-privacy{margin-bottom:18px}
+.media-account-page .media-account-sidebar .account-nav a[aria-current="page"]{font-weight:700}
+@media(max-width:780px){.media-account-page .media-account-mobile-nav{position:sticky;top:0;z-index:5;background:#fff}}
