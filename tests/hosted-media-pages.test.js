@@ -19,4 +19,6 @@ test("Hosted Media page routes isolate recording, billing, and issue panels", ()
   assert.match(pageScript, /library\.hidden=page!=="recordings"/);
   assert.match(pageScript, /billing\.hidden=page!=="billing"/);
   assert.match(pageScript, /issues\.hidden=page!=="issues"/);
+  assert.match(pageScript, /document\.querySelector\("\.media-account-content \.record-support"\)/);
+  assert.match(pageScript, /support\.hidden=page!=="access"/);
 });

@@ -17,7 +17,7 @@
   const issues=document.getElementById("media-issue-panel");
   const session=document.getElementById("media-session-panel");
   const livestream=session?.querySelector(":scope > .record-result");
-  const support=document.querySelector(".media-account-content > .record-support");
+  const support=document.querySelector(".media-account-content .record-support");
   if(request)request.hidden=page!=="access";
   if(library)library.hidden=page!=="recordings";
   if(billing)billing.hidden=page!=="billing";
