@@ -11,7 +11,7 @@ function say(message,kind=""){
  if(kind)statusEl.classList.add(kind);
 }
 function saveSession(value){
- session=value;
+ session=value?{broadcastId:value.broadcastId,meetingId:value.meetingId,liveStreamId:value.liveStreamId}:null;
  if(value)localStorage.setItem(SESSION_KEY,JSON.stringify({
   broadcastId:value.broadcastId,meetingId:value.meetingId,liveStreamId:value.liveStreamId
  }));
