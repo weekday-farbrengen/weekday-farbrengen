@@ -8,7 +8,8 @@
   if(hero){hero.querySelector("h1").textContent=config[page][0];hero.querySelector(".lead").textContent=config[page][1]}
   const access=document.getElementById("media-request-panel"),session=document.getElementById("media-session-panel");
   const library=document.getElementById("media-library-panel"),billing=document.getElementById("media-billing-panel"),issues=document.getElementById("media-issue-panel");
-  const privacy=document.querySelector(".media-account-content .record-privacy"),support=document.querySelector(".media-account-content .record-support");
+  const privacy=document.querySelector(".media-account-content .record-privacy"),support=document.querySelector(".media-account-content .record-support"),hub=document.getElementById("media-category-hub");
+  if(hub)hub.hidden=true;
   if(library)library.hidden=page!=="recordings";if(billing)billing.hidden=page!=="billing";if(issues)issues.hidden=page!=="issues";
   if(privacy)privacy.hidden=page!=="recordings";if(support)support.hidden=page!=="access";
   document.body.dataset.mediaPage=page;
