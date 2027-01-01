@@ -32,6 +32,36 @@ let selectedResumeUpload=null;
 let uploadAbortController=null;
 let uploadCancelPending=false;
 const digestHex=buffer=>Array.from(new Uint8Array(buffer),byte=>byte.toString(16).padStart(2,"0")).join("");
+const uploadProgress=document.getElementById("media-upload-progress");
+function setUploadProgress(bytes,total,partNumber,partCount){
+  const safeTotal=Math.max(1,total||1),sent=Math.min(safeTotal,Math.max(0,bytes||0));
+  const percent=Math.min(100,Math.floor(sent/safeTotal*100));
+  if(uploadProgress){uploadProgress.max=safeTotal;uploadProgress.value=sent;uploadProgress.setAttribute("aria-valuetext",percent+"% uploaded");}
+  uploadStatus.textContent="Uploading recording… "+percent+"% ("+formatBytes(sent)+" of "+formatBytes(safeTotal)+" · part "+partNumber+" of "+partCount+")";
+}
+function uploadPartWithProgress(url,chunk,signal,onProgress){
+  return new Promise((resolve,reject)=>{
+    const request=new XMLHttpRequest();
+    let settled=false;
+    const cleanup=()=>signal?.removeEventListener("abort",abort);
+    const finish=(callback,value)=>{if(settled)return;settled=true;cleanup();callback(value)};
+    const abort=()=>request.abort();
+    request.open("PUT",url,true);
+    request.setRequestHeader("Content-Type","application/octet-stream");
+    request.upload.addEventListener("progress",event=>{if(event.lengthComputable)onProgress(event.loaded,event.total)});
+    request.addEventListener("load",()=>{
+      let body={};try{body=JSON.parse(request.responseText||"{}")}catch{}
+      if(request.status>=200&&request.status<300)finish(resolve,body);
+      else finish(reject,new Error(body.error||"Upload part failed ("+request.status+")."));
+    });
+    request.addEventListener("error",()=>finish(reject,new Error("Network error while uploading this part. Check your connection and retry.")));
+    request.addEventListener("timeout",()=>finish(reject,new Error("The upload request timed out. Check your connection and retry.")));
+    request.addEventListener("abort",()=>finish(reject,new DOMException("Upload request was aborted.","AbortError")));
+    if(signal?.aborted){abort();return}
+    signal?.addEventListener("abort",abort,{once:true});
+    request.send(chunk);
+  });
+}
 function mediaApi(path,options={}){return api(path,options)}
 async function refreshUploadQuota(){
   const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
@@ -301,16 +331,14 @@ uploadForm?.addEventListener("submit",async event=>{
       let response=null,lastError=null;
       for(let attempt=0;attempt<3;attempt++){
         try{
-          uploadStatus.textContent="Uploading recording… "+Math.round((start/file.size)*100)+"% ("+partNumber+" of "+intent.partCount+" parts)";
           if(uploadCancelPending)throw new Error("Upload cancellation was requested.");
           const controller=new AbortController();
           uploadAbortController=controller;
-          response=await fetch("/api/media/uploads/"+encodeURIComponent(intent.mediaItemId)+"/parts/"+partNumber,{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk,signal:controller.signal});
+          setUploadProgress(start,file.size,partNumber,intent.partCount);
+          await uploadPartWithProgress("/api/media/uploads/"+encodeURIComponent(intent.mediaItemId)+"/parts/"+partNumber,chunk,controller.signal,(loaded)=>setUploadProgress(start+loaded,file.size,partNumber,intent.partCount));
           if(uploadAbortController===controller)uploadAbortController=null;
-          if(response.ok)break;
-          const body=await response.json().catch(()=>({}));
-          lastError=new Error(body.error||"Upload part failed ("+response.status+").");
-          if(response.status<500&&response.status!==429)break;
+          setUploadProgress(end,file.size,partNumber,intent.partCount);
+          response={ok:true};
         }catch(error){
           if(uploadAbortController?.signal.aborted)uploadAbortController=null;
           if(uploadCancelPending)throw new Error("Upload cancellation was requested.");
