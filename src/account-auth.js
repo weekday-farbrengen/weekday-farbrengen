@@ -6,8 +6,8 @@ const USER_TTL=30*24*60*60;
 const ADMIN_TTL=12*60*60;
 const TOKEN_TTL=10*60;
 const readCookie=(req,name)=>String(req.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="))?.slice(name.length+1)||"";
-const cookie=(name,token,age)=>name+"="+token+"; Path=/; Max-Age="+age+"; Secure; HttpOnly; SameSite=Strict";
-const clear=name=>name+"=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict";
+const cookie=(name,token,age)=>name+"="+token+"; Path=/; Max-Age="+age+"; Secure; HttpOnly; SameSite=Lax";
+const clear=name=>name+"=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax";
 const validToken=x=>typeof x==="string"&&/^[a-f0-9]{64}$/i.test(x);
 const nowIso=()=>new Date().toISOString();
 async function readJson(request){
