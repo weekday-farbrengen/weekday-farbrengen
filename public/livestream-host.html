@@ -64,9 +64,20 @@
       <section class="panel">
         <h2>4. Maximum broadcast duration</h2>
         <div class="field">
-          <label for="duration">Maximum total duration (minutes)</label>
-          <input id="duration" name="maxDurationMinutes" type="number" min="30" max="720" step="30" value="360" inputmode="numeric" required>
-          <p class="hint">Six hours (360 minutes) is the default. Enter minutes in 30-minute increments, from 30 to 720. Paid extensions during the broadcast cannot exceed this ceiling.</p>
+          <div style="display:flex;gap:12px;max-width:360px">
+            <div style="flex:1;min-width:0">
+              <label for="duration-hours">Hours</label>
+              <input id="duration-hours" name="maxDurationHours" type="number" min="0" max="12" step="1" value="6" inputmode="numeric" required>
+            </div>
+            <div style="flex:1;min-width:0">
+              <label for="duration-minutes">Minutes</label>
+              <select id="duration-minutes" name="maxDurationRemainderMinutes">
+                <option value="0" selected>0</option>
+                <option value="30">30</option>
+              </select>
+            </div>
+          </div>
+          <p class="hint">Choose 0–12 hours and either 0 or 30 minutes. The default is 6 hours. Paid extensions during the broadcast cannot exceed this ceiling.</p>
         </div>
         <label class="choice" id="automatic-end-ack"><input id="ack-automatic-end" type="checkbox"> I understand that the livestream automatically ends when the selected maximum duration is reached.</label>
       </section>
