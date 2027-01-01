@@ -301,7 +301,6 @@ async function loadLibrary({append=false}={}){
     const cursor=append?libraryNextCursor:null;
     if(append&&!cursor)return;
     const result=await mediaApi("/api/media/items"+(cursor?"?cursor="+encodeURIComponent(cursor):""),{method:"GET",headers:{}});
-    libraryPanel.hidden=false;
     const used=result.quota.usedBytes||0,total=result.quota.totalBytes||2000000000;
     const reserved=result.quota.reservedBytes||0,available=result.quota.availableBytes??Math.max(0,total-used-reserved);
     latestAvailableBytes=available;

@@ -43,20 +43,24 @@ test("shared navigation exposes the complete public site map and omits token-spe
   }
 });
 
-test("hosted media has a responsive section sidebar with working section targets", () => {
+test("hosted media has a responsive sidebar linking to dedicated pages", () => {
   const html = read("media-account.html");
   assert.match(html, /class="account-sidebar media-account-sidebar"/);
+  for (const section of ["overview", "access", "recordings", "billing", "issues"]) {
+    assert.match(html, new RegExp('href="/media-account\\.html\\?section=' + section + '"'));
+    assert.match(html, new RegExp('data-media-page="' + section + '"'));
+  }
   for (const id of ["media-account-overview", "media-request-panel", "media-library-panel", "media-billing-panel", "media-issue-panel"]) {
     assert.match(html, new RegExp('id="' + id + '"'));
-    assert.match(html, new RegExp('href="#' + id + '"'));
   }
+  assert.match(html, /media-account-pages\.js/);
   assert.match(html, /media-account-portal\.js/);
   assert.match(html, /class="account-mobile-nav media-account-mobile-nav"/);
   assert.match(html, /data-media-guest-only/);
   assert.match(html, /data-media-auth-only/);
   const portal = readFileSync(join(publicDir, "media-account-portal.js"), "utf8");
   assert.ok(portal.includes("/api/media/session"));
-  assert.ok(portal.includes("a.hidden=!authenticated"));
+  assert.ok(portal.includes("link.hidden=!authenticated"));
 });
 
 test("customer account has a desktop sidebar and compact mobile navigation", () => {

@@ -1,1 +1,22 @@
-(()=>{const links=[...document.querySelectorAll("[data-media-target]")];const sections=links.map(a=>document.getElementById(a.dataset.mediaTarget)).filter(Boolean);const setActive=id=>links.forEach(a=>{const active=a.dataset.mediaTarget===id;a.classList.toggle("active",active);if(active)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current")});if("IntersectionObserver"in window){const observer=new IntersectionObserver(entries=>{const visible=entries.filter(e=>e.isIntersecting).sort((a,b)=>b.intersectionRatio-a.intersectionRatio)[0];if(visible)setActive(visible.target.id)},{rootMargin:"-15% 0px -65% 0px",threshold:[0,.15,.35]});sections.forEach(s=>observer.observe(s))}links.forEach(a=>a.addEventListener("click",()=>setActive(a.dataset.mediaTarget)));fetch("/api/media/session",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(session=>{const authenticated=!!session?.authenticated;for(const a of links){if(a.hasAttribute("data-media-auth-only"))a.hidden=!authenticated;if(a.hasAttribute("data-media-guest-only"))a.hidden=authenticated}}).catch(()=>{for(const a of links){if(a.hasAttribute("data-media-auth-only"))a.hidden=true}});})();
+(()=>{
+  const links=[...document.querySelectorAll("[data-media-page]")];
+  const params=new URLSearchParams(location.search);
+  const requested=params.get("section")||"overview";
+  const page=["overview","access","recordings","billing","issues"].includes(requested)?requested:"overview";
+  for(const link of links){
+    const active=link.dataset.mediaPage===page;
+    link.classList.toggle("active",active);
+    if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");
+  }
+  fetch("/api/media/session",{credentials:"same-origin",cache:"no-store"})
+    .then(r=>r.ok?r.json():null)
+    .then(session=>{
+      const authenticated=!!session?.authenticated;
+      for(const link of links){
+        if(link.hasAttribute("data-media-auth-only"))link.hidden=!authenticated;
+        if(link.hasAttribute("data-media-guest-only"))link.hidden=authenticated;
+      }
+    }).catch(()=>{
+      for(const link of links)if(link.hasAttribute("data-media-auth-only"))link.hidden=true;
+    });
+})();
