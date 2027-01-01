@@ -30,7 +30,7 @@ jobs:
           node --check tests/admin-refunds.test.js
           node --check src/worker.js
           node --check src/livestream/provider-test.js
-          node --check public/livestream-provider-test.js
+          node --check public/livestream-provider-diagnostic.js
           node --check tests/livestream-provider-test.test.js
           node --check src/content.js
           node --check src/admin-auth.js
