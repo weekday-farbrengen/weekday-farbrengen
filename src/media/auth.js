@@ -49,13 +49,12 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
     const cookieToken = readCookie(request, SESSION_COOKIE_NAME);
     if (validOpaqueToken(cookieToken)) {
       const cookieHash = await hashOpaqueToken(cookieToken);
-      const user = await env.DB.prepare("SELECT a.id,s.expires_at FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'").bind(cookieHash, nowIso).first();
+      const user = await env.DB.prepare("SELECT a.id,a.email_normalized,s.expires_at FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'").bind(cookieHash, nowIso).first();
       if (user) {
         let linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
         if (!linked) {
           const mediaId = crypto.randomUUID();
-          const placeholder = "user-" + user.id.replace(/-/g, "") + "@no-email.accounts.weekday-farbrengen.invalid";
-          await env.DB.prepare("INSERT OR IGNORE INTO media_accounts(id,email_normalized,user_account_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)").bind(mediaId, placeholder, user.id, nowIso, nowIso).run();
+          await env.DB.prepare("INSERT OR IGNORE INTO media_accounts(id,email_normalized,user_account_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)").bind(mediaId, user.email_normalized, user.id, nowIso, nowIso).run();
           linked = await env.DB.prepare("SELECT id FROM media_accounts WHERE user_account_id=? AND status='active'").bind(user.id).first();
         }
         if (!linked) return json({ error: "Hosted-media access could not be activated. Please try again." }, 503);
