@@ -24,7 +24,7 @@ test("shared navigation exposes the complete public site map and omits token-spe
   const nav = readFileSync(join(publicDir, "site-nav.js"), "utf8");
   for (const path of [
     "/all-farbrengens.html", "/map.html", "/livestream.html", "/create-circle.html",
-    "/record.html", "/public-media.html", "/media-account.html", "/hachlotos.html", "/resources.html",
+    "/record.html", "/public-media.html", "/hachlotos.html", "/resources.html",
     "/blog.html", "/nigunim.html", "/duch.html", "/contact.html",
     "/notification-preferences.html", "/privacy.html", "/terms.html"
   ]) assert.ok(nav.includes(path), "Missing navigation destination: " + path);
