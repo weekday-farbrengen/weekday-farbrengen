@@ -16,3 +16,10 @@
 .account-page [data-account-page][hidden]{display:none!important}
 .account-content>.account-signout{margin-top:8px}
 .account-nav a[aria-current="page"]{background:#173b36;color:#fff}
+
+.account-media-access{margin-top:20px;padding:18px;border:1px solid #e1e8e3;border-radius:10px;background:#f8faf8}
+.account-media-access h3{margin:0 0 6px;color:#173b36;font:500 1.2rem Georgia,serif}
+.account-media-access>p{margin:7px 0;color:#65766f}
+.account-media-access .account-credentials-form{max-width:560px}
+.account-media-consent{display:flex;align-items:flex-start;gap:9px;font-weight:450!important;font-size:.9rem;line-height:1.45}
+.account-media-consent input{margin-top:4px;flex:0 0 auto}
