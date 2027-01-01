@@ -66,19 +66,23 @@ test("one-time token consumption gates session creation atomically", async () =>
 });
 
 
-test("hosted media page exposes username/password login, reset, and the existing email-link fallback", async () => {
+test("hosted media access is managed from the unified Account security page", async () => {
   const { readFile } = await import("node:fs/promises");
-  const html = await readFile(new URL("../public/media-account.html", import.meta.url), "utf8");
-  const script = await readFile(new URL("../public/media-account.js", import.meta.url), "utf8");
-  assert.match(html, /id="media-password-form"/);
-  assert.match(html, /id="media-identity"/);
-  assert.match(html, /id="media-password"/);
-  assert.match(html, /id="media-password-reset-form"/);
-  assert.match(html, /id="media-auth-form"/);
-  assert.match(html, /Manage My Account/);
-  assert.match(script, /\/api\/account\/auth\/password/);
-  assert.match(script, /\/api\/media\/session/);
-  assert.match(script, /\/api\/account\/auth\/password-reset\/request/);
-  assert.match(script, /\/api\/account\/auth\/logout/);
-  assert.match(script, /one-time email link below once to link your hosted-media account/);
+  const accountHtml = await readFile(new URL("../public/account.html", import.meta.url), "utf8");
+  const accessScript = await readFile(new URL("../public/account-media-access.js", import.meta.url), "utf8");
+  const mediaHtml = await readFile(new URL("../public/media-account.html", import.meta.url), "utf8");
+  const mediaScript = await readFile(new URL("../public/media-account.js", import.meta.url), "utf8");
+  assert.match(accountHtml, /id="account-media-access-form"/);
+  assert.match(accountHtml, /id="account-media-email"/);
+  assert.match(accountHtml, /id="account-media-consent"/);
+  assert.match(accessScript, /\/api\/media\/auth\/request/);
+  assert.match(accessScript, /\/api\/media\/session/);
+  assert.match(mediaHtml, /media-account-pages\.js/);
+  assert.doesNotMatch(mediaHtml, /id="media-password-form"/);
+  assert.doesNotMatch(mediaHtml, /id="media-password-reset-form"/);
+  assert.doesNotMatch(mediaHtml, /id="media-auth-form"/);
+  assert.match(mediaScript, /\/api\/media\/auth\/complete/);
+  assert.match(mediaScript, /\/api\/media\/session/);
+  assert.match(mediaScript, /account\.html\?section=credentials&return=media/);
+  assert.match(mediaScript, /\/api\/account\/auth\/logout/);
 });
