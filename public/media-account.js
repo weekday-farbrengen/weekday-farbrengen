@@ -11,7 +11,7 @@ const passwordResetForm=document.getElementById("media-password-reset-form");
 const passwordResetButton=document.getElementById("media-password-reset-button");
 const passwordResetStatus=document.getElementById("media-password-reset-status");
 const logoutButton=document.getElementById("media-logout");
-document.getElementById("media-menu").addEventListener("click",()=>document.getElementById("media-nav").classList.toggle("open"));
+// Navigation is rendered by the shared Account shell; no legacy menu toggle is needed.
 
 function showStatus(message,isError=false){
   status.textContent=message;
