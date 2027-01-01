@@ -18,3 +18,5 @@
 .media-account-content #media-library-panel h3,.media-account-content #media-billing-panel h3,.media-account-content #media-issue-panel h3{margin-top:0;color:#173b36;font:500 1.45rem Georgia,serif}
 .media-account-content #media-request-panel{padding:22px;background:#fff;border:1px solid #dfe6e2;border-radius:12px}
 .media-account-content .record-privacy{padding:16px 18px;border-radius:10px;background:#f3f6f2;border:1px solid #e0e8e1}
+
+.media-account-content #media-page-status{color:#31564a;font-weight:600}
