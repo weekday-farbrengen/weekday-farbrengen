@@ -18,11 +18,11 @@
 <details class="account-mobile-nav media-account-mobile-nav">
 <summary><span>Hosted media menu</span><span aria-hidden="true">☰</span></summary>
 <nav aria-label="Hosted media sections" class="account-nav account-nav-mobile">
-<a class="active" href="#media-account-overview" data-media-target="media-account-overview" aria-current="location">Overview</a>
-<a href="#media-request-panel" data-media-target="media-request-panel" data-media-guest-only>Sign in & access</a>
-<a href="#media-library-panel" data-media-target="media-library-panel" data-media-auth-only>Your recordings</a>
-<a href="#media-billing-panel" data-media-target="media-billing-panel" data-media-auth-only>Storage & billing</a>
-<a href="#media-issue-panel" data-media-target="media-issue-panel" data-media-auth-only>Report an issue</a>
+<a class="active" href="/media-account.html?section=overview" data-media-page="overview" aria-current="page">Overview</a>
+<a href="/media-account.html?section=access" data-media-page="access" data-media-guest-only>Sign in & access</a>
+<a href="/media-account.html?section=recordings" data-media-page="recordings" data-media-auth-only>Your recordings</a>
+<a href="/media-account.html?section=billing" data-media-page="billing" data-media-auth-only>Storage & billing</a>
+<a href="/media-account.html?section=issues" data-media-page="issues" data-media-auth-only>Report an issue</a>
 <a href="/account.html">Manage My Account</a>
 </nav>
 </details>
@@ -31,11 +31,11 @@
 <div class="account-sidebar-brand"><span class="account-sidebar-mark">WF</span><div><strong>Hosted media</strong><small>Your media dashboard</small></div></div>
 <nav aria-label="Hosted media sections" class="account-nav">
 <p class="account-nav-label">MEDIA ACCOUNT</p>
-<a class="active" href="#media-account-overview" data-media-target="media-account-overview" aria-current="location">Overview</a>
-<a href="#media-request-panel" data-media-target="media-request-panel" data-media-guest-only>Sign in & access</a>
-<a href="#media-library-panel" data-media-target="media-library-panel" data-media-auth-only>Your recordings</a>
-<a href="#media-billing-panel" data-media-target="media-billing-panel" data-media-auth-only>Storage & billing</a>
-<a href="#media-issue-panel" data-media-target="media-issue-panel" data-media-auth-only>Report an issue</a>
+<a class="active" href="/media-account.html?section=overview" data-media-page="overview" aria-current="page">Overview</a>
+<a href="/media-account.html?section=access" data-media-page="access" data-media-guest-only>Sign in & access</a>
+<a href="/media-account.html?section=recordings" data-media-page="recordings" data-media-auth-only>Your recordings</a>
+<a href="/media-account.html?section=billing" data-media-page="billing" data-media-auth-only>Storage & billing</a>
+<a href="/media-account.html?section=issues" data-media-page="issues" data-media-auth-only>Report an issue</a>
 </nav>
 <div class="account-sidebar-footer"><a href="/account.html">Manage My Account <span aria-hidden="true">↗</span></a><a href="/">Back to Weekday Farbrengen</a></div>
 </aside>
@@ -174,6 +174,7 @@
 </main>
 <footer><p>Weekday Farbrengen · Hosted media account access</p><a href="/">Back to main site</a><a href="/record.html">Device-only recording</a></footer>
 <script src="/media-account.js" defer></script>
+<script src="/media-account-pages.js" defer></script>
 <script src="/media-account-portal.js" defer></script>
 <script src="/site-nav.js" defer></script>
 </body>
