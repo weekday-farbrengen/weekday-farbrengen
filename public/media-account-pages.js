@@ -11,6 +11,8 @@
   };
   const hero=document.querySelector(".media-account-content > .record-hero");
   if(hero){hero.querySelector("h1").textContent=config[page][0];hero.querySelector(".lead").textContent=config[page][1]}
+  const hub=document.getElementById("media-category-hub");
+  if(hub)hub.hidden=page!=="overview";
   const request=document.getElementById("media-request-panel");
   const library=document.getElementById("media-library-panel");
   const billing=document.getElementById("media-billing-panel");
