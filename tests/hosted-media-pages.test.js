@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const html=await readFile(new URL("../public/media-account.html",import.meta.url),"utf8");
 const pageScript=await readFile(new URL("../public/media-account-pages.js",import.meta.url),"utf8");
-const navScript=await readFile(new URL("../public/media-account-portal.js",import.meta.url),"utf8");
 const mediaScript=await readFile(new URL("../public/media-account.js",import.meta.url),"utf8");
 test("Media pages reuse the unified Account navigation",()=>{
  for(const path of ["/account.html?section=overview","/account.html?section=credentials","/account.html?section=circles","/media-account.html?section=recordings","/account.html?section=livestreams","/media-account.html?section=billing","/media-account.html?section=issues"])assert.ok(html.includes(path),"missing "+path);
