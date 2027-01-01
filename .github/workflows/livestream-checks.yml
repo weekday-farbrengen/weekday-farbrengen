@@ -35,7 +35,7 @@ jobs:
           node --check src/livestream/providers/realtimekit.js
           node --check src/livestream/provider-test.js
           node --check tests/livestream-provider-test.test.js
-          node --check public/livestream-provider-test.js
+          node --check public/livestream-provider-diagnostic.js
           node --check src/livestream/mux-webhook.js
           node --check src/livestream/stripe-webhook.js
           node --check src/livestream/notifications.js
