@@ -15,3 +15,9 @@ test("Account pages contain only account-owned content",()=>{
  assert.ok(!html.includes('data-account-page="media"'));
  assert.ok(html.includes('id="account-logout"'));
 });
+
+test("hosted media consent stays in a two-column checkbox and text layout", async () => {
+ const css = await readFile(new URL("../public/account-portal.css", import.meta.url), "utf8");
+ assert.match(css, /\.account-media-access \.account-media-consent\{display:grid;grid-template-columns:20px minmax\(0,1fr\)/);
+ assert.match(css, /\.account-media-access \.account-media-consent input\[type=checkbox\]\{display:block;width:18px;height:18px/);
+});

@@ -21,5 +21,6 @@
 .account-media-access h3{margin:0 0 6px;color:#173b36;font:500 1.2rem Georgia,serif}
 .account-media-access>p{margin:7px 0;color:#65766f}
 .account-media-access .account-credentials-form{max-width:560px}
-.account-media-consent{display:flex;align-items:flex-start;gap:9px;font-weight:450!important;font-size:.9rem;line-height:1.45}
-.account-media-consent input{margin-top:4px;flex:0 0 auto}
+.account-media-access .account-media-consent{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:start;justify-content:start;column-gap:10px;row-gap:0;width:100%;min-width:0;box-sizing:border-box;font-weight:450!important;font-size:.9rem;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+.account-media-access .account-media-consent input[type=checkbox]{display:block;width:18px;height:18px;min-width:18px;margin:3px 0 0;padding:0;justify-self:start;align-self:start}
+.account-media-access .account-media-consent{grid-column:1/-1}
