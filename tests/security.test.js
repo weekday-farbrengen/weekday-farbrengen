@@ -627,3 +627,9 @@ test('public circle directory returns only public location fields and never priv
   for(const key of ['address','host_email','host_token_hash','host_name'])assert.equal(Object.hasOwn(listed,key),false);
   assert.equal(listed.neighborhood,'Brooklyn, NY');
 });
+
+test('temporary livestream provider test endpoint requires administrator authorization',async()=>{
+  const response=await worker.fetch(new Request('https://example.test/api/admin/livestream-provider-test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'start'})}),envWithRateCount());
+  assert.equal(response.status,401);
+  assert.deepEqual(await response.json(),{error:'Admin authorization required.'});
+});
