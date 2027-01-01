@@ -33,7 +33,7 @@ test("owner test creates a private Mux input and RealtimeKit meeting without ena
   const fetchImpl = async (url, options) => {
     calls.push({ url, method: options.method, body: options.body ? JSON.parse(options.body) : null });
     if (url.endsWith("/live-streams") && options.method === "POST") {
-      assert.equal(options.body.includes("new_asset_settings"), false);
+      assert.equal(options.body.includes("new_asset_settings"), true);
       return response({ id: liveStreamId, stream_key: "never-return-this", playback_ids: [{ id: playbackId, policy: "signed" }] }, 201);
     }
     if (url.endsWith("/meetings") && options.method === "POST") {
@@ -73,12 +73,19 @@ test("owner test stops the RealtimeKit meeting and disables/deletes Mux input", 
     request: request("stop", { broadcastId, meetingId, liveStreamId }), env, json,
     fetchImpl: async (url, options) => {
       calls.push({ url, method: options.method });
+      if (options.method === "GET") return response({
+        id: liveStreamId, status: "disabled", active_asset_id: null,
+        recent_asset_ids: ["mux-asset-123456", "mux-asset-abcdef"]
+      }, 200);
       return new Response(null, { status: 204 });
     }
   });
   assert.equal(result.status, 200);
   assert.equal((await result.json()).ok, true);
-  assert.deepEqual(calls.map(x => x.method), ["PATCH", "PUT", "DELETE"]);
+  assert.deepEqual(calls.map(x => x.method), ["PATCH", "PUT", "GET", "DELETE", "DELETE", "DELETE"]);
+  assert.ok(calls[3].url.endsWith("/assets/mux-asset-123456"));
+  assert.ok(calls[4].url.endsWith("/assets/mux-asset-abcdef"));
+  assert.ok(calls[5].url.endsWith("/live-streams/" + liveStreamId));
 });
 
 test("owner test rejects malformed provider resource identifiers", async () => {
