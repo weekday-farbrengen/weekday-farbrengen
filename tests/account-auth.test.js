@@ -21,7 +21,7 @@ test("account and administrator sessions are opaque, HttpOnly, Secure and expiri
   const auth = await read("src/account-auth.js");
   assert.match(auth, /__Host-wf_media_session/);
   assert.match(auth, /__Host-wf_admin_session/);
-  assert.match(auth, /HttpOnly; SameSite=Strict/);
+  assert.match(auth, /HttpOnly; SameSite=Lax/);
   assert.match(auth, /hashOpaqueToken/);
   assert.match(auth, /expires_at>\?/);
   assert.match(auth, /revoked_at IS NULL/);

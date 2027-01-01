@@ -105,3 +105,34 @@ test("email-free registration creates a username/password account and signs it i
  assert.equal(account.args[1],"newmember_01+"+account.args[0].replace(/-/g,"")+"@no-email.accounts.weekday-farbrengen.invalid");
  assert.equal(account.args.length,8);
 });
+
+
+test("email-free registration session survives the first account-page navigation",async()=>{
+ const {default:worker}=await import("../src/worker.js");
+ const {hashOpaqueToken}=await import("../src/media/foundation.js");
+ let accountId=null,sessionHash=null,sessionExpiry=null,username=null;
+ const db={prepare(sql){return {args:[],bind(...args){this.args=args;return this},async first(){
+  if(sql.includes("INSERT INTO api_rate_limits"))return {count:1};
+  if(sql.includes("FROM user_sessions s JOIN user_accounts"))return this.args[0]===sessionHash&&Date.parse(sessionExpiry)>Date.now()?{id:accountId,email_normalized:null}:null;
+  if(sql.includes("SELECT id FROM media_accounts WHERE user_account_id=?"))return null;
+  if(sql.includes("SELECT email_normalized,username,email_login_enabled FROM user_accounts WHERE id=?"))return {email_normalized:"first_visit_user+placeholder@no-email.accounts.weekday-farbrengen.invalid",username,email_login_enabled:0};
+  return null;
+ },async run(){
+  if(sql.includes("INSERT INTO user_accounts")){accountId=this.args[0];username=this.args[4]}
+  if(sql.includes("INSERT INTO user_sessions")){sessionHash=this.args[0];sessionExpiry=this.args[3]}
+  return {meta:{changes:1}};
+ },async all(){return {results:[]}}}}};
+ const env={DB:db,ASSETS:{async fetch(){return new Response("not found",{status:404})}}};
+ const registration=await worker.fetch(new Request("https://example.test/api/account/auth/register-password",{method:"POST",headers:{"content-type":"application/json","cf-connecting-ip":"192.0.2.10"},body:JSON.stringify({username:"first_visit_user",password:"a-long-safe-password"})}),env);
+ assert.equal(registration.status,201);
+ const setCookie=registration.headers.get("set-cookie");
+ assert.match(setCookie,/SameSite=Lax/);
+ const token=setCookie.match(/__Host-wf_media_session=([a-f0-9]{64})/i)?.[1];
+ assert.ok(token,"registration must issue the session cookie");
+ assert.equal(sessionHash,await hashOpaqueToken(token),"the cookie token must match the persisted session hash");
+ const dashboard=await worker.fetch(new Request("https://example.test/api/account/dashboard",{headers:{cookie:"__Host-wf_media_session="+token,"cf-connecting-ip":"192.0.2.10"}}),env);
+ assert.equal(dashboard.status,200,"the first account dashboard request must authenticate");
+ const data=await dashboard.json();
+ assert.equal(data.account.username,"first_visit_user");
+ assert.equal(data.account.email_login_enabled,false);
+});

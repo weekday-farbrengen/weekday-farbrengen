@@ -4,8 +4,8 @@ import {accountForRequest,currentAdmin} from "./account-auth.js";
 const USER_COOKIE="__Host-wf_media_session",ADMIN_COOKIE="__Host-wf_admin_session";
 const USER_TTL=30*24*60*60,ADMIN_TTL=12*60*60,RESET_TTL=30*60,ITERATIONS=100000;
 const now=()=>new Date().toISOString();
-const cookie=(name,token,age)=>name+"="+token+"; Path=/; Max-Age="+age+"; Secure; HttpOnly; SameSite=Strict";
-const clearCookie=name=>name+"=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict";
+const cookie=(name,token,age)=>name+"="+token+"; Path=/; Max-Age="+age+"; Secure; HttpOnly; SameSite=Lax";
+const clearCookie=name=>name+"=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax";
 const validToken=x=>typeof x==="string"&&/^[a-f0-9]{64}$/i.test(x);
 async function readJson(req){const type=String(req.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();if(type!=="application/json")throw Error("Send this request as JSON.");const declared=Number(req.headers.get("content-length")||0);if(declared>4096)throw Error("Request body is too large.");const raw=await req.text();if(new TextEncoder().encode(raw).byteLength>4096)throw Error("Request body is too large.");try{return JSON.parse(raw)}catch{throw Error("Invalid JSON.")}}
 function normalizeUsername(value){if(typeof value!=="string")return null;const s=value.trim().toLowerCase();return /^[a-z0-9][a-z0-9._-]{2,23}$/.test(s)?s:null}
