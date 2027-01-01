@@ -49,3 +49,15 @@ test("resumed completed parts advance the overall byte progress before the next 
   assert.match(client, /setUploadProgress\(end,file\.size,partNumber,intent\.partCount\);\s*uploadStatus\.textContent="Resuming upload… "/);
   assert.match(client, /uploadProgress\.value=0/);
 });
+
+test("storage and billing page displays used, total, reserved, and available quota", async () => {
+  const html = await readFile(new URL("../public/media-account.html", import.meta.url), "utf8");
+  assert.match(html, /id="media-storage-usage-panel"/);
+  assert.match(html, /id="media-storage-usage-status"/);
+  assert.match(html, /id="media-storage-usage-refresh"/);
+  assert.match(client, /mediaApi\("\/api\/media\/items"/);
+  assert.match(client, /q\.usedBytes/);
+  assert.match(client, /q\.totalBytes/);
+  assert.match(client, /q\.reservedBytes/);
+  assert.match(client, /q\.availableBytes/);
+});

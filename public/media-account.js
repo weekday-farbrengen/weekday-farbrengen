@@ -387,8 +387,30 @@ function updateBillingButtons(){
   if(billingCheckout)billingCheckout.disabled=!hostedStorageBillingEnabled||!accepted||!latestBillingQuote;
   if(billingUpgrade)billingUpgrade.disabled=!hostedStorageBillingEnabled||!accepted||!latestBillingQuote;
 }
+const storageUsageStatus=document.getElementById("media-storage-usage-status");
+const storageUsageRefresh=document.getElementById("media-storage-usage-refresh");
+async function loadStorageUsage(){
+  if(!storageUsageStatus)return;
+  storageUsageStatus.textContent="Loading your storage usage…";
+  if(storageUsageRefresh)storageUsageRefresh.disabled=true;
+  try{
+    const result=await mediaApi("/api/media/items",{method:"GET",headers:{}});
+    const q=result.quota||{};
+    const used=Number(q.usedBytes??0),total=Number(q.totalBytes??2000000000);
+    const reserved=Number(q.reservedBytes??0);
+    const available=Number(q.availableBytes??Math.max(0,total-used-reserved));
+    const percent=total>0?Math.min(100,Math.round(used/total*100)):0;
+    storageUsageStatus.textContent=formatBytes(used)+" used of "+formatBytes(total)+" included/approved storage ("+percent+"%). "+formatBytes(reserved)+" reserved for in-progress uploads or livestreams; "+formatBytes(available)+" available.";
+  }catch(error){
+    storageUsageStatus.textContent="Could not load storage usage: "+error.message+". Use Refresh storage usage to try again.";
+  }finally{
+    if(storageUsageRefresh)storageUsageRefresh.disabled=false;
+  }
+}
+storageUsageRefresh?.addEventListener("click",loadStorageUsage);
 async function loadBilling(){
   if(!billingCurrent)return;
+  loadStorageUsage();
   billingCurrent.textContent="Checking your hosted-storage subscription…";
   billingMessage.textContent="";
   billingConsentRow.hidden=true;
