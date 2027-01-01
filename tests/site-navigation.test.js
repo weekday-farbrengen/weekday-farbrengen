@@ -24,7 +24,7 @@ test("shared navigation exposes the complete public site map and omits token-spe
   const nav = readFileSync(join(publicDir, "site-nav.js"), "utf8");
   for (const path of [
     "/all-farbrengens.html", "/map.html", "/livestream.html", "/create-circle.html",
-    "/record.html", "/media-account.html", "/hachlotos.html", "/resources.html",
+    "/record.html", "/public-media.html", "/hachlotos.html", "/resources.html",
     "/blog.html", "/nigunim.html", "/duch.html", "/contact.html",
     "/notification-preferences.html", "/privacy.html", "/terms.html"
   ]) assert.ok(nav.includes(path), "Missing navigation destination: " + path);
@@ -35,6 +35,8 @@ test("shared navigation exposes the complete public site map and omits token-spe
   assert.match(nav, /if\(media\?\.authenticated\)addLink\(section,"Host a Livestream","\/livestream-host\.html"\)/);
   assert.match(nav, /const normalizePath=value=>/);
   assert.ok(nav.includes("if(normalizePath(path)===current"));
+  assert.ok(nav.includes('["Public Media","/public-media.html"]'));
+  assert.ok(!nav.includes('["Media library","/media-account.html?section=recordings"]'));
   for (const label of ["Explore", "Participate", "Learn", "Help"]) assert.ok(nav.includes('title:"' + label + '"'));
   assert.ok(nav.includes('h.textContent="Account"'));
   assert.doesNotMatch(nav, /\/#(why|structure|find|start|about)/);

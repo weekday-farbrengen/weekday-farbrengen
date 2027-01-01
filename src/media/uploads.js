@@ -488,6 +488,48 @@ async function listActiveUploads({ request, env, json }) {
   return json({ uploads });
 }
 
+async function listPublicMediaItems({ request, env, json }) {
+  if (env.MEDIA_UPLOADS_ENABLED !== "true" || !env.MEDIA_BUCKET) {
+    return json({ error: "Public media is not available yet." }, 503);
+  }
+  const cursor = new URL(request.url).searchParams.get("cursor");
+  let page;
+  if (cursor !== null) {
+    const split = cursor.split("|");
+    const beforeCreatedAt = split[0], beforeId = split[1];
+    if (split.length !== 2 || !Number.isFinite(Date.parse(beforeCreatedAt)) ||
+        !/^[0-9a-f-]{36}$/i.test(beforeId || "")) {
+      return json({ error: "Invalid public-media page cursor." }, 400);
+    }
+    page = await env.DB.prepare(
+      "SELECT id,display_name,content_type,size_bytes,created_at FROM media_items " +
+      "WHERE visibility='public' AND status='ready' AND (created_at<? OR (created_at=? AND id<?)) " +
+      "ORDER BY created_at DESC,id DESC LIMIT 51"
+    ).bind(beforeCreatedAt, beforeCreatedAt, beforeId).all();
+  } else {
+    page = await env.DB.prepare(
+      "SELECT id,display_name,content_type,size_bytes,created_at FROM media_items " +
+      "WHERE visibility='public' AND status='ready' ORDER BY created_at DESC,id DESC LIMIT 51"
+    ).all();
+  }
+  const results = page?.results || [];
+  const hasMore = results.length > 50;
+  const items = results.slice(0, 50).map(item => ({
+    id: item.id,
+    display_name: item.display_name,
+    content_type: item.content_type,
+    size_bytes: Number(item.size_bytes),
+    created_at: item.created_at,
+    content_url: "/api/media/public/" + encodeURIComponent(item.id) + "/content"
+  }));
+  const last = items[items.length - 1];
+  return json({
+    ok: true,
+    items,
+    nextCursor: hasMore && last ? last.created_at + "|" + last.id : null
+  });
+}
+
 async function listMediaItems({ request, env, json }) {
   const nowIso = new Date().toISOString();
   const account = await authenticatedAccount(request, env, nowIso);
@@ -820,6 +862,7 @@ export async function purgeDeletingMediaItems(env, { mediaItemId = null, nowIso 
 export async function handleMediaUploadRoute(context) {
   const { request } = context;
   const url = new URL(request.url);
+  if (url.pathname === "/api/media/public" && request.method === "GET") return listPublicMediaItems(context);
   if (url.pathname === "/api/media/items" && request.method === "GET") return listMediaItems(context);
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/name$/i.test(url.pathname) && request.method === "POST") return updateMediaItem({ ...context, action: "name" });
   if (/^\/api\/media\/items\/[0-9a-f-]{36}\/visibility$/i.test(url.pathname) && request.method === "POST") return updateMediaItem({ ...context, action: "visibility" });
