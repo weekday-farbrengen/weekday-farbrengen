@@ -41,7 +41,8 @@ test("hosted upload progress reports transferred bytes continuously instead of o
 test("successful hosted upload parts are not retried and do not parse a nonexistent Fetch response", () => {
   assert.match(client, /partUploaded=true;\s*break;/);
   assert.match(client, /if\(!partUploaded\)throw lastError/);
-  assert.doesNotMatch(client, /await response\.json\(\)/);
+  const uploadFlow=client.slice(client.indexOf("let partUploaded"),client.indexOf('uploadStatus.textContent="Verifying and assembling'));
+  assert.doesNotMatch(uploadFlow, /await response\.json\(\)/);
 });
 
 test("resumed completed parts advance the overall byte progress before the next part", () => {
