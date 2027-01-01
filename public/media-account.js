@@ -1,3 +1,5 @@
+const requestedMediaPage=new URLSearchParams(location.search).get("section")||"recordings";
+document.body.dataset.mediaPage=["recordings","billing","issues"].includes(requestedMediaPage)?requestedMediaPage:"recordings";
 const sessionPanel=document.getElementById("media-session-panel");
 const emailLabel=document.getElementById("media-session-email");
 const logoutButton=document.getElementById("media-logout");
