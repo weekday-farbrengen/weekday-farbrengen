@@ -3,7 +3,8 @@ const form=$("setup-form"),status=$("account-status"),result=$("result");
 const preflightButton=$("preflight-button"),saveDraftButton=$("save-draft-button");
 const visibility=$("visibility"),circleField=$("circle-field"),circle=$("circle"),duration=$("duration");
 let circlesLoaded=false,lastValidatedPayload=null,draftIdempotencyKey=null,stripeClient=null,stripeElements=null,currentPaymentBroadcastId=null,currentPaymentStage="initial",currentPaymentClientSecret=null,currentPaymentNeedsCard=false,currentPaymentExtensionId=null;
-function hoursToMs(value){const n=Number(value);if(!Number.isFinite(n)||n<0.5||!Number.isSafeInteger(n*2))return null;const ms=n*60*60*1000;return Number.isSafeInteger(ms)?ms:null}
+function minutesToMs(value){const n=Number(value);if(!Number.isFinite(n)||n<30||n>720||!Number.isSafeInteger(n)||n%30!==0)return null;const ms=n*60*1000;return Number.isSafeInteger(ms)?ms:null}
+function formatDuration(ms){const minutes=Math.round(ms/60000),hours=Math.floor(minutes/60),remainder=minutes%60;return [hours?hours+" hour"+(hours===1?"":"s"):"",remainder?remainder+" minutes":""].filter(Boolean).join(" ")||"0 minutes"}
 function chargeCents(ms){return Math.ceil(ms/(30*60*1000))*250}
 function money(cents){return "$"+(cents/100).toFixed(2)}
 function formatBytes(bytes){if(bytes<1000*1000)return Math.round(bytes/1000)+" KB";if(bytes<1000*1000*1000)return (bytes/(1000*1000)).toFixed(1)+" MB";return (bytes/(1000*1000*1000)).toFixed(2)+" GB"}
@@ -33,9 +34,9 @@ function updateScheduleLimits(){
 }
 function invalidatePreflight(){lastValidatedPayload=null;draftIdempotencyKey=null;saveDraftButton.classList.add("hidden")}
 function updateDuration(){
- const ms=hoursToMs(duration.value),valid=ms!==null;
+ const ms=minutesToMs(duration.value),valid=ms!==null;
  $("ack-automatic-end").required=valid;
- $("maximum-charge").textContent=valid?"Maximum authorized charge: "+money(chargeCents(ms)):"Enter a duration in half-hour increments.";
+ $("maximum-charge").textContent=valid?"Maximum authorized charge: "+money(chargeCents(ms)):"Enter a duration from 30 to 720 minutes in 30-minute increments.";
 }
 function updateVisibility(){const isPublic=visibility.value==="public";circleField.classList.toggle("hidden",!isPublic);circle.required=isPublic}
 async function loadCircles(){
@@ -394,8 +395,8 @@ form.addEventListener("submit",async event=>{
  result.classList.remove("hidden","error","success");result.textContent="Checking your setup…";preflightButton.disabled=true;
  try{
   if(!circlesLoaded&&visibility.value==="public")await loadCircles();
-  const maxDurationMs=hoursToMs(duration.value);
-  if(maxDurationMs===null)throw new Error("Enter a maximum duration in 30-minute increments.");
+  const maxDurationMs=minutesToMs(duration.value);
+  if(maxDurationMs===null)throw new Error("Enter a maximum duration from 30 to 720 minutes in 30-minute increments.");
   const acknowledgedEnd=$("ack-automatic-end").checked;
   const scheduledInput=$("scheduled-start").value;
   const payload={
@@ -426,7 +427,7 @@ form.addEventListener("submit",async event=>{
   reviewLines.push("Schedule: "+(payload.scheduledStartAt?"Starts "+new Date(payload.scheduledStartAt).toLocaleString():"No scheduled start — you can start when ready"));
   const recordingLabels={none:"Do not record or save",private:"Save privately to your media library",public:"Save publicly"};
   reviewLines.push("Recording: "+recordingLabels[payload.recordingChoice]);
-  reviewLines.push("Maximum duration: "+(payload.maxDurationMs/3600000)+" hour"+(payload.maxDurationMs===3600000?"":"s"));
+  reviewLines.push("Maximum duration: "+formatDuration(payload.maxDurationMs));
   reviewLines.push("","Estimated checkout amounts:");
   reviewLines.push("Initial payment at checkout: "+money(data.quote.initialPaymentCents));
   reviewLines.push("Maximum total charge: "+money(data.quote.maximumAuthorizedChargeCents));
