@@ -131,3 +131,43 @@ test("repeat public recording requests with the same viewer cookie do not increa
   assert.equal(calls.viewBatches[0][0].sql.startsWith("INSERT OR IGNORE"), true);
   assert.equal(calls.viewBatches[0][1].sql.includes("changes()=1"), true);
 });
+
+
+test("public media directory lists only ready public metadata without account authentication", async () => {
+  const calls = [];
+  const env = {
+    MEDIA_UPLOADS_ENABLED: "true",
+    MEDIA_BUCKET: {},
+    DB: { prepare(sql) { return { sql, args: [], async all() {
+      calls.push(sql);
+      return { results: [{ id: itemId, display_name: "Shared recording", content_type: "video/mp4", size_bytes: 100, created_at: "2027-01-01T12:00:00.000Z" }] };
+    }, bind(...args) { this.args = args; return this; } }; } }
+  };
+  const response = await handleMediaUploadRoute({
+    request: new Request("https://farbrengen.test/api/media/public"),
+    env,
+    json
+  });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.items.length, 1);
+  assert.equal(payload.items[0].content_url, "/api/media/public/" + itemId + "/content");
+  assert.equal("account_id" in payload.items[0], false);
+  assert.match(calls[0], /visibility='public' AND status='ready'/);
+  assert.doesNotMatch(calls[0], /account_id|email/);
+});
+
+test("public media directory cursor is validated and supports pagination", async () => {
+  let called = false;
+  const env = {
+    MEDIA_UPLOADS_ENABLED: "true",
+    MEDIA_BUCKET: {},
+    DB: { prepare(sql) { return { sql, bind(...args) { this.args=args; return this; }, async all() { called=true; return {results:[]}; } }; } }
+  };
+  const bad = await handleMediaUploadRoute({request:new Request("https://farbrengen.test/api/media/public?cursor=bad"),env,json});
+  assert.equal(bad.status,400);
+  assert.equal(called,false);
+  const good = await handleMediaUploadRoute({request:new Request("https://farbrengen.test/api/media/public?cursor=2027-01-01T12%3A00%3A00.000Z%7C"+itemId),env,json});
+  assert.equal(good.status,200);
+  assert.equal(called,true);
+});
