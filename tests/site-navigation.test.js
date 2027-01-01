@@ -56,7 +56,7 @@ test("media pages reuse the unified responsive Account sidebar", () => {
     assert.match(html, new RegExp('id="' + id + '"'));
   }
   assert.match(html, /media-account-pages\.js/);
-  assert.match(html, /media-account-portal\.js/);
+  assert.doesNotMatch(html, /media-account-portal\.js/);
   assert.match(html, /class="account-mobile-nav media-account-mobile-nav"/);
   assert.doesNotMatch(html, /Hosted media menu/);
 });
