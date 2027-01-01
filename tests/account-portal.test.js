@@ -10,7 +10,7 @@ test("Account navigation is the single destination list for account and media ta
     assert.ok(html.includes(path), "missing navigation destination: " + path);
   }
   assert.ok(html.includes('class="account-shortcuts"'));
-  assert.ok(html.includes('new URLSearchParams(location.search).get("section")'));
+  assert.ok(script.includes('new URLSearchParams(location.search).get("section")'));
   assert.ok(script.includes('section.hidden=section.dataset.accountPage!==page'));
   assert.ok(html.includes("Media library"));
   assert.ok(html.includes("Help &amp; support"));
