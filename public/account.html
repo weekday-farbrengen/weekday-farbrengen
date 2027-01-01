@@ -65,6 +65,17 @@
 <button class="btn" type="submit">Save username and password</button>
 </form>
 <p id="account-credentials-status" role="status"></p>
+<div class="account-media-access">
+  <h3>Hosted media access</h3>
+  <p id="account-media-access-status" role="status" aria-live="polite">Checking your hosted-media connection…</p>
+  <form id="account-media-access-form" class="account-credentials-form">
+    <label for="account-media-email">Account email</label>
+    <input id="account-media-email" type="email" autocomplete="email" maxlength="254" required>
+    <label class="account-media-consent"><input id="account-media-consent" type="checkbox" required> I understand that hosted recordings are stored by the service and may be accessible to authorized site operators. Hosted storage is optional and separate from device-only recording.</label>
+    <button class="btn outline" id="account-media-link-button" type="submit">Email me a hosted-media sign-in link</button>
+  </form>
+  <p class="form-hint">The one-time link expires after 10 minutes and can be used only once. You can continue using your account password for this Account dashboard.</p>
+</div>
 </section>
 <section id="account-circles-section" data-account-page="circles" class="account-card">
 <div class="account-section-heading"><span class="account-section-icon" aria-hidden="true">◉</span><div><p class="eyebrow">COMMUNITY</p><h2>Circles you manage</h2><p>Circles you created and can manage.</p></div></div>
@@ -83,6 +94,7 @@
 <footer><a href="/">Weekday Farbrengen</a></footer>
 <script src="/account.js" defer></script>
 <script src="/account-credentials.js" defer></script>
+<script src="/account-media-access.js" defer></script>
 <script src="/account-portal.js" defer></script>
 <script src="/site-nav.js" defer></script>
 </body></html>
