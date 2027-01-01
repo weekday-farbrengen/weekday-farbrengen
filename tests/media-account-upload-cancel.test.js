@@ -27,3 +27,11 @@ test("file selection stays locked while an upload is active so its cancel target
   assert.match(client, /uploadButton\.disabled=true;\s*mediaFileInput\.disabled=true;/);
   assert.match(client, /mediaFileInput\.disabled=false;/);
 });
+
+
+test("hosted upload progress reports transferred bytes continuously instead of only part boundaries", () => {
+  assert.match(client, /request\.upload\.addEventListener\("progress"/);
+  assert.match(client, /setUploadProgress\(start\+loaded,file\.size,partNumber,intent\.partCount\)/);
+  assert.match(client, /media-upload-progress/);
+  assert.match(client, /formatBytes\(sent\)+" of "\+formatBytes\(safeTotal\)/);
+});
