@@ -12,6 +12,7 @@ import {handleMediaUploadRoute,purgeExpiredUploadReservations,purgeDeletingMedia
 import {handleContentRoute} from './content.js';
 import {handleMediaStorageRequestRoute,handleMediaStorageAdminRoute} from './media/storage-requests.js';
 import {handleLivestreamRoute} from './livestream/routes.js';
+import {handleLivestreamProviderTestRoute} from './livestream/provider-test.js';
 import {handleYouTubeRoute,processYouTubePublications} from './youtube.js';
 import {handleMuxWebhookRoute} from './livestream/mux-webhook.js';
 import {handleStripeWebhookRoute} from './livestream/stripe-webhook.js';
@@ -478,6 +479,7 @@ export default {async scheduled(event,env,ctx){
  const youtubeResponse=await handleYouTubeRoute({request:req,env,json,body,admin,sendEmail,notifyAdmin});if(youtubeResponse)return youtubeResponse;
  const stripeWebhookResponse=await handleStripeWebhookRoute({request:req,env,json,notifyCustomer:sendEmail});if(stripeWebhookResponse)return stripeWebhookResponse;
  const muxWebhookResponse=await handleMuxWebhookRoute({request:req,env,json});if(muxWebhookResponse)return muxWebhookResponse;
+ if(u.pathname.startsWith('/api/admin/livestream-provider-test')){if(!await admin(req,env))return json({error:'Admin authorization required.'},401);const testResponse=await handleLivestreamProviderTestRoute({request:req,env,json});if(testResponse)return testResponse;}
  const livestreamResponse=await handleLivestreamRoute({request:req,env,json});if(livestreamResponse)return livestreamResponse;
  const turnstileProtected=req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications','/api/content-suggestions'].includes(u.pathname);
  if(turnstileProtected){const rejected=await verifyTurnstile(req,env,u.hostname);if(rejected)return rejected;}
