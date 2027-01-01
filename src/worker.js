@@ -388,6 +388,7 @@ async function validHostToken(env,id,token,request=null){
 }
 
 async function admin(req,env){const session=await currentAdmin(req,env);if(session)return true;const configured=String(env.ADMIN_TOKEN||'').trim();const supplied=String(req.headers.get('authorization')||'').trim();if(!configured||!supplied.startsWith('Bearer '))return false;const expected=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(configured));const actual=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(supplied.slice(7)));const a=new Uint8Array(expected),b=new Uint8Array(actual);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0}
+async function ownerAdmin(req,env){const session=await currentAdmin(req,env);if(session)return session.role==='owner';const configured=String(env.ADMIN_TOKEN||'').trim();const supplied=String(req.headers.get('authorization')||'').trim();if(!configured||!supplied.startsWith('Bearer '))return false;const expected=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(configured));const actual=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(supplied.slice(7)));const a=new Uint8Array(expected),b=new Uint8Array(actual);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0}
 async function purgeExpiredRecords(env){
  const cutoff="strftime('%Y-%m-%dT%H:%M:%fZ','now','-12 months')";
  const statements=[
@@ -479,7 +480,7 @@ export default {async scheduled(event,env,ctx){
  const youtubeResponse=await handleYouTubeRoute({request:req,env,json,body,admin,sendEmail,notifyAdmin});if(youtubeResponse)return youtubeResponse;
  const stripeWebhookResponse=await handleStripeWebhookRoute({request:req,env,json,notifyCustomer:sendEmail});if(stripeWebhookResponse)return stripeWebhookResponse;
  const muxWebhookResponse=await handleMuxWebhookRoute({request:req,env,json});if(muxWebhookResponse)return muxWebhookResponse;
- if(u.pathname.startsWith('/api/admin/livestream-provider-test')){if(!await admin(req,env))return json({error:'Admin authorization required.'},401);const testResponse=await handleLivestreamProviderTestRoute({request:req,env,json});if(testResponse)return testResponse;}
+ if(u.pathname.startsWith('/api/admin/livestream-provider-test')){if(!await ownerAdmin(req,env))return json({error:'Admin authorization required.'},401);const testResponse=await handleLivestreamProviderTestRoute({request:req,env,json});if(testResponse)return testResponse;}
  const livestreamResponse=await handleLivestreamRoute({request:req,env,json});if(livestreamResponse)return livestreamResponse;
  const turnstileProtected=req.method==='POST'&&['/api/contact','/api/blog-posts','/api/circles','/api/join-requests','/api/notifications','/api/content-suggestions'].includes(u.pathname);
  if(turnstileProtected){const rejected=await verifyTurnstile(req,env,u.hostname);if(rejected)return rejected;}
