@@ -42,7 +42,8 @@ export async function createMuxLiveStream({
   broadcastId,
   visibility,
   maxDurationMs,
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  createAsset = true
 }) {
   if (typeof broadcastId !== "string" || !/^[0-9a-f-]{36}$/i.test(broadcastId)) {
     throw new Error("Broadcast ID is invalid.");
@@ -62,11 +63,11 @@ export async function createMuxLiveStream({
     fetchImpl,
     body: {
       playback_policies: [policy],
-      new_asset_settings: {
+      ...(createAsset ? { new_asset_settings: {
         playback_policies: [policy],
         master_access: "temporary",
         video_quality: "plus"
-      },
+      } } : {}),
       max_continuous_duration: maxDurationMs / 1000,
       reconnect_window: 60,
       passthrough: broadcastId
