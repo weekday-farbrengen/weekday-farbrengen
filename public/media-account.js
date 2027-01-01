@@ -36,7 +36,7 @@ const uploadProgress=document.getElementById("media-upload-progress");
 function setUploadProgress(bytes,total,partNumber,partCount){
   const safeTotal=Math.max(1,total||1),sent=Math.min(safeTotal,Math.max(0,bytes||0));
   const percent=Math.min(100,Math.floor(sent/safeTotal*100));
-  if(uploadProgress){uploadProgress.max=safeTotal;uploadProgress.value=sent;uploadProgress.setAttribute("aria-valuetext",percent+"% uploaded");}
+  if(uploadProgress){uploadProgress.hidden=false;uploadProgress.max=safeTotal;uploadProgress.value=sent;uploadProgress.setAttribute("aria-valuetext",percent+"% uploaded");}
   uploadStatus.textContent="Uploading recording… "+percent+"% ("+formatBytes(sent)+" of "+formatBytes(safeTotal)+" · part "+partNumber+" of "+partCount+")";
 }
 function uploadPartWithProgress(url,chunk,signal,onProgress){
