@@ -24,3 +24,12 @@ test("Hosted Media page routes isolate feature panels and sign-in guidance", () 
   assert.ok(pageScript.includes('showAccountSummary=page==="overview"||page==="access"'));
   assert.ok(pageScript.includes("element.hidden=!showAccountSummary"));
 });
+
+test("Hosted Media overview starts with compact collapsed categories", () => {
+  assert.ok(html.includes('id="media-category-hub"'));
+  for (const category of ["Account access", "Your recordings", "Storage &amp; billing", "Support"]) {
+    assert.ok(html.includes(category));
+  }
+  assert.equal((html.match(/<details>/g)||[]).length >= 4, true);
+  assert.ok(pageScript.includes('hub.hidden=page!=="overview"'));
+});
