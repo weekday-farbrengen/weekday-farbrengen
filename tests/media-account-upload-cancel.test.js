@@ -11,7 +11,8 @@ test("a newly created or resumed upload exposes its cancellation control", () =>
 test("active hosted upload part requests can be aborted before server-side cancellation", () => {
   assert.match(client, /let uploadAbortController=null/);
   assert.match(client, /if\(uploadAbortController\)uploadAbortController\.abort\(\)/);
-  assert.match(client, /uploadPartWithProgress\([^;]+controller\.signal/);\n  assert.match(client, /signal\?\.addEventListener\("abort",abort/);
+  assert.match(client, /uploadPartWithProgress\([^;]+controller\.signal/);
+  assert.match(client, /signal\?\.addEventListener\("abort",abort/);
   assert.match(client, /if\(uploadCancelPending\)throw new Error\("Upload cancellation was requested\."/);
 });
 
