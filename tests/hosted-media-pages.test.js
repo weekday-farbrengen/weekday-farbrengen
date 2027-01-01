@@ -8,19 +8,19 @@ const navScript = await readFile(new URL("../public/media-account-portal.js", im
 
 test("Hosted Media navigation opens dedicated page routes", () => {
   for (const section of ["overview", "access", "recordings", "billing", "issues"]) {
-    assert.match(html, new RegExp('media-account\\.html\\?section=' + section));
-    assert.match(navScript, new RegExp('data-media-page'));
+    assert.ok(html.includes("media-account.html?section=" + section));
+    assert.ok(navScript.includes("data-media-page"));
   }
-  assert.match(html, /media-account-pages\\.js/);
-  assert.match(pageScript, /location\\.replace\\("\\/media-account\\.html\\?section=access"\\)/);
+  assert.ok(html.includes("media-account-pages.js"));
+  assert.ok(pageScript.includes('location.replace("/media-account.html?section=access")'));
 });
 
 test("Hosted Media page routes isolate feature panels and sign-in guidance", () => {
-  assert.match(pageScript, /library\\.hidden=page!=="recordings"/);
-  assert.match(pageScript, /billing\\.hidden=page!=="billing"/);
-  assert.match(pageScript, /issues\\.hidden=page!=="issues"/);
-  assert.match(pageScript, /document\\.querySelector\\("\\.media-account-content \\.record-support"\\)/);
-  assert.match(pageScript, /support\\.hidden=page!=="access"/);
-  assert.match(pageScript, /showAccountSummary=page==="overview"\\|\\|page==="access"/);
-  assert.match(pageScript, /element\\.hidden=!showAccountSummary/);
+  assert.ok(pageScript.includes('library.hidden=page!=="recordings"'));
+  assert.ok(pageScript.includes('billing.hidden=page!=="billing"'));
+  assert.ok(pageScript.includes('issues.hidden=page!=="issues"'));
+  assert.ok(pageScript.includes('document.querySelector(".media-account-content .record-support")'));
+  assert.ok(pageScript.includes('support.hidden=page!=="access"'));
+  assert.ok(pageScript.includes('showAccountSummary=page==="overview"||page==="access"'));
+  assert.ok(pageScript.includes("element.hidden=!showAccountSummary"));
 });
