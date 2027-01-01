@@ -30,7 +30,7 @@
   <main>
     <h1>RealtimeKit → Mux connection test</h1>
     <p>This is a temporary administrator-only diagnostic. It does not create a customer broadcast, save a recording, create a Stripe payment, or use checkout.</p>
-    <div class="notice"><strong>Test safety</strong><p>Allow camera and microphone access only when prompted. Keep this page open and in the foreground. The test input is private, has no recording asset, and is limited to 30 minutes. Stop the test here when finished. If you leave or reload the page, reopen this page and use the cleanup button.</p></div>
+    <div class="notice"><strong>Test safety</strong><p>Allow camera and microphone access only when prompted. Keep this page open and in the foreground. The test input is private and limited to 30 minutes. Mux may create a temporary provider archive while streaming; shutdown deletes the resulting asset and input. Nothing is imported into your Weekday Farbrengen media library. Stop the test here when finished. If you leave or reload the page, reopen this page and use the cleanup button.</p></div>
     <div id="test-status" class="notice" role="status" aria-live="polite">Checking administrator access…</div>
     <button id="start-test" type="button">Create temporary test session</button>
     <button id="stop-test" class="stop hidden" type="button">Stop and delete test resources</button>
