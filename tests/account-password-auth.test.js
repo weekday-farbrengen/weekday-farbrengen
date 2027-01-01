@@ -136,3 +136,12 @@ test("email-free registration session survives the first account-page navigation
  assert.equal(data.account.username,"first_visit_user");
  assert.equal(data.account.email_login_enabled,false);
 });
+
+test("password signup verifies the browser session before navigating to the account page",async()=>{
+ const login=await read("public/login.js");
+ assert.match(login,/Verifying your sign-in/);
+ assert.match(login,/api\("\/api\/account\/session"\)/);
+ assert.match(login,/!session\?\.authenticated/);
+ assert.match(login,/this browser did not establish a sign-in session/);
+ assert.match(login,/location\.replace\("\/account\.html"\)/);
+});
