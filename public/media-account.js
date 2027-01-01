@@ -1,119 +1,12 @@
-const form=document.getElementById("media-auth-form");
-const status=document.getElementById("media-auth-status");
-const requestPanel=document.getElementById("media-request-panel");
 const sessionPanel=document.getElementById("media-session-panel");
 const emailLabel=document.getElementById("media-session-email");
-const requestButton=document.getElementById("media-request-button");
-const passwordForm=document.getElementById("media-password-form");
-const passwordButton=document.getElementById("media-password-button");
-const passwordStatus=document.getElementById("media-password-status");
-const passwordResetForm=document.getElementById("media-password-reset-form");
-const passwordResetButton=document.getElementById("media-password-reset-button");
-const passwordResetStatus=document.getElementById("media-password-reset-status");
 const logoutButton=document.getElementById("media-logout");
-// Navigation is rendered by the shared Account shell; no legacy menu toggle is needed.
-
-function showStatus(message,isError=false){
-  status.textContent=message;
-  status.classList.toggle("error",isError);
-}
-async function api(path,options={}){
-  const response=await fetch(path,{...options,credentials:"same-origin",cache:"no-store",headers:{"content-type":"application/json",...(options.headers||{})}});
-  let data={};
-  try{data=await response.json()}catch{}
-  if(!response.ok)throw new Error(data.error||"Something went wrong. Please try again.");
-  return data;
-}
-function showSignedIn(email){
-  requestPanel.hidden=true;
-  sessionPanel.hidden=false;
-  emailLabel.textContent="Signed in as "+email+".";
-  const page=document.body.dataset.mediaPage||"recordings";
-  if(page==="recordings")loadLibrary();
-  if(page==="billing")loadBilling();
-  if(page==="issues")loadAccountIssues();
-}
-async function checkSession(){
-  try{
-    const result=await api("/api/media/session",{method:"GET",headers:{}});
-    if(result.authenticated)showSignedIn(result.account.email);
-  }catch{}
-}
-async function completeSignIn(){
-  const params=new URLSearchParams(location.hash.slice(1));
-  const token=params.get("token");
-  if(!token)return;
-  history.replaceState(null,"",location.pathname);
-  requestPanel.hidden=true;
-  showStatus("Verifying your sign-in link…");
-  try{
-    const result=await api("/api/media/auth/complete",{method:"POST",body:JSON.stringify({token})});
-    showSignedIn(result.account.email);
-    showStatus("You are signed in.");
-  }catch(error){
-    requestPanel.hidden=false;
-    showStatus(error.message,true);
-  }
-}
-passwordForm?.addEventListener("submit",async event=>{
-  event.preventDefault();
-  if(!passwordForm.reportValidity())return;
-  passwordButton.disabled=true;
-  passwordStatus.textContent="Signing in…";
-  try{
-    await api("/api/account/auth/password",{method:"POST",body:JSON.stringify({
-      identity:document.getElementById("media-identity").value,
-      password:document.getElementById("media-password").value
-    })});
-    const session=await api("/api/media/session",{method:"GET",headers:{}});
-    if(!session.authenticated){
-      await api("/api/account/auth/logout",{method:"POST",body:"{}"});
-      throw new Error("Your username and password are valid, but this account is not linked to hosted media yet. Use the one-time email link below once to link your hosted-media account. After that, username and password will work here.");
-    }
-    showSignedIn(session.account.email);
-    passwordStatus.textContent="You are signed in.";
-  }catch(error){
-    passwordStatus.textContent=error.message;
-    passwordStatus.classList.add("error");
-  }finally{passwordButton.disabled=false}
-});
-passwordResetForm?.addEventListener("submit",async event=>{
-  event.preventDefault();
-  if(!passwordResetForm.reportValidity())return;
-  passwordResetButton.disabled=true;
-  passwordResetStatus.textContent="Requesting a password reset…";
-  try{
-    const result=await api("/api/account/auth/password-reset/request",{method:"POST",body:JSON.stringify({
-      email:document.getElementById("media-reset-email").value
-    })});
-    passwordResetStatus.textContent=result.message||"If password sign-in is enabled for this account, a reset link will be emailed.";
-  }catch(error){passwordResetStatus.textContent=error.message;passwordResetStatus.classList.add("error")}
-  finally{passwordResetButton.disabled=false}
-});
-form.addEventListener("submit",async event=>{
-  event.preventDefault();
-  if(!form.reportValidity())return;
-  requestButton.disabled=true;
-  showStatus("Sending your one-time sign-in link…");
-  try{
-    const result=await api("/api/media/auth/request",{method:"POST",body:JSON.stringify({
-      email:document.getElementById("media-email").value,
-      consent:document.getElementById("media-consent").checked
-    })});
-    showStatus(result.message||"Check your email for a sign-in link.");
-  }catch(error){showStatus(error.message,true)}
-  finally{requestButton.disabled=false}
-});
-logoutButton.addEventListener("click",async()=>{
-  logoutButton.disabled=true;
-  try{
-    await api("/api/media/auth/logout",{method:"POST",body:"{}"});
-    sessionPanel.hidden=true;
-    requestPanel.hidden=false;
-    showStatus("You have been signed out.");
-  }catch(error){showStatus(error.message,true)}
-  finally{logoutButton.disabled=false}
-});
+const pageStatus=document.getElementById("media-page-status");
+async function api(path,options={}){const response=await fetch(path,{...options,credentials:"same-origin",cache:"no-store",headers:{"content-type":"application/json",...(options.headers||{})}});let data={};try{data=await response.json()}catch{}if(!response.ok)throw new Error(data.error||"Something went wrong. Please try again.");return data}
+function showSignedIn(email){if(sessionPanel)sessionPanel.hidden=false;if(emailLabel)emailLabel.textContent="Signed in as "+email+".";const page=document.body.dataset.mediaPage||"recordings";if(page==="recordings")loadLibrary();if(page==="billing")loadBilling();if(page==="issues")loadAccountIssues()}
+async function checkSession(){try{const result=await api("/api/media/session",{method:"GET",headers:{}});if(result.authenticated)showSignedIn(result.account.email);else if((document.body.dataset.mediaPage||"recordings")!=="access")location.replace("/account.html?section=credentials&return=media")}catch{location.replace("/account.html?section=credentials&return=media")}}
+async function completeSignIn(){const params=new URLSearchParams(location.hash.slice(1));const token=params.get("token");if(!token)return;history.replaceState(null,"",location.pathname+location.search);if(pageStatus)pageStatus.textContent="Verifying your one-time hosted-media sign-in link…";try{const result=await api("/api/media/auth/complete",{method:"POST",body:JSON.stringify({token})});showSignedIn(result.account.email);if(pageStatus)pageStatus.textContent="Hosted media is connected. Your requested page is ready."}catch(error){if(pageStatus)pageStatus.textContent=error.message;location.replace("/account.html?section=credentials&return=media")}}
+logoutButton?.addEventListener("click",async()=>{logoutButton.disabled=true;try{await api("/api/media/auth/logout",{method:"POST",body:"{}"});location.replace("/account.html?section=credentials")}catch(error){if(pageStatus)pageStatus.textContent=error.message}finally{logoutButton.disabled=false}});
 completeSignIn().then(checkSession);
 
 const libraryPanel=document.getElementById("media-library-panel");
