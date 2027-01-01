@@ -30,7 +30,7 @@
   if(livestream)livestream.hidden=true;
   if(support)support.hidden=page!=="access";
   document.body.dataset.mediaPage=page;
-  document.querySelectorAll("[data-media-page]").forEach(link=>{const active=link.dataset.mediaPage===page;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current")});
+  document.querySelectorAll("[data-media-page]").forEach(link=>{const active=link.dataset.mediaPage===page||(page==="access"&&link.dataset.mediaPage==="recordings");link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current")});
   const heading=document.querySelector(".account-heading h1");if(heading)heading.textContent=config[page][0];
   fetch("/api/media/session",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(session=>{if(!session?.authenticated&&page!=="access")location.replace("/media-account.html?section=access")}).catch(()=>{if(page!=="access")location.replace("/media-account.html?section=access")});
 })();
