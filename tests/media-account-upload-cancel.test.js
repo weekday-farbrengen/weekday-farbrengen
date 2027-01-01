@@ -11,7 +11,8 @@ test("a newly created or resumed upload exposes its cancellation control", () =>
 test("active hosted upload part requests can be aborted before server-side cancellation", () => {
   assert.match(client, /let uploadAbortController=null/);
   assert.match(client, /if\(uploadAbortController\)uploadAbortController\.abort\(\)/);
-  assert.match(client, /signal:controller\.signal/);
+  assert.match(client, /uploadPartWithProgress\([^;]+controller\.signal/);
+  assert.match(client, /signal\?\.addEventListener\("abort",abort/);
   assert.match(client, /if\(uploadCancelPending\)throw new Error\("Upload cancellation was requested\."/);
 });
 
@@ -26,4 +27,12 @@ test("ambiguous cancellation keeps reserved storage protected and permits retry"
 test("file selection stays locked while an upload is active so its cancel target cannot change", () => {
   assert.match(client, /uploadButton\.disabled=true;\s*mediaFileInput\.disabled=true;/);
   assert.match(client, /mediaFileInput\.disabled=false;/);
+});
+
+
+test("hosted upload progress reports transferred bytes continuously instead of only part boundaries", () => {
+  assert.match(client, /request\.upload\.addEventListener\("progress"/);
+  assert.match(client, /setUploadProgress\(start\+loaded,file\.size,partNumber,intent\.partCount\)/);
+  assert.match(client, /media-upload-progress/);
+  assert.match(client, /formatBytes\(sent\).*formatBytes\(safeTotal\)/);
 });
