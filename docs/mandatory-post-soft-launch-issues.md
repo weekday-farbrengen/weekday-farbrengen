@@ -282,3 +282,16 @@ The live acceptance rows in Section A remain Pending until their evidence is rec
 - D1 multipart checkpoint writes now retry up to three times for newly created hosted-upload and archive multipart IDs. If all checkpoint attempts and R2 abort fail, the ID cannot be rediscovered using the current Worker binding API. The reservation/source/archive remains held fail-closed; do not claim automatic cleanup or release quota without confirmed cleanup.
 - This is implementation/CI/deployment evidence only. All runtime acceptance rows remain pending. Hosted-storage billing remains disabled and livestream checkout/provider startup remain fail-closed pending external interoperability and owner approval. Production-only policy remains in force; no Staging, live payment/refund, synthetic Live webhook, destructive R2, or real-customer data mutation was used.
 
+
+
+## G. Previously owner-confirmed hosted-media checks — December 31, 2026
+
+Carry forward this evidence; do not request these same checks again:
+
+- **Environment:** Production hosted-media account.
+- **Account access:** owner successfully signed in with the account password.
+- **Recording:** existing test recording **“WF Hosted Media Test – Renamed”** was confirmed private and ready.
+- **Confirmed interactions:** rename, download, privacy controls, and the issue-reporting page.
+- **Storage display:** 2 GB included; approximately 495 KB of recording usage.
+
+This partial evidence does not close the full Hosted media row in Section A. Still outstanding are upload/resume/cancel recovery, checksum verification, quota-boundary enforcement, cross-account isolation, deletion, public sharing/view counts, archive/pointer reconciliation, and device-specific coverage. It also does not close Storage subscriptions or Livestreaming. Browser/device details and exact timestamps were not recorded in the prior confirmation, so do not invent them; capture those details only for new tests that are actually needed.

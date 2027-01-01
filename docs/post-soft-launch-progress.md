@@ -560,3 +560,15 @@ This addendum supersedes the immediately preceding implementation snapshot where
 - Current main is `16afc60b6f615842ea4075f5987d537175cd0c9d`. No Staging deployment or live payment/refund, synthetic Live webhook, destructive R2, or customer-data test was performed.
 - Hosted media and livestream remain approximately 65% pending runtime upload/resume/cancel/quota/isolation/playback/archive acceptance, billing lifecycle acceptance, actual RealtimeKit-to-Mux interoperability and broadcast lifecycle acceptance, and supported-device testing. Do not raise the estimate based on source changes or deployment alone.
 
+
+
+## Owner-confirmed hosted-media checks carried forward — December 31, 2026
+
+The following checks were already completed and confirmed by the owner in the current project conversation. Do not ask the owner to repeat them as part of the next combined acceptance pass:
+
+- Signed into the hosted-media account using the account password.
+- Confirmed the existing test recording **“WF Hosted Media Test – Renamed”** is private and ready.
+- Confirmed recording rename, download, privacy controls, and the issue-reporting page.
+- Confirmed the storage page displayed 2 GB included and approximately 495 KB of recording usage.
+
+This is partial owner-confirmed runtime evidence only. It does not establish upload/resume/cancel recovery, checksum verification, quota-boundary enforcement, cross-account isolation, deletion, public sharing/view counts, archive/pointer reconciliation, Stripe billing lifecycle, livestream provider interoperability, or supported-device coverage. Keep the overall hosted-media and livestream estimate at approximately 65% until the remaining evidence is completed; do not count these already completed checks twice.
