@@ -1,10 +1,10 @@
 (()=>{
   const links=[...document.querySelectorAll("[data-media-page]")];
   const params=new URLSearchParams(location.search);
-  const requested=params.get("section")||"overview";
-  const page=["overview","access","recordings","billing","issues"].includes(requested)?requested:"overview";
+  const requested=params.get("section")||"recordings";
+  const page=["overview","access","recordings","billing","issues"].includes(requested)?(requested==="overview"?"recordings":requested):"recordings";
   for(const link of links){
-    const active=link.dataset.mediaPage===page;
+    const active=link.dataset.mediaPage===page||(page==="access"&&link.dataset.mediaPage==="recordings");
     link.classList.toggle("active",active);
     if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");
   }
