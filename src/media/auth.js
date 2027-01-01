@@ -125,7 +125,16 @@ export async function handleMediaAuthRoute({ request, env, json, sendEmail }) {
     const tokenHash = await hashOpaqueToken(token);
     const session = await env.DB.prepare("SELECT a.id,a.email_normalized,s.expires_at FROM media_sessions s JOIN media_accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'")
       .bind(tokenHash, nowIso).first();
-    if (!session) return json({ authenticated: false }, 200, { "set-cookie": clearSessionCookie() });
+    if (!session) {
+      // The user-account and hosted-media systems share this cookie name.
+      // A password-only account can have a valid user session before it has
+      // linked/activated a hosted-media account. Never clear that shared
+      // cookie merely because the media session row is absent.
+      const userSession = await env.DB.prepare("SELECT a.id FROM user_sessions s JOIN user_accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND a.status='active'")
+        .bind(tokenHash, nowIso).first();
+      if (userSession) return json({ authenticated: false }, 200);
+      return json({ authenticated: false }, 200, { "set-cookie": clearSessionCookie() });
+    }
     await env.DB.prepare("UPDATE media_sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(nowIso, tokenHash).run();
     return json({ authenticated: true, account: { email: session.email_normalized, expires_at: session.expires_at } }, 200);
   }
